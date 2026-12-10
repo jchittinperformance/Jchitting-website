@@ -239,11 +239,12 @@ ${upcoming.length ? upcoming.map((b) => {
 ${months.length ? `<h3 style="margin-top:20px">Past months</h3>${months.map((m) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:8px 0"><span>${monthName(m.period)}</span><span class="muted">${m.done} completed${m.missed ? ` · ${m.missed} missed` : ''}</span></div>`).join('')}` : ''}
 ${await parentReportExtras(db, a)}</div>`;
 
-  const videoHtml = videos.length ? `<div class="card"><h2>Videos</h2>${videos.slice(0, 12).map((n) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><span><b>${formatDate(n.date, { month: 'short', day: 'numeric' })}</b> <span class="muted">${esc(n.worked_on || 'Session video')}</span></span><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch</a></div>`).join('')}</div>` : '';
+  const showVideos = a.status === 'Active Member' || !!a.online;
+  const videoHtml = showVideos && videos.length ? `<div class="card"><h2>Videos</h2>${videos.slice(0, 12).map((n) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><span><b>${formatDate(n.date, { month: 'short', day: 'numeric' })}</b> <span class="muted">${esc(n.worked_on || 'Session video')}</span></span><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch</a></div>`).join('')}</div>` : '';
 
   const notesHtml = notes.length ? notes.map((n) => `<div class="note"><div class="row" style="justify-content:space-between"><b>${formatDate(n.date, { weekday: 'long', month: 'long', day: 'numeric' })}</b><span class="muted">${esc(n.coach || '')}</span></div>
 ${n.worked_on ? `<p><b>Worked on:</b> ${esc(n.worked_on)}</p>` : ''}${n.cues ? `<p><b>Cues:</b> ${esc(n.cues)}</p>` : ''}${n.homework ? `<p><b>Homework:</b> ${esc(n.homework)}</p>` : ''}
-${n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch video</a></p>` : ''}</div>`).join('') : `<p class="muted">${a.online ? 'Your coach\'s video reviews and notes will show up here.' : 'Notes from each session will show up here.'}</p>`;
+${showVideos && n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch video</a></p>` : ''}</div>`).join('') : `<p class="muted">${a.online ? 'Your coach\'s video reviews and notes will show up here.' : 'Notes from each session will show up here.'}</p>`;
 
   let planHtml;
   if (a.status === 'Active Member') {
@@ -263,9 +264,9 @@ ${a.cancel_at || cashMember ? '' : `<form class="inline" method="post" action="/
   planHtml += onlineOptions(a) + await parentCashBox(db, a);
 
   const payGo = a.status !== 'Active Member' && !a.online ? `<div class="card" style="border-left:4px solid #60C9E7"><h2 style="margin-top:0">Pay as you go</h2>
-<p>${esc(a.name.split(' ')[0])} pays one session at a time and gets coach notes and videos after each session.</p>
+<p>${esc(a.name.split(' ')[0])} pays one session at a time and gets coach notes after each session.</p>
 <p><b>Pay-as-you-go athletes don't get an individual training plan.</b> A plan needs a set schedule: we build it around the days your athlete trains, follow it week by week and adjust it as they progress. Without knowing when your athlete will come, we can't build or track one.</p>
-<p class="muted" style="margin-bottom:0">Members get the swing blueprint, an individual monthly plan, a reserved weekly spot and a lower price per session.</p></div>` : '';
+<p class="muted" style="margin-bottom:0">Members get the swing blueprint, an individual monthly plan, session videos, a reserved weekly spot and a lower price per session.</p></div>` : '';
   const planCard = `<div class="card"><h2>${a.status === 'Active Member' ? 'Plan' : a.online ? 'Train in person' : 'Choose a plan'}</h2>${planHtml}</div>`;
   const onlineOnly = a.online && a.status === 'Inactive' && !bal.total && !upcoming.length;
   const planFirst = (!bal.total && a.status !== 'Active Member' && !a.online) || (a.status === 'Active Member' && !a.stripe_subscription_id && a.period !== currentPeriod());

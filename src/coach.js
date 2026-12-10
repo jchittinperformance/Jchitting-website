@@ -201,7 +201,7 @@ ${todays ? `<input type="hidden" name="booking_id" value="${todays.id}">` : ''}
 <label for="worked_on">What we worked on</label><textarea id="worked_on" name="worked_on"></textarea>
 <label for="cues">Cues</label><input id="cues" name="cues">
 <label for="homework">Homework drills</label><input id="homework" name="homework">
-<label for="video_url">Video link (optional)</label><input id="video_url" name="video_url" type="url" placeholder="https://">
+<label for="video_url">Video link (optional)${a.status === 'Active Member' || a.online ? '' : ' <span class="muted" style="font-weight:400">· pay-as-you-go families don\'t see videos</span>'}</label><input id="video_url" name="video_url" type="url" placeholder="https://">
 <div style="margin-top:16px"><button class="btn">Save note</button></div></form></div>
 ${await coachTools(db, a, isOwner)}
 <div id="online" style="scroll-margin-top:90px">${isOwner || a.online ? await coachOnlineCard(db, a, isOwner) : ''}</div>

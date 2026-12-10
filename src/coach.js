@@ -1,12 +1,14 @@
-// Coach page: athletes and statuses, schedule, notes, closures, calendar feed, settings
+// Coach page: Today, schedule, athletes, notes, training plans, online. Owner also gets Business, payments, statuses, closures, accounts
 import { one, all, run, getSetting, setSetting } from './db.js';
 import { randomToken, setPassword } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
 import { cancelBooking } from './parent.js';
+import { businessPage, recordPayment, athletePayments } from './business.js';
 import { coachOnlineCard, coachOnlineAction, coachOnlinePage, onlineCounts, onlinePill } from './online.js';
 import { nowLocal, currentPeriod, addDays, hoursFor, formatHour, formatDate, sessionBalance, CAPACITY, TZ } from './schedule.js';
 
-const TABS = [['/coach', 'Overview'], ['/coach/schedule', 'Schedule'], ['/coach/athletes', 'Athletes'], ['/coach/online', 'Online'], ['/coach/settings', 'Settings']];
+const COACH_TABS = [['/coach', 'Today'], ['/coach/schedule', 'Schedule'], ['/coach/athletes', 'Athletes'], ['/coach/online', 'Online'], ['/coach/settings', 'Settings']];
+const OWNER_TABS = [['/coach/business', 'Business'], ...COACH_TABS];
 const STATUSES = ['Active Member', 'Session by Session', 'Inactive'];
 
 export async function handleCoach(request, env, url, user) {
@@ -19,16 +21,24 @@ export async function handleCoach(request, env, url, user) {
   const owners = String(env.COACH_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
   const isOwner = owners.includes(String(user.email || '').toLowerCase());
   const flash = q.get('msg'), error = q.get('err');
-  const P = (opts) => page({ user, tabs: TABS, flash, error, ...opts });
+  const P = (opts) => page({ user, tabs: isOwner ? OWNER_TABS : COACH_TABS, flash, error, ...opts });
 
-  if (path === '/coach') return overview(db, P);
-  if (path === '/coach/athletes') return athleteList(db, P, q);
+  if (path === '/coach') return overview(db, P, isOwner);
+  if (path === '/coach/business') return isOwner ? businessPage(db, P, q) : redirect('/coach');
+  if (path === '/coach/athletes') return athleteList(db, P, q, isOwner);
   if (path === '/coach/online' && method === 'GET') return coachOnlinePage(db, P);
-  if (path === '/coach/schedule' && method === 'GET') return schedule(db, P, q.get('date') || nowLocal().date);
+  if (path === '/coach/schedule' && method === 'GET') return schedule(db, P, q.get('date') || nowLocal().date, isOwner);
   if (path === '/coach/settings' && method === 'GET') return settings(db, P, url, user, isOwner, owners);
 
   if (method === 'POST') {
     const f = await request.formData();
+    // Money, plans, statuses, closures and accounts are for the owner only
+    const ownerOnly = /^\/coach\/athletes\/\d+\/(status|reviewed|credit|online)$/.test(path) || path.startsWith('/coach/closures') || /^\/coach\/bookings\/\d+\/cancel$/.test(path) || path === '/coach/settings/reset' || path === '/coach/payments';
+    if (ownerOnly && !isOwner) return redirect('/coach?err=' + encodeURIComponent('Only JC can do that.'));
+    if (path === '/coach/payments') {
+      const back = String(f.get('back') || '');
+      return recordPayment(db, f, /^\/coach\/(business|athletes\/\d+)$/.test(back) ? back : '/coach/business');
+    }
     const online = await coachOnlineAction(db, user, path, f);
     if (online) return online;
     let m;
@@ -49,7 +59,7 @@ export async function handleCoach(request, env, url, user) {
     }
     if ((m = path.match(/^\/coach\/bookings\/(\d+)\/(attended|no_show|cancel)$/))) {
       const b = await one(db, 'SELECT * FROM bookings WHERE id = ?', +m[1]);
-      const back = `/coach/schedule?date=${b ? b.date : ''}`;
+      const back = f.get('back') === 'today' ? '/coach' : `/coach/schedule?date=${b ? b.date : ''}`;
       if (!b) return redirect('/coach/schedule');
       if (m[2] === 'cancel') return cancelBooking(db, b, back, true);
       await run(db, 'UPDATE bookings SET status = ? WHERE id = ?', m[2], b.id);
@@ -103,53 +113,59 @@ export async function handleCoach(request, env, url, user) {
   }
 
   const m = path.match(/^\/coach\/athletes\/(\d+)$/);
-  if (m) return athleteDetail(db, P, +m[1]);
+  if (m) return athleteDetail(db, P, +m[1], isOwner);
   return redirect('/coach');
 }
 
-async function overview(db, P) {
-  const counts = Object.fromEntries((await all(db, 'SELECT status, COUNT(*) AS n FROM athletes GROUP BY status')).map((r) => [r.status, r.n]));
-  const fresh = await all(db, 'SELECT a.*, u.name AS parent, u.phone FROM athletes a JOIN users u ON u.id = a.parent_id WHERE a.reviewed = 0 ORDER BY a.id DESC LIMIT 20');
+async function overview(db, P, isOwner) {
   const today = nowLocal().date;
-  const todayCount = await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE date = ? AND status IN ('booked','attended')", today);
-  const month = await one(db, "SELECT COALESCE(SUM(amount),0) AS cents FROM payments WHERE substr(created_at,1,7) = ?", currentPeriod());
+  const rows = await all(db, "SELECT b.*, a.name, a.level, a.online FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", today);
+  const byHour = {};
+  for (const r of rows) (byHour[r.hour] ||= []).push(r);
+  const closures = await all(db, 'SELECT * FROM closures WHERE date = ?', today);
+  const allDay = closures.find((c) => c.hour == null);
+  const hrs = hoursFor(today);
   const oc = await onlineCounts(db);
-  return P({ title: 'Coach', active: '/coach', body: `
-<h1>Coach overview</h1>
+  const fresh = isOwner ? await all(db, 'SELECT a.*, u.name AS parent, u.phone FROM athletes a JOIN users u ON u.id = a.parent_id WHERE a.reviewed = 0 ORDER BY a.id DESC LIMIT 20') : [];
+  const hourHtml = hrs.map((h) => {
+    const list = byHour[h] || [];
+    const closed = allDay || closures.find((c) => c.hour === h);
+    return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${formatHour(h)}</h3><span class="muted">${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>
+${list.map((b) => `<div class="row" style="justify-content:space-between;border-top:1px solid #1e242b;padding-top:10px;margin-top:10px"><span><a href="/coach/athletes/${b.athlete_id}">${esc(b.name)}</a>${b.level ? ` <span class="muted">· ${esc(b.level)}</span>` : ''}</span>
+<div class="row">${b.status === 'booked' ? `<form class="inline" method="post" action="/coach/bookings/${b.id}/attended"><input type="hidden" name="back" value="today"><button class="btn small">Attended</button></form><form class="inline" method="post" action="/coach/bookings/${b.id}/no_show"><input type="hidden" name="back" value="today"><button class="btn small ghost">No-show</button></form>` : `<span class="muted">${esc(b.status.replace('_', ' '))}</span>`}</div></div>`).join('') || (closed ? '' : '<p class="muted" style="margin:10px 0 0">Open</p>')}</div>`;
+  }).join('');
+  return P({ title: 'Today', active: '/coach', body: `
+<h1>Today</h1>
+<p class="muted">${formatDate(today, { weekday: 'long', month: 'long', day: 'numeric' })} · ${rows.length} athlete${rows.length === 1 ? '' : 's'} booked</p>
 ${oc.review || oc.messages ? `<div class="alert"><a href="/coach/online">Online: ${oc.review} video${oc.review === 1 ? '' : 's'} to review · ${oc.messages} new message${oc.messages === 1 ? '' : 's'}</a></div>` : ''}
-<div class="grid">
-<div class="card"><div class="stat">${counts['Active Member'] || 0}</div><div class="muted">Active members</div></div>
-<div class="card"><div class="stat">${counts['Session by Session'] || 0}</div><div class="muted">Session by session</div></div>
-<div class="card"><div class="stat">${counts['Inactive'] || 0}</div><div class="muted">Inactive</div></div>
-<div class="card"><div class="stat">${todayCount.n}</div><div class="muted">Sessions today · <a href="/coach/schedule">see schedule</a></div></div>
-<div class="card"><div class="stat">$${Math.round(month.cents / 100).toLocaleString()}</div><div class="muted">Paid online this month</div></div>
-</div>
-<div class="card"><h2>New sign-ups</h2>${fresh.length ? `<div class="scroll"><table><thead><tr><th>Athlete</th><th>Parent</th><th>Status</th></tr></thead><tbody>${fresh.map((a) => `<tr><td><a href="/coach/athletes/${a.id}">${esc(a.name)}</a>${a.age ? ` <span class="muted">(${a.age})</span>` : ''}</td><td>${esc(a.parent)}<br><span class="muted">${esc(a.phone || '')}</span></td><td>${statusPill(a.status)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No new sign-ups to review.</p>'}</div>` });
+${fresh.length ? `<div class="card"><h2>New sign-ups</h2><div class="scroll"><table><thead><tr><th>Athlete</th><th>Parent</th><th>Status</th></tr></thead><tbody>${fresh.map((a) => `<tr><td><a href="/coach/athletes/${a.id}">${esc(a.name)}</a>${a.age ? ` <span class="muted">(${a.age})</span>` : ''}</td><td>${esc(a.parent)}<br><span class="muted">${esc(a.phone || '')}</span></td><td>${statusPill(a.status)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+${hrs.length ? hourHtml : '<p class="muted">Closed today.</p>'}
+<p class="muted" style="font-size:14px">Mark each athlete attended or no-show, then add a note from their page. <a href="/coach/schedule">Other days →</a></p>` });
 }
 
-async function athleteList(db, P, q) {
+async function athleteList(db, P, q, isOwner) {
   const s = q.get('s') || '', term = (q.get('q') || '').trim();
   let sql = 'SELECT a.*, u.name AS parent, u.phone, u.email FROM athletes a JOIN users u ON u.id = a.parent_id WHERE 1=1';
   const args = [];
   if (STATUSES.includes(s)) { sql += ' AND a.status = ?'; args.push(s); }
-  if (term) { sql += ' AND (a.name LIKE ? OR u.name LIKE ? OR u.phone LIKE ?)'; args.push(`%${term}%`, `%${term}%`, `%${term}%`); }
+  if (term) { sql += isOwner ? ' AND (a.name LIKE ? OR u.name LIKE ? OR u.phone LIKE ?)' : ' AND a.name LIKE ?'; args.push(...(isOwner ? [`%${term}%`, `%${term}%`, `%${term}%`] : [`%${term}%`])); }
   const rows = await all(db, sql + ' ORDER BY a.name LIMIT 600', ...args);
   const period = currentPeriod();
   const used = Object.fromEntries((await all(db, "SELECT athlete_id, COUNT(*) AS n FROM bookings WHERE period = ? AND source IN ('plan','extra') AND status IN ('booked','attended','late_cancel','no_show') GROUP BY athlete_id", period)).map((r) => [r.athlete_id, r.n]));
   const filt = ['', ...STATUSES].map((x) => `<a class="btn small ${x === s ? '' : 'ghost'}" href="/coach/athletes?s=${encodeURIComponent(x)}">${x || 'All'}</a>`).join('');
   return P({ title: 'Athletes', active: '/coach/athletes', body: `
 <h1>Athletes</h1>
-<form class="row" method="get" style="margin-bottom:12px"><input type="hidden" name="s" value="${esc(s)}"><input name="q" placeholder="Search athlete, parent or phone" value="${esc(term)}" style="flex:1;min-width:200px"><button class="btn small">Search</button></form>
+<form class="row" method="get" style="margin-bottom:12px"><input type="hidden" name="s" value="${esc(s)}"><input name="q" placeholder="${isOwner ? 'Search athlete, parent or phone' : 'Search athlete'}" value="${esc(term)}" style="flex:1;min-width:200px"><button class="btn small">Search</button></form>
 <div class="row" style="margin-bottom:16px">${filt}</div>
-<div class="card scroll"><table><thead><tr><th>Athlete</th><th>Parent</th><th>Status</th><th>Plan</th><th>Left</th></tr></thead><tbody>
+<div class="card scroll"><table><thead><tr><th>Athlete</th>${isOwner ? '<th>Parent</th>' : '<th>Level</th>'}<th>Status</th><th>Plan</th><th>Left</th></tr></thead><tbody>
 ${rows.map((a) => {
     const left = (a.status === 'Active Member' && a.period === period ? Math.max(0, a.sessions_allowed + a.extra_credits - (used[a.id] || 0)) : 0) + a.single_credits;
-    return `<tr><td><a href="/coach/athletes/${a.id}">${esc(a.name)}</a></td><td>${esc(a.parent)}<br><span class="muted">${esc(a.phone || '')}</span></td><td>${statusPill(a.status, a.reviewed)}${onlinePill(a)}</td><td>${a.plan ? a.plan + ' / mo' : '—'}</td><td>${left}</td></tr>`;
+    return `<tr><td><a href="/coach/athletes/${a.id}">${esc(a.name)}</a></td>${isOwner ? `<td>${esc(a.parent)}<br><span class="muted">${esc(a.phone || '')}</span></td>` : `<td class="muted">${esc(a.level || '')}</td>`}<td>${statusPill(a.status, a.reviewed)}${onlinePill(a)}</td><td>${a.plan ? a.plan + ' / mo' : '—'}</td><td>${left}</td></tr>`;
   }).join('') || '<tr><td colspan="5" class="muted">No athletes yet.</td></tr>'}
 </tbody></table></div><p class="muted">${rows.length} athlete${rows.length === 1 ? '' : 's'}</p>` });
 }
 
-async function athleteDetail(db, P, id) {
+async function athleteDetail(db, P, id, isOwner) {
   const a = await one(db, 'SELECT a.*, u.name AS parent, u.phone, u.email, u.heard_from FROM athletes a JOIN users u ON u.id = a.parent_id WHERE a.id = ?', id);
   if (!a) return redirect('/coach/athletes');
   const bal = await sessionBalance(db, a);
@@ -162,7 +178,7 @@ async function athleteDetail(db, P, id) {
 <div class="row" style="justify-content:space-between"><h1 style="margin:0">${esc(a.name)}</h1><span>${statusPill(a.status, a.reviewed)}${onlinePill(a)}</span></div>
 <p class="muted">${[a.age ? `Age ${a.age}` : '', a.dob ? `Born ${esc(a.dob)}` : '', a.grad_year ? `Class of ${a.grad_year}` : '', a.bats ? `Bats ${a.bats === 'R' ? 'right' : a.bats === 'L' ? 'left' : 'switch'}` : '', esc(a.level || '')].filter(Boolean).join(' · ')}</p>
 <p>${a.media_consent ? '<span class="pill active">✓ Photo/video OK to post</span>' : '<span class="pill inactive">No photo/video consent</span>'}${a.heard_from ? ` <span class="muted">· Heard about us: ${esc(a.heard_from)}</span>` : ''}</p>
-<div class="grid">
+${isOwner ? `<div class="grid">
 <div class="card"><h3>Parent</h3><p>${esc(a.parent)}<br><a href="tel:${esc(a.phone || '')}">${esc(a.phone || '')}</a><br><a href="mailto:${esc(a.email)}">${esc(a.email)}</a></p></div>
 <div class="card"><h3>Plan</h3><p>${a.plan ? `${a.plan} sessions / month${a.cancel_at ? ` · ends ${esc(a.cancel_at)}` : ''}` : 'No plan'}</p><p class="muted">${bal.total} session${bal.total === 1 ? '' : 's'} left to book</p>
 <form method="post" action="/coach/athletes/${a.id}/credit" onsubmit="return confirm('Add 1 single session (paid in cash)?')"><button class="btn small ghost">+1 session (paid in person)</button></form></div>
@@ -170,7 +186,10 @@ async function athleteDetail(db, P, id) {
 <p class="muted" style="font-size:14px">Status updates automatically with payments. Change it here only for special cases.</p>
 ${a.reviewed ? '' : `<form method="post" action="/coach/athletes/${a.id}/reviewed"><button class="btn small">Mark as reviewed</button></form>`}</div>
 </div>
-<div id="online" style="scroll-margin-top:90px">${await coachOnlineCard(db, a)}</div>
+` + await athletePayments(db, a.id) : `<div class="card"><h3>Sessions</h3><p>${a.plan ? `${a.plan}-session plan` : a.status === 'Session by Session' ? 'Pay as you go' : 'No plan'} · ${bal.total} left to book</p></div>`}
+<div id="online" style="scroll-margin-top:90px">${await coachOnlineCard(db, a, isOwner)}</div>
+${a.online ? '' : `<div class="card"><h2>Training plan</h2><p class="muted" style="font-size:14px">The athlete's individual plan: focus, drills and reps. The family sees it on their portal.${a.status === 'Active Member' ? '' : ' Pay-as-you-go athletes don\'t see it.'}</p>
+<form method="post" action="/coach/athletes/${a.id}/routine"><textarea name="routine" rows="8" placeholder="This month's focus, drills, reps…">${esc(a.routine || '')}</textarea><div style="margin-top:10px"><button class="btn small">Save training plan</button></div></form>${a.routine_updated ? `<p class="muted" style="font-size:13px">Updated ${formatDate(a.routine_updated)}</p>` : ''}</div>`}
 <div class="card"><h2>${a.online ? 'Add session note or video review' : 'Add session note'}</h2>
 <form method="post" action="/coach/athletes/${a.id}/note">
 ${todays ? `<input type="hidden" name="booking_id" value="${todays.id}">` : ''}
@@ -184,7 +203,7 @@ ${todays ? `<input type="hidden" name="booking_id" value="${todays.id}">` : ''}
 <div class="card scroll"><h2>Sessions</h2><table><tbody>${bookings.map((b) => `<tr><td>${formatDate(b.date)}</td><td>${formatHour(b.hour)}</td><td>${esc(b.status.replace('_', ' '))}</td><td class="muted">${esc(b.source)}</td></tr>`).join('') || '<tr><td class="muted">No sessions yet.</td></tr>'}</tbody></table></div>` });
 }
 
-async function schedule(db, P, date) {
+async function schedule(db, P, date, isOwner) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) date = nowLocal().date;
   const rows = await all(db, "SELECT b.*, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", date);
   const closures = await all(db, 'SELECT * FROM closures WHERE date = ?', date);
@@ -197,15 +216,15 @@ async function schedule(db, P, date) {
     const closed = allDay || closures.find((c) => c.hour === h);
     return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${formatHour(h)}</h3><span class="muted">${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>
 ${list.map((b) => `<div class="row" style="justify-content:space-between;border-top:1px solid #1e242b;padding-top:10px;margin-top:10px"><a href="/coach/athletes/${b.athlete_id}">${esc(b.name)}</a>
-<div class="row">${b.status === 'booked' ? `<form class="inline" method="post" action="/coach/bookings/${b.id}/attended"><button class="btn small">Attended</button></form><form class="inline" method="post" action="/coach/bookings/${b.id}/no_show"><button class="btn small ghost">No-show</button></form><form class="inline" method="post" action="/coach/bookings/${b.id}/cancel" onsubmit="return confirm('Cancel and give the session back?')"><button class="btn small ghost">Cancel</button></form>` : `<span class="muted">${esc(b.status.replace('_', ' '))}</span>`}</div></div>`).join('')}</div>`;
+<div class="row">${b.status === 'booked' ? `<form class="inline" method="post" action="/coach/bookings/${b.id}/attended"><button class="btn small">Attended</button></form><form class="inline" method="post" action="/coach/bookings/${b.id}/no_show"><button class="btn small ghost">No-show</button></form>${isOwner ? `<form class="inline" method="post" action="/coach/bookings/${b.id}/cancel" onsubmit="return confirm('Cancel and give the session back?')"><button class="btn small ghost">Cancel</button></form>` : ''}` : `<span class="muted">${esc(b.status.replace('_', ' '))}</span>`}</div></div>`).join('')}</div>`;
   }).join('');
   return P({ title: 'Schedule', active: '/coach/schedule', body: `
 <h1>Schedule</h1>
 <div class="row" style="margin-bottom:16px"><a class="btn small ghost" href="?date=${addDays(date, -1)}">← Prev</a><form method="get" class="row"><input type="date" name="date" value="${date}" onchange="this.form.submit()"></form><a class="btn small ghost" href="?date=${addDays(date, 1)}">Next →</a></div>
 <h2>${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
 ${hrs.length ? hourHtml : '<p class="muted">Closed on Sundays.</p>'}
-${closures.length ? `<div class="card"><h3>Closed times</h3>${closures.map((c) => `<div class="row" style="justify-content:space-between"><span>${c.hour == null ? 'All day' : formatHour(c.hour)}${c.reason ? ` · ${esc(c.reason)}` : ''}</span><form class="inline" method="post" action="/coach/closures/${c.id}/delete"><button class="btn small ghost">Reopen</button></form></div>`).join('')}</div>` : ''}
-${hrs.length ? `<div class="card"><h3>Close a time</h3><form method="post" action="/coach/closures" class="row"><input type="hidden" name="date" value="${date}"><select name="hour" style="max-width:180px"><option value="all">All day</option>${hrs.map((h) => `<option value="${h}">${formatHour(h)}</option>`).join('')}</select><input name="reason" placeholder="Reason (camp, holiday…)" style="flex:1;min-width:160px"><button class="btn small">Close</button></form></div>` : ''}` });
+${closures.length ? `<div class="card"><h3>Closed times</h3>${closures.map((c) => `<div class="row" style="justify-content:space-between"><span>${c.hour == null ? 'All day' : formatHour(c.hour)}${c.reason ? ` · ${esc(c.reason)}` : ''}</span>${isOwner ? `<form class="inline" method="post" action="/coach/closures/${c.id}/delete"><button class="btn small ghost">Reopen</button></form>` : ''}</div>`).join('')}</div>` : ''}
+${hrs.length && isOwner ? `<div class="card"><h3>Close a time</h3><form method="post" action="/coach/closures" class="row"><input type="hidden" name="date" value="${date}"><select name="hour" style="max-width:180px"><option value="all">All day</option>${hrs.map((h) => `<option value="${h}">${formatHour(h)}</option>`).join('')}</select><input name="reason" placeholder="Reason (camp, holiday…)" style="flex:1;min-width:160px"><button class="btn small">Close</button></form></div>` : ''}` });
 }
 
 async function settings(db, P, url, user, isOwner, owners) {
@@ -217,11 +236,11 @@ async function settings(db, P, url, user, isOwner, owners) {
 <h1>Settings</h1>
 <div class="card"><h2>Apple Calendar</h2><p class="muted">Add every booking to your iPad calendar automatically. Tap the button, then <b>Subscribe</b>.</p>
 <p><a class="btn" href="${esc(feed.replace(/^https?:/, 'webcal:'))}">Subscribe in Calendar</a></p><p class="muted" style="font-size:13px;word-break:break-all">${esc(feed)}</p></div>
-<div class="card"><h2>Coaches</h2><p class="muted" style="font-size:14px">Only coaches on this list can open the coach page.${isOwner ? ' Only you can add or remove coaches.' : ''}</p>
+${isOwner ? `<div class="card"><h2>Coaches</h2><p class="muted" style="font-size:14px">Only coaches on this list can open the coach page.${isOwner ? ' Only you can add or remove coaches.' : ''}</p>
 <div style="display:flex;flex-direction:column;gap:8px;margin:12px 0">${coaches.map((c) => `<div class="row" style="justify-content:space-between;align-items:center;border-bottom:1px solid #1e242b;padding:8px 0"><span>${esc(c.name)} · <span class="muted">${esc(c.email)}</span>${owners.includes(c.email) ? ' <span class="muted">(owner)</span>' : ''}</span>${isOwner && !owners.includes(c.email) ? `<form method="post" action="/coach/settings/remove-coach" onsubmit="return confirm('Remove coach access for ${esc(c.email)}?')"><input type="hidden" name="email" value="${esc(c.email)}"><button class="btn small ghost">Remove</button></form>` : ''}</div>`).join('')}</div>
 ${isOwner ? `<h3>Add a coach</h3><form method="post" action="/coach/settings/coach"><div class="row"><input name="name" placeholder="Coach name" style="flex:1;min-width:160px"><input name="email" type="email" placeholder="coach@email.com" style="flex:1;min-width:200px" required><button class="btn small">Add coach</button></div></form>
 <p class="muted" style="font-size:14px">You'll get a temporary password to send them. They log in at jchitting.com/portal/coach.</p>` : ''}</div>
-<div class="card"><h2>Reset a password</h2><form method="post" action="/coach/settings/reset" class="row"><input name="email" type="email" placeholder="parent@email.com" style="flex:1;min-width:200px" required><button class="btn small">Reset</button></form></div>` });
+<div class="card"><h2>Reset a password</h2><form method="post" action="/coach/settings/reset" class="row"><input name="email" type="email" placeholder="parent@email.com" style="flex:1;min-width:200px" required><button class="btn small">Reset</button></form></div>` : ''}` });
 }
 
 export async function calendarFeed(env, token) {

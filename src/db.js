@@ -118,6 +118,8 @@ const MIGRATIONS = [
   'ALTER TABLE athletes ADD COLUMN online_cancel_at TEXT',
   'ALTER TABLE athletes ADD COLUMN routine TEXT',
   'ALTER TABLE athletes ADD COLUMN routine_updated TEXT',
+  'ALTER TABLE payments ADD COLUMN method TEXT',
+  'ALTER TABLE payments ADD COLUMN note TEXT',
 ];
 
 let ready = false;

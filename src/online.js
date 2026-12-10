@@ -190,12 +190,12 @@ async function checkout(env, url, user, a, kind) {
 
 // ---------------- Coach side
 
-export async function coachOnlineCard(db, a) {
+export async function coachOnlineCard(db, a, isOwner = true) {
   const subs = await all(db, 'SELECT * FROM submissions WHERE athlete_id = ? ORDER BY id DESC LIMIT 20', a.id);
   const msgs = await all(db, 'SELECT * FROM messages WHERE athlete_id = ? ORDER BY id DESC LIMIT 40', a.id);
   const logs = await all(db, 'SELECT * FROM logs WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 20', a.id);
   await run(db, 'UPDATE messages SET read_by_coach = 1 WHERE athlete_id = ? AND from_coach = 0 AND read_by_coach = 0', a.id);
-  const planForm = `<form method="post" action="/coach/athletes/${a.id}/online" class="row"><select name="online" style="flex:1"><option value="">Not online</option>${Object.entries(ONLINE).map(([k, o]) => `<option value="${k}" ${a.online === k ? 'selected' : ''}>${o.name} ($${o.price}${k === 'pro' ? '/mo' : ''})</option>`).join('')}</select><button class="btn small">Save</button></form>
+  const planForm = !isOwner ? (a.online ? `<p>${ONLINE[a.online].name}</p>` : '<p class="muted">Not online</p>') : `<form method="post" action="/coach/athletes/${a.id}/online" class="row"><select name="online" style="flex:1"><option value="">Not online</option>${Object.entries(ONLINE).map(([k, o]) => `<option value="${k}" ${a.online === k ? 'selected' : ''}>${o.name} ($${o.price}${k === 'pro' ? '/mo' : ''})</option>`).join('')}</select><button class="btn small">Save</button></form>
 <p class="muted" style="font-size:14px">Updates automatically with card payments. Set it here for cash or Zelle.</p>`;
   if (!a.online && !subs.length && !msgs.length) return `<div class="card"><h2>Online training</h2>${planForm}</div>`;
   return `<div class="card"><h2>Online training${a.online_cancel_at ? ` <span class="muted" style="font-size:15px">· ends ${esc(a.online_cancel_at)}</span>` : ''}</h2>${planForm}

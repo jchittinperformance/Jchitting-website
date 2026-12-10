@@ -264,7 +264,7 @@ ${a.cancel_at ? '' : `<form class="inline" method="post" action="/portal/athlete
   const onlineOnly = a.online && a.status === 'Inactive' && !bal.total && !upcoming.length;
   const planFirst = !bal.total && a.status !== 'Active Member' && !a.online;
   return `<div class="row" style="justify-content:space-between;align-items:center"><h1 style="margin:0">${esc(a.name)}</h1><span>${onlineOnly ? '' : statusPill(a.status)}${onlinePill(a)}</span></div>
-<div style="margin-top:16px">${planFirst ? planCard : ''}${await parentOnline(db, a)}${onlineOnly ? '' : overview}</div>
+<div style="margin-top:16px">${planFirst ? planCard : ''}${await parentOnline(db, a)}${!a.online && a.status === 'Active Member' && a.routine ? `<div class="card"><h2>Training plan</h2><div>${esc(a.routine).replace(/\n/g, '<br>')}</div>${a.routine_updated ? `<p class="muted" style="font-size:14px;margin-bottom:0">Updated ${formatDate(a.routine_updated, { month: 'long', day: 'numeric' })}</p>` : ''}</div>` : ''}${onlineOnly ? '' : overview}</div>
 ${a.status === 'Active Member' || a.online === 'pro' ? report : payGo}
 ${videoHtml}
 <div class="card"><h2>${a.online ? 'Coach reviews &amp; notes' : 'Coach notes'}</h2>${notesHtml}</div>

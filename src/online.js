@@ -81,7 +81,7 @@ ${subs.length ? `<h3 style="margin-top:20px">Sent videos</h3>${subs.map((s) => `
   return plan + routine + send + chat + (pro ? await logsSection(db, a) : '');
 }
 
-async function logsSection(db, a) {
+export async function logsSection(db, a) {
   const logs = await all(db, 'SELECT * FROM logs WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 30', a.id);
   const today = nowLocal().date;
   const feel = (name) => `<select name="${name}"><option value="">Choose</option>${FEEL.slice(1).map((t, i) => `<option value="${i + 1}">${i + 1} · ${t}</option>`).join('')}</select>`;
@@ -147,7 +147,7 @@ export async function parentOnlineAction(env, url, user, a, action, f) {
     await run(db, 'UPDATE athletes SET online_cancel_at = ? WHERE id = ?', endText, a.id);
     return back(`Online Pro is cancelled and won't renew. It stays active until ${endText}.`);
   }
-  if (!a.online) return back('Join online training first.', true);
+  if (!a.online && action !== 'log') return back('Join online training first.', true);
   if (action === 'video') {
     const link = clip(f.get('video_url'), 500);
     if (!isUrl(link)) return back('Paste the video link. It should start with https://', true);
@@ -163,7 +163,8 @@ export async function parentOnlineAction(env, url, user, a, action, f) {
     return back('Message sent.');
   }
   if (action === 'log') {
-    if (a.online !== 'pro') return back('Logs are part of Online Pro.', true);
+    const { hasReport } = await import('./addons.js');
+    if (a.online !== 'pro' && !hasReport(a)) return back('The game log is part of the report card.', true);
     const kind = f.get('kind') === 'game' ? 'game' : 'hitting';
     const date = String(f.get('date') || '');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return back('Choose a date.', true);

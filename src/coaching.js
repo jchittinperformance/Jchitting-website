@@ -2,6 +2,7 @@
 import { one, all, run } from './db.js';
 import { esc, redirect } from './html.js';
 import { nowLocal, formatDate, currentPeriod } from './schedule.js';
+import { hasReport, hasPerf } from './addons.js';
 
 export const AREAS = [['timing', 'Timing'], ['hands', 'Hands / bat path'], ['approach', 'Approach'], ['confidence', 'Confidence']];
 export const GRADE = ['', 'Needs work', 'Developing', 'Solid', 'Strong', 'Elite'];
@@ -63,7 +64,7 @@ ${bp ? `<p class="muted" style="font-size:14px">By ${esc(bp.coach || '')} · ${f
 <label>First focus</label><input name="focus" maxlength="300" value="${esc(bp?.focus || '')}">
 <div style="margin-top:12px"><button class="btn small">${bp ? 'Update blueprint' : 'Save blueprint'}</button></div></form></div>`;
 
-  const goalsCard = `<div class="card"><h2>Goals &amp; grades · ${monthName(period)}</h2>
+  const goalsCard = `<div class="card"><h2>Goals &amp; grades · ${monthName(period)}</h2>${hasReport(a) ? '' : '<p class="muted" style="font-size:14px">No report card: the family doesn\'t see goals and grades. You can still use them for your own tracking.</p>'}
 <h3 style="margin-top:4px">Goals</h3>
 ${goals.map((g) => `<div style="${row}"><span>${g.done ? '✓ ' : ''}${esc(g.text)}</span><span class="row" style="gap:6px">${g.done ? '<span class="pill active">Achieved</span>' : `<form class="inline" method="post" action="/coach/goals/${g.id}/done"><button class="btn small">Achieved</button></form>`}<form class="inline" method="post" action="/coach/goals/${g.id}/delete"><button class="btn small ghost">Remove</button></form></span></div>`).join('') || '<p class="muted">Set 2–3 goals for this month.</p>'}
 ${goals.length < 5 ? `<form method="post" action="/coach/athletes/${a.id}/goal" class="row" style="margin-top:10px"><input name="text" maxlength="200" placeholder="e.g. Get the foot down on time" style="flex:1;min-width:200px" required><button class="btn small">Add goal</button></form>` : ''}
@@ -74,7 +75,7 @@ ${goals.length < 5 ? `<form method="post" action="/coach/athletes/${a.id}/goal" 
 <p class="muted" style="font-size:13px">1 Needs work · 2 Developing · 3 Solid · 4 Strong · 5 Elite. These go on the monthly report.</p></div>`;
 
   const groupInputs = (g) => METRICS.filter((m) => m[6] === g).map(([k, l, u]) => `<div style="flex:1;min-width:130px"><label>${l} (${u})</label><input name="${k}" inputmode="decimal"></div>`).join('');
-  const rapCard = `<div class="card"><h2>Performance data</h2>
+  const rapCard = `<div class="card"><h2>Performance data</h2>${hasPerf(a) ? '' : '<p class="muted" style="font-size:14px">No performance data add-on: the family doesn\'t see these numbers.</p>'}
 ${rap.length ? `<div class="scroll"><table><thead><tr><th>Date</th>${METRICS.map((m) => `<th style="white-space:nowrap">${m[1]}</th>`).join('')}<th>Spray</th></tr></thead><tbody>${rap.map((r) => `<tr><td style="white-space:nowrap">${formatDate(r.date)}</td>${METRICS.map((m) => `<td style="white-space:nowrap">${fmtVal(m, r[m[0]])}</td>`).join('')}<td style="white-space:nowrap">${esc(r.spray || '—')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No tests yet. Test once a month.</p>'}
 <form method="post" action="/coach/athletes/${a.id}/rapsodo">
 <label>Test date</label><input name="date" type="date" value="${today}" style="max-width:220px">
@@ -160,11 +161,11 @@ export async function todayLists(db, isOwner) {
   const needBp = await all(db, "SELECT a.id, a.name, a.level FROM athletes a WHERE (a.status = 'Active Member' OR a.online IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM blueprints b WHERE b.athlete_id = a.id) ORDER BY a.name LIMIT 30");
   const flags = isOwner ? await all(db, 'SELECT f.*, a.name FROM flags f JOIN athletes a ON a.id = f.athlete_id WHERE f.resolved_at IS NULL ORDER BY f.id DESC') : [];
   const period = currentPeriod();
-  const noGrades = nowLocal().day >= 20 ? await all(db, "SELECT a.id, a.name FROM athletes a WHERE (a.status = 'Active Member' OR a.online = 'pro') AND NOT EXISTS (SELECT 1 FROM grades g WHERE g.athlete_id = a.id AND g.period = ?) ORDER BY a.name LIMIT 40", period) : [];
+  const noGrades = nowLocal().day >= 20 ? await all(db, "SELECT a.id, a.name FROM athletes a WHERE (a.online = 'pro' OR a.rc_sub_id IS NOT NULL OR a.rc_until >= date('now')) AND NOT EXISTS (SELECT 1 FROM grades g WHERE g.athlete_id = a.id AND g.period = ?) ORDER BY a.name LIMIT 40", period) : [];
   const link = (x) => `<a href="/coach/athletes/${x.id}">${esc(x.name)}</a>`;
   return `${flags.length ? `<div class="card" style="border-left:4px solid #e0a03a"><h2>Flags</h2>${flags.map((f) => `<div style="${row}"><span>${link({ id: f.athlete_id, name: f.name })} · <b>${esc(f.kind)}</b>${f.note ? ` · ${esc(f.note)}` : ''}<br><span class="muted" style="font-size:13px">${esc(f.coach || '')} · ${formatDate(String(f.created_at).slice(0, 10))}</span></span><form class="inline" method="post" action="/coach/flags/${f.id}/resolve"><input type="hidden" name="back" value="today"><button class="btn small ghost">Resolve</button></form></div>`).join('')}</div>` : ''}
 ${needBp.length ? `<div class="card"><h2>Needs a swing blueprint</h2><p class="muted" style="font-size:14px">Members and online athletes without a blueprint yet.</p>${needBp.map((x) => `<div style="${row}">${link(x)}<span class="muted">${esc(x.level || '')}</span></div>`).join('')}</div>` : ''}
-${noGrades.length ? `<div class="card"><h2>Grades due this month</h2><p class="muted" style="font-size:14px">Grade these athletes before the report goes out.</p>${noGrades.map((x) => `<div style="${row}">${link(x)}</div>`).join('')}</div>` : ''}`;
+${noGrades.length ? `<div class="card"><h2>Grades due this month</h2><p class="muted" style="font-size:14px">Athletes with the report card. Grade them before the report goes out.</p>${noGrades.map((x) => `<div style="${row}">${link(x)}</div>`).join('')}</div>` : ''}`;
 }
 
 // ---------------- Parent side
@@ -179,18 +180,23 @@ ${bp.learns ? `<p><b>Learns best by:</b> ${esc(bp.learns)}</p>` : ''}${bp.focus 
 <p class="muted" style="font-size:14px;margin-bottom:0">${esc(bp.coach || '')} · ${formatDate(bp.date, { month: 'long', day: 'numeric', year: 'numeric' })}</p></div>`;
 }
 
-export async function parentReportExtras(db, a) {
+export async function parentReportExtras(db, a, show = { report: true, perf: true }) {
   const period = currentPeriod();
   const goals = await all(db, 'SELECT * FROM goals WHERE athlete_id = ? AND period = ? ORDER BY id', a.id, period);
   const grades = await one(db, 'SELECT * FROM grades WHERE athlete_id = ? AND period = ?', a.id, period);
   const rap = await all(db, 'SELECT * FROM rapsodo WHERE athlete_id = ? ORDER BY date, id', a.id);
   let html = '';
-  if (goals.length) html += `<h3 style="margin-top:20px">Goals this month</h3>${goals.map((g) => `<div style="${row}"><span>${esc(g.text)}</span>${g.done ? '<span class="pill active">Achieved ✓</span>' : '<span class="pill">Working on it</span>'}</div>`).join('')}`;
-  if (grades && AREAS.some(([k]) => grades[k])) {
+  if (show.report && goals.length) html += `<h3 style="margin-top:20px">Goals this month</h3>${goals.map((g) => `<div style="${row}"><span>${esc(g.text)}</span>${g.done ? '<span class="pill active">Achieved ✓</span>' : '<span class="pill">Working on it</span>'}</div>`).join('')}`;
+  if (show.report && grades && AREAS.some(([k]) => grades[k])) {
     html += `<h3 style="margin-top:20px">Grades</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">${AREAS.filter(([k]) => grades[k]).map(([k, l]) => `<div><div class="row" style="justify-content:space-between"><b>${l}</b><span class="muted">${GRADE[grades[k]]}</span></div>${bar(grades[k])}</div>`).join('')}</div>
 ${grades.comment ? `<p style="margin-top:14px"><b>Coach's comment:</b> ${para(grades.comment)}</p><p class="muted" style="font-size:13px">${esc(grades.coach || '')}</p>` : ''}`;
   }
-  if (rap.length) {
+  if (show.report) {
+    const past = await all(db, 'SELECT * FROM grades WHERE athlete_id = ? AND period < ? ORDER BY period DESC LIMIT 6', a.id, period);
+    const rows = [grades, ...past].filter((g) => g && AREAS.some(([k]) => g[k]));
+    if (rows.length > 1) html += `<h3 style="margin-top:20px">Progress month by month</h3><div class="scroll"><table><thead><tr><th>Month</th>${AREAS.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${rows.map((g) => `<tr><td style="white-space:nowrap">${formatDate(g.period + '-01', { month: 'short', year: 'numeric' })}</td>${AREAS.map(([k]) => `<td>${g[k] ? `${g[k]} · ${GRADE[g[k]]}` : '—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
+  if (show.perf && rap.length) {
     const latest = rap[rap.length - 1];
     const lastWith = (k) => [...rap].reverse().find((r) => r[k] != null);
     const firstWith = (k) => rap.find((r) => r[k] != null);

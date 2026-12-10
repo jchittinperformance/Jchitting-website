@@ -6,6 +6,7 @@ import { cancelBooking } from './parent.js';
 import { businessPage, athletePayments } from './business.js';
 import { recordAndApply, pendingList, requestAction } from './cash.js';
 import { coachTools, coachToolsAction, todayLists } from './coaching.js';
+import { coachAddonPills } from './addons.js';
 import { coachOnlineCard, coachOnlineAction, coachOnlinePage, onlineCounts, onlinePill } from './online.js';
 import { nowLocal, currentPeriod, addDays, hoursFor, formatHour, formatDate, sessionBalance, CAPACITY, TZ } from './schedule.js';
 
@@ -167,7 +168,7 @@ async function athleteList(db, P, q, isOwner) {
 <div class="card scroll"><table><thead><tr><th>Athlete</th>${isOwner ? '<th>Parent</th>' : '<th>Level</th>'}<th>Status</th><th>Plan</th><th>Left</th></tr></thead><tbody>
 ${rows.map((a) => {
     const left = (a.status === 'Active Member' && a.period === period ? Math.max(0, a.sessions_allowed + a.extra_credits - (used[a.id] || 0)) : 0) + a.single_credits;
-    return `<tr><td><a href="/coach/athletes/${a.id}">${esc(a.name)}</a></td>${isOwner ? `<td>${esc(a.parent)}<br><span class="muted">${esc(a.phone || '')}</span></td>` : `<td class="muted">${esc(a.level || '')}</td>`}<td>${statusPill(a.status, a.reviewed)}${onlinePill(a)}</td><td>${a.plan ? a.plan + ' / mo' : '—'}</td><td>${left}</td></tr>`;
+    return `<tr><td><a href="/coach/athletes/${a.id}">${esc(a.name)}</a></td>${isOwner ? `<td>${esc(a.parent)}<br><span class="muted">${esc(a.phone || '')}</span></td>` : `<td class="muted">${esc(a.level || '')}</td>`}<td>${statusPill(a.status, a.reviewed)}${onlinePill(a)}${coachAddonPills(a)}</td><td>${a.plan ? a.plan + ' / mo' : '—'}</td><td>${left}</td></tr>`;
   }).join('') || '<tr><td colspan="5" class="muted">No athletes yet.</td></tr>'}
 </tbody></table></div><p class="muted">${rows.length} athlete${rows.length === 1 ? '' : 's'}</p>` });
 }
@@ -182,7 +183,7 @@ async function athleteDetail(db, P, id, isOwner, openPay = false) {
   const notes = await all(db, 'SELECT * FROM notes WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 30', id);
   return P({ title: a.name, active: '/coach/athletes', body: `
 <p><a href="/coach/athletes">← Athletes</a></p>
-<div class="row" style="justify-content:space-between"><h1 style="margin:0">${esc(a.name)}</h1><span>${statusPill(a.status, a.reviewed)}${onlinePill(a)}</span></div>
+<div class="row" style="justify-content:space-between"><h1 style="margin:0">${esc(a.name)}</h1><span>${statusPill(a.status, a.reviewed)}${onlinePill(a)}${coachAddonPills(a)}</span></div>
 <p class="muted">${[a.age ? `Age ${a.age}` : '', a.dob ? `Born ${esc(a.dob)}` : '', a.grad_year ? `Class of ${a.grad_year}` : '', a.bats ? `Bats ${a.bats === 'R' ? 'right' : a.bats === 'L' ? 'left' : 'switch'}` : '', esc(a.level || '')].filter(Boolean).join(' · ')}</p>
 <p>${a.media_consent ? '<span class="pill active">✓ Photo/video OK to post</span>' : '<span class="pill inactive">No photo/video consent</span>'}${a.heard_from ? ` <span class="muted">· Heard about us: ${esc(a.heard_from)}</span>` : ''}</p>
 ${isOwner ? `<div class="grid">

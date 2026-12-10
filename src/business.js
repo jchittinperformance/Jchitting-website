@@ -6,7 +6,7 @@ import { ONLINE } from './online.js';
 import { ownerPaymentForm, pendingList } from './cash.js';
 
 const money = (cents) => '$' + Math.round((cents || 0) / 100).toLocaleString('en-US');
-const KIND = { plan: 'Membership', renewal: 'Membership renewal', extra: 'Extra session', single: 'Single session', blueprint: 'Swing Assessment', online: 'Online Pro', 'online renewal': 'Online Pro renewal', other: 'Other' };
+const KIND = { plan: 'Membership', renewal: 'Membership renewal', extra: 'Extra session', single: 'Single session', blueprint: 'Swing Assessment', report: 'Report card', 'report renewal': 'Report card renewal', perf: 'Performance data', online: 'Online Pro', 'online renewal': 'Online Pro renewal', other: 'Other' };
 const METHODS = { card: 'Card', cash: 'Cash', zelle: 'Zelle', other: 'Other' };
 const kindName = (k) => KIND[k] || k;
 const prevMonth = (p) => { const [y, m] = p.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
@@ -37,7 +37,9 @@ export async function businessPage(db, P, q) {
   const counts = Object.fromEntries((await all(db, 'SELECT status, COUNT(*) AS n FROM athletes GROUP BY status')).map((r) => [r.status, r.n]));
   const onl = Object.fromEntries((await all(db, 'SELECT online, COUNT(*) AS n FROM athletes WHERE online IS NOT NULL GROUP BY online')).map((r) => [r.online, r.n]));
   const recurring = (await one(db, "SELECT COALESCE(SUM(plan * plan_rate),0) AS d FROM athletes WHERE status = 'Active Member' AND plan IS NOT NULL AND cancel_at IS NULL")).d
-    + (await one(db, "SELECT COUNT(*) AS n FROM athletes WHERE online = 'pro' AND online_cancel_at IS NULL")).n * ONLINE.pro.price;
+    + (await one(db, "SELECT COUNT(*) AS n FROM athletes WHERE online = 'pro' AND online_cancel_at IS NULL")).n * ONLINE.pro.price
+    + Math.round((await one(db, 'SELECT COUNT(*) AS n FROM athletes WHERE rc_sub_id IS NOT NULL AND rc_cancel_at IS NULL')).n * 29.99);
+  const addons = await one(db, "SELECT SUM(online = 'pro' OR rc_sub_id IS NOT NULL OR rc_until >= date('now')) AS rc, SUM(perf_until >= date('now')) AS perf FROM athletes");
   const ending = await all(db, "SELECT id, name, cancel_at, online_cancel_at FROM athletes WHERE cancel_at IS NOT NULL OR online_cancel_at IS NOT NULL ORDER BY name");
   const newSignups = (await one(db, 'SELECT COUNT(*) AS n FROM athletes WHERE substr(created_at,1,7) = ?', p)).n;
   const heard = await all(db, "SELECT COALESCE(u.heard_from, 'Not answered') AS h, COUNT(*) AS n FROM athletes a JOIN users u ON u.id = a.parent_id WHERE substr(a.created_at,1,7) = ? GROUP BY h ORDER BY n DESC", p);
@@ -61,7 +63,7 @@ export async function businessPage(db, P, q) {
 <div class="row"><a class="btn small ghost" href="?m=${last}">←</a><b>${monthName}</b>${p < cur ? `<a class="btn small ghost" href="?m=${nextMonth(p)}">→</a>` : ''}</div></div>
 <p class="muted">Only you can see this page.</p>
 <h2>Money</h2>
-${grid(stat(money(total), 'Collected', change == null ? '' : `${change >= 0 ? '▲' : '▼'} ${Math.abs(change)}% vs ${formatDate(`${last}-01`, { month: 'long' })}`) + stat(money(card), 'By card') + stat(money(total - card), 'Cash &amp; Zelle') + stat('$' + recurring.toLocaleString('en-US'), 'Expected each month', 'Active memberships + Online Pro'))}
+${grid(stat(money(total), 'Collected', change == null ? '' : `${change >= 0 ? '▲' : '▼'} ${Math.abs(change)}% vs ${formatDate(`${last}-01`, { month: 'long' })}`) + stat(money(card), 'By card') + stat(money(total - card), 'Cash &amp; Zelle') + stat('$' + recurring.toLocaleString('en-US'), 'Expected each month', 'Memberships + Online Pro + report cards'))}
 <div class="card"><h3 style="margin-top:0">By type</h3>${Object.entries(byKind).sort((a, b) => b[1] - a[1]).map(([k, v]) => line(esc(kindName(k)), money(v))).join('') || '<p class="muted">No payments this month.</p>'}</div>
 ${await pendingList(db, 'business')}
 <div class="card"><h3 style="margin-top:0">Record cash or Zelle payment</h3><form class="row" onsubmit="if(this.a.value)location.href='/coach/athletes/'+this.a.value+'?pay=1#payments';return false;"><select name="a" style="flex:1;min-width:200px" required><option value="">Choose athlete</option>${athletes.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn small">Next</button></form>
@@ -70,7 +72,7 @@ ${await pendingList(db, 'business')}
 ${pay.map((r) => `<tr><td>${formatDate(String(r.created_at).slice(0, 10))}</td><td>${r.athlete_id ? `<a href="/coach/athletes/${r.athlete_id}">${esc(r.name || '—')}</a>` : '—'}</td><td>${esc(kindName(r.kind))}</td><td class="muted">${esc(METHODS[r.method || 'card'] || r.method)}</td><td style="text-align:right">${money(r.amount)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No payments yet.</td></tr>'}
 </tbody></table></div>
 <h2>Athletes</h2>
-${grid(stat(counts['Active Member'] || 0, 'Active members') + stat(counts['Session by Session'] || 0, 'Session by session') + stat(counts['Inactive'] || 0, 'Inactive') + stat(onl.pro || 0, 'Online Pro') + stat(onl.blueprint || 0, 'Swing Assessment') + stat(newSignups, 'New sign-ups', monthName))}
+${grid(stat(counts['Active Member'] || 0, 'Active members') + stat(counts['Session by Session'] || 0, 'Session by session') + stat(counts['Inactive'] || 0, 'Inactive') + stat(onl.pro || 0, 'Online Pro') + stat(onl.blueprint || 0, 'Swing Assessment') + stat(addons.rc || 0, 'Report card') + stat(addons.perf || 0, 'Performance data') + stat(newSignups, 'New sign-ups', monthName))}
 ${ending.length ? `<div class="card"><h3 style="margin-top:0">Plans ending</h3>${ending.map((a) => line(`<a href="/coach/athletes/${a.id}">${esc(a.name)}</a>`, [a.cancel_at ? `Membership ends ${esc(a.cancel_at)}` : '', a.online_cancel_at ? `Online Pro ends ${esc(a.online_cancel_at)}` : ''].filter(Boolean).join(' · '))).join('')}</div>` : ''}
 <div class="card"><h3 style="margin-top:0">How new families found us · ${monthName}</h3>${heard.map((h) => line(esc(h.h), h.n)).join('') || '<p class="muted">No sign-ups this month.</p>'}</div>
 <h2>Sessions</h2>

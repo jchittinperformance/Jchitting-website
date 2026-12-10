@@ -183,6 +183,10 @@ const MIGRATIONS = [
   'ALTER TABLE rapsodo ADD COLUMN ttc REAL',
   'ALTER TABLE rapsodo ADD COLUMN early_conn REAL',
   'ALTER TABLE rapsodo ADD COLUMN conn_impact REAL',
+  'ALTER TABLE athletes ADD COLUMN rc_sub_id TEXT',
+  'ALTER TABLE athletes ADD COLUMN rc_until TEXT',
+  'ALTER TABLE athletes ADD COLUMN rc_cancel_at TEXT',
+  'ALTER TABLE athletes ADD COLUMN perf_until TEXT',
 ];
 
 let ready = false;

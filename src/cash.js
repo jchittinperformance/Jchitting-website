@@ -3,6 +3,7 @@ import { one, all, run } from './db.js';
 import { esc, redirect } from './html.js';
 import { PLANS, SINGLE_PRICE, currentPeriod, formatDate, nowLocal } from './schedule.js';
 import { ONLINE } from './online.js';
+import { grantAddon, REPORT_PRICE, PERF_PRICE } from './addons.js';
 
 const money = (cents) => '$' + Math.round((cents || 0) / 100).toLocaleString('en-US');
 export const METHODS = { cash: 'Cash', zelle: 'Zelle', other: 'Other' };
@@ -16,6 +17,7 @@ export function options(a) {
     ...(a && a.status === 'Active Member' && rate ? [{ key: 'extra', label: `Extra session (member rate)`, price: rate, payKind: 'extra' }] : []),
     { key: 'blueprint', label: 'Online Swing Assessment', price: ONLINE.blueprint.price, payKind: 'blueprint' },
     { key: 'pro', label: 'Online Pro (1 month)', price: ONLINE.pro.price, payKind: 'online' },
+    ...(a && a.status === 'Active Member' ? [{ key: 'report', label: 'Report card (1 month)', price: REPORT_PRICE, payKind: 'report' }, { key: 'perf', label: 'Performance data (1 year)', price: PERF_PRICE, payKind: 'perf' }] : []),
   ];
 }
 const findOption = (a, key) => options(a).find((o) => o.key === key);
@@ -41,6 +43,7 @@ export async function applyAccess(db, a, key, sessions) {
   }
   if (key === 'blueprint') { await run(db, "UPDATE athletes SET online = CASE WHEN online = 'pro' THEN 'pro' ELSE 'blueprint' END WHERE id = ?", a.id); return 'Online Swing Assessment active'; }
   if (key === 'pro') { await run(db, "UPDATE athletes SET online = 'pro', online_cancel_at = NULL WHERE id = ?", a.id); return 'Online Pro active'; }
+  if (key === 'report' || key === 'perf') return grantAddon(db, a, key);
   return 'Payment recorded';
 }
 
@@ -84,7 +87,7 @@ export async function parentCashBox(db, a) {
   const pending = await all(db, 'SELECT * FROM pay_requests WHERE athlete_id = ? AND confirmed_at IS NULL AND declined_at IS NULL ORDER BY id DESC', a.id);
   const opts = options(a).filter((o) => !(o.key === 'pro' && a.online === 'pro') && !(o.key === 'blueprint' && a.online));
   const pendingHtml = pending.map((p) => { const o = findOption(a, p.item); return `<div class="alert" style="margin:10px 0 0">Waiting for us to confirm: <b>${esc(o ? o.label : p.item)}</b> · ${money(p.amount)} by ${esc(METHODS[p.method] || p.method)}. You can book as soon as it's confirmed.</div>`; }).join('');
-  return `<div style="margin-top:18px;border-top:1px solid #1e242b;padding-top:16px">
+  return `<div id="cash" style="margin-top:18px;border-top:1px solid #1e242b;padding-top:16px;scroll-margin-top:90px">
 <h3 style="margin-top:0">Paying with cash or Zelle?</h3>
 <p class="muted" style="font-size:15px">Tell us what you're paying for and pay before your first session. Once we confirm it, your sessions show up right away.</p>
 <div style="background:#07090b;border:1px solid #1e242b;border-radius:10px;padding:12px 14px;margin-bottom:12px"><b>Zelle:</b> (786) 580-8385 · JC Hitting Performance<br><span class="muted" style="font-size:14px">Put your athlete's name in the Zelle memo. Cash is paid at the facility.</span></div>
@@ -100,7 +103,7 @@ export async function parentCashRequest(db, a, f) {
   if (!opt) return redirect(`/portal?a=${a.id}&err=` + encodeURIComponent('Choose what you are paying for.'));
   const method = f.get('method') === 'cash' ? 'cash' : 'zelle';
   if (await one(db, 'SELECT id FROM pay_requests WHERE athlete_id = ? AND item = ? AND confirmed_at IS NULL AND declined_at IS NULL', a.id, key)) return redirect(`/portal?a=${a.id}&msg=` + encodeURIComponent("Already sent. We'll confirm it soon."));
-  await run(db, 'INSERT INTO pay_requests (athlete_id, item, amount, method) VALUES (?, ?, ?, ?)', a.id, key, opt.price * 100, method);
+  await run(db, 'INSERT INTO pay_requests (athlete_id, item, amount, method) VALUES (?, ?, ?, ?)', a.id, key, Math.round(opt.price * 100), method);
   return redirect(`/portal?a=${a.id}&msg=` + encodeURIComponent(`Thanks! ${method === 'zelle' ? 'Send your Zelle to (786) 580-8385 with your athlete\'s name in the memo. ' : ''}We'll confirm your ${METHODS[method]} payment, and your sessions show up as soon as it's confirmed.`));
 }
 

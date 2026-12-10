@@ -5,6 +5,8 @@ import { page, esc, statusPill, redirect } from './html.js';
 import { stripe } from './stripe.js';
 import { parentCashBox, parentCashRequest } from './cash.js';
 import { parentBlueprint, parentReportExtras } from './coaching.js';
+import { hasReport, hasPerf, reportUpsell, perfUpsell, addonStatus, addonAction, checkoutParams } from './addons.js';
+import { logsSection } from './online.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
 import {
   PLANS, SINGLE_PRICE, CAPACITY, CANCEL_HOURS, BOOK_DAYS_AHEAD, nowLocal, currentPeriod, addDays, hoursFor,
@@ -104,7 +106,7 @@ export async function handleParent(request, env, url, user) {
     return addAthletePage(user, null, msg);
   }
 
-  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan|online-blueprint|online-pro|online-cancel|video|message|log|cash))?$/);
+  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan|online-blueprint|online-pro|online-cancel|video|message|log|cash|addon-report|addon-perf|addon-report-cancel))?$/);
   if (m) {
     const athlete = await one(db, 'SELECT * FROM athletes WHERE id = ? AND parent_id = ?', +m[1], user.id);
     if (!athlete) return redirect('/portal?err=' + encodeURIComponent('Athlete not found.'));
@@ -115,6 +117,7 @@ export async function handleParent(request, env, url, user) {
       if (action === 'book' && method === 'POST') return bookSlot(db, athlete, await request.formData());
       if (method !== 'POST') return redirect(`/portal/athletes/${athlete.id}`);
       if (action === 'cash') return parentCashRequest(db, athlete, await request.formData());
+      if (action.startsWith('addon-')) return addonAction(env, url, user, athlete, action, (kind) => addonCheckout(env, url, user, athlete, kind));
       if (/^(online-|video$|message$|log$)/.test(action)) return parentOnlineAction(env, url, user, athlete, action, await request.formData());
       if (action === 'plan') return startPlanCheckout(env, url, user, athlete, +(await request.formData()).get('plan'));
       if (action === 'extra') return startOneTimeCheckout(env, url, user, athlete, 'extra');
@@ -237,7 +240,7 @@ ${upcoming.length ? upcoming.map((b) => {
 <h3 style="margin-top:4px">${monthName(period)}</h3>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px">${onlineOnlyReport ? '' : stat(doneMonth, 'Sessions completed')}${stat(notes.filter((n) => periodOf(n.date) === period).length, onlineOnlyReport ? 'Coach reviews' : 'Coach notes')}${onlineOnlyReport ? '' : stat(videos.filter((n) => periodOf(n.date) === period).length, 'Videos')}${oc ? stat(oc.videos, 'Swing videos sent') + stat(oc.hitting, 'Hitting sessions logged') + stat(oc.games, 'Games logged') : ''}</div>
 ${months.length ? `<h3 style="margin-top:20px">Past months</h3>${months.map((m) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:8px 0"><span>${monthName(m.period)}</span><span class="muted">${m.done} completed${m.missed ? ` · ${m.missed} missed` : ''}</span></div>`).join('')}` : ''}
-${await parentReportExtras(db, a)}</div>`;
+${await parentReportExtras(db, a, { report: hasReport(a), perf: hasPerf(a) })}</div>`;
 
   const showVideos = a.status === 'Active Member' || !!a.online;
   const videoHtml = showVideos && videos.length ? `<div class="card"><h2>Videos</h2>${videos.slice(0, 12).map((n) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><span><b>${formatDate(n.date, { month: 'short', day: 'numeric' })}</b> <span class="muted">${esc(n.worked_on || 'Session video')}</span></span><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch</a></div>`).join('')}</div>` : '';
@@ -273,9 +276,11 @@ ${a.cancel_at || cashMember ? '' : `<form class="inline" method="post" action="/
   return `<div class="row" style="justify-content:space-between;align-items:center"><h1 style="margin:0">${esc(a.name)}</h1><span>${onlineOnly ? '' : statusPill(a.status)}${onlinePill(a)}</span></div>
 <div style="margin-top:16px">${planFirst ? planCard : ''}${await parentOnline(db, a)}${!a.online && a.status === 'Active Member' && a.routine ? `<div class="card"><h2>Training plan</h2><div>${esc(a.routine).replace(/\n/g, '<br>')}</div>${a.routine_updated ? `<p class="muted" style="font-size:14px;margin-bottom:0">Updated ${formatDate(a.routine_updated, { month: 'long', day: 'numeric' })}</p>` : ''}</div>` : ''}${await parentBlueprint(db, a)}${onlineOnly ? '' : overview}</div>
 ${a.status === 'Active Member' || a.online === 'pro' ? report : payGo}
+${a.status === 'Active Member' && !hasReport(a) ? reportUpsell(a) : ''}${a.status === 'Active Member' && !a.online && hasReport(a) ? await logsSection(db, a) : ''}
+${a.status === 'Active Member' && !hasPerf(a) ? perfUpsell(a) : ''}
 ${videoHtml}
 <div class="card"><h2>${a.online ? 'Coach reviews &amp; notes' : 'Coach notes'}</h2>${notesHtml}</div>
-${planFirst ? '' : planCard}`;
+${addonStatus(a)}${planFirst ? '' : planCard}`;
 }
 
 async function upcomingCard(db, user, limit = 50, button = true) {
@@ -375,6 +380,14 @@ export async function cancelBooking(db, b, back, byCoach = false) {
   await run(db, "UPDATE bookings SET status = ?, cancelled_at = datetime('now') WHERE id = ?", late ? 'late_cancel' : 'cancelled', b.id);
   if (!late && b.source === 'single') await run(db, 'UPDATE athletes SET single_credits = single_credits + 1 WHERE id = ?', b.athlete_id);
   return redirect(`${back}?msg=` + encodeURIComponent(late ? 'Cancelled. Because it was less than 12 hours away, the session still counts.' : 'Cancelled. The session is back in your balance.'));
+}
+
+async function addonCheckout(env, url, user, a, kind) {
+  const customer = await ensureCustomer(env, user);
+  const origin = env.SITE_URL || url.origin;
+  const session = await stripe(env, 'POST', 'checkout/sessions', { ...checkoutParams(a, kind), customer, metadata: { athlete_id: a.id, kind },
+    success_url: `${origin}/portal?a=${a.id}&msg=` + encodeURIComponent('Payment received! It can take a few seconds to show.'), cancel_url: `${origin}/portal?a=${a.id}` });
+  return redirect(session.url);
 }
 
 export async function ensureCustomer(env, user) {

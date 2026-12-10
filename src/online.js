@@ -1,4 +1,4 @@
-// Online training: Swing Blueprint ($99 one time) and Online Pro ($179/month)
+// Online training: Online Swing Assessment ($99 one time) and Online Pro ($179/month)
 // Videos are sent as links; reviews come back as coach notes; messages, routine, hitting and game logs.
 import { one, all, run } from './db.js';
 import { esc, redirect } from './html.js';
@@ -7,7 +7,7 @@ import { logCommentForm, logReply } from './coaching.js';
 import { nowLocal, formatDate, currentPeriod } from './schedule.js';
 
 export const ONLINE = {
-  blueprint: { price: 99, name: 'Online Swing Blueprint', short: 'Swing Blueprint' },
+  blueprint: { price: 99, name: 'Online Swing Assessment', short: 'Swing Assessment' },
   pro: { price: 179, name: 'Online Pro', short: 'Online Pro' },
 };
 const BLUEPRINT_VIDEOS = 2;
@@ -37,7 +37,7 @@ export function onlineOptions(a) {
   return `<h3 style="margin-top:22px">Or train online</h3>
 <p class="muted">For athletes who can't come to the facility. Send swing videos, get JC's feedback and a routine to follow at home.</p>
 <div class="grid">
-${a.online === 'blueprint' ? '' : card('blueprint', 'Swing Blueprint', 99, 'one time', ['Video review of the swing', 'A custom routine to follow', 'Written follow-up questions'], 'Get the Blueprint', false)}
+${a.online === 'blueprint' ? '' : card('blueprint', 'Swing Assessment', 99, 'one time', ['Video review of the swing', 'A custom routine to follow', 'Written follow-up questions'], 'Get the Assessment', false)}
 ${card('pro', 'Online Pro', 179, '/ month', ['Weekly video reviews', '2 video calls a month', 'Daily plan / routine', 'Messages with your coach', 'Hitting and game logs', 'Monthly report and mental game'], a.online === 'blueprint' ? 'Upgrade to Online Pro' : 'Join Online Pro', true)}
 </div>`;
 }
@@ -68,7 +68,7 @@ ${canSend ? `<details${subs.length ? '' : ' open'}><summary style="font-weight:6
 <label for="video_url">Video link</label><input id="video_url" name="video_url" type="url" placeholder="https://" required>
 <label for="vnote">Anything we should know? (optional)</label><textarea id="vnote" name="note" placeholder="Tee work, front toss, live pitching, a game at-bat…"></textarea>
 <div style="margin-top:14px"><button class="btn">Send video</button></div></form>`
-    : `<p class="muted">Your Swing Blueprint includes ${BLUEPRINT_VIDEOS} videos. Upgrade to Online Pro to send a new video every week.</p>`}
+    : `<p class="muted">Your Swing Assessment includes ${BLUEPRINT_VIDEOS} videos. Upgrade to Online Pro to send a new video every week.</p>`}
 ${subs.length ? `<h3 style="margin-top:20px">Sent videos</h3>${subs.map((s) => `<div style="${row}"><span><b>${when(s.created_at)}</b> <span class="muted">${esc(s.note || '')}</span></span><span class="row" style="gap:8px">${s.reviewed_at ? '<span class="pill active">Reviewed ✓</span>' : '<span class="pill single">Waiting for review</span>'}<a class="btn small ghost" href="${esc(s.video_url)}" target="_blank" rel="noopener">Watch</a></span></div>`).join('')}
 <p class="muted" style="font-size:14px">Your coach's review shows up in Coach notes and Videos below.</p>` : ''}</div>`;
 
@@ -152,7 +152,7 @@ export async function parentOnlineAction(env, url, user, a, action, f) {
     const link = clip(f.get('video_url'), 500);
     if (!isUrl(link)) return back('Paste the video link. It should start with https://', true);
     const sent = (await one(db, 'SELECT COUNT(*) AS n FROM submissions WHERE athlete_id = ?', a.id)).n;
-    if (a.online !== 'pro' && sent >= BLUEPRINT_VIDEOS) return back('Your Swing Blueprint includes 2 videos. Upgrade to Online Pro to keep sending videos.', true);
+    if (a.online !== 'pro' && sent >= BLUEPRINT_VIDEOS) return back('Your Swing Assessment includes 2 videos. Upgrade to Online Pro to keep sending videos.', true);
     await run(db, 'INSERT INTO submissions (athlete_id, video_url, note) VALUES (?, ?, ?)', a.id, link, clip(f.get('note'), 1000));
     return back('Video sent! Your coach will review it and post feedback here.');
   }
@@ -184,7 +184,7 @@ async function checkout(env, url, user, a, kind) {
   const origin = env.SITE_URL || url.origin;
   const done = `${origin}/portal?a=${a.id}&msg=` + encodeURIComponent('Payment received! Online training is active. It can take a few seconds to show.');
   const params = kind === 'blueprint'
-    ? { mode: 'payment', line_items: { 0: { quantity: 1, price_data: { currency: 'usd', unit_amount: ONLINE.blueprint.price * 100, product_data: { name: `Online Swing Blueprint — ${a.name}` } } } }, payment_intent_data: { metadata: { athlete_id: a.id, kind } } }
+    ? { mode: 'payment', line_items: { 0: { quantity: 1, price_data: { currency: 'usd', unit_amount: ONLINE.blueprint.price * 100, product_data: { name: `Online Swing Assessment — ${a.name}` } } } }, payment_intent_data: { metadata: { athlete_id: a.id, kind } } }
     : { mode: 'subscription', line_items: { 0: { quantity: 1, price_data: { currency: 'usd', unit_amount: ONLINE.pro.price * 100, recurring: { interval: 'month' }, product_data: { name: 'Online Pro' } } } }, subscription_data: { description: `${a.name} — Online Pro`, metadata: { athlete_id: a.id, kind } } };
   const session = await stripe(env, 'POST', 'checkout/sessions', { ...params, customer, metadata: { athlete_id: a.id, kind }, success_url: done, cancel_url: `${origin}/portal?a=${a.id}` });
   return redirect(session.url);
@@ -257,7 +257,7 @@ export async function coachOnlinePage(db, P) {
 <div class="card"><div class="stat">${queue.length}</div><div class="muted">Videos to review</div></div>
 <div class="card"><div class="stat">${unread.length}</div><div class="muted">Athletes with new messages</div></div>
 <div class="card"><div class="stat">${pro}</div><div class="muted">Online Pro · $${(pro * ONLINE.pro.price).toLocaleString()}/mo</div></div>
-<div class="card"><div class="stat">${athletes.length - pro}</div><div class="muted">Swing Blueprint</div></div>
+<div class="card"><div class="stat">${athletes.length - pro}</div><div class="muted">Swing Assessment</div></div>
 </div>
 <div class="card"><h2>Needs review</h2>${queue.map((s) => `<div style="${row}"><span><a href="/coach/athletes/${s.athlete_id}#online"><b>${esc(s.name)}</b></a> <span class="muted">· ${when(s.created_at)}${s.note ? ` · ${esc(s.note)}` : ''}</span></span><span class="row" style="gap:8px"><a class="btn small ghost" href="${esc(s.video_url)}" target="_blank" rel="noopener">Watch</a><form class="inline" method="post" action="/coach/submissions/${s.id}/reviewed"><input type="hidden" name="back" value="online"><button class="btn small">Mark reviewed</button></form></span></div>`).join('') || '<p class="muted">All caught up. No videos waiting.</p>'}</div>
 <div class="card"><h2>Game logs to reply</h2>${toReply.map((l) => { const d = JSON.parse(l.data || '{}'); return `<div class="note"><div class="row" style="justify-content:space-between"><a href="/coach/athletes/${l.athlete_id}#online"><b>${esc(l.name)}</b></a><span class="muted">${day(l.date)}${d.opponent ? ` vs ${esc(d.opponent)}` : ''}${d.ab != null ? ` · ${d.h ?? 0}-for-${d.ab}` : ''}</span></div>${d.adjust ? `<p class="muted">Adjust: ${para(d.adjust)}</p>` : ''}<form method="post" action="/coach/logs/${l.id}/comment"><input type="hidden" name="back" value="online"><textarea name="comment" rows="2" placeholder="Reply to this game…" required></textarea><div style="margin-top:6px"><button class="btn small">Reply</button></div></form></div>`; }).join('') || '<p class="muted">No game logs waiting.</p>'}</div>

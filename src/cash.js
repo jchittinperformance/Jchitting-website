@@ -14,7 +14,7 @@ export function options(a) {
     ...Object.entries(PLANS).map(([n, r]) => ({ key: `plan${n}`, label: `Membership · ${n} sessions/month`, price: n * r, payKind: 'plan' })),
     { key: 'single', label: 'Single session', price: SINGLE_PRICE, payKind: 'single' },
     ...(a && a.status === 'Active Member' && rate ? [{ key: 'extra', label: `Extra session (member rate)`, price: rate, payKind: 'extra' }] : []),
-    { key: 'blueprint', label: 'Online Swing Blueprint', price: ONLINE.blueprint.price, payKind: 'blueprint' },
+    { key: 'blueprint', label: 'Online Swing Assessment', price: ONLINE.blueprint.price, payKind: 'blueprint' },
     { key: 'pro', label: 'Online Pro (1 month)', price: ONLINE.pro.price, payKind: 'online' },
   ];
 }
@@ -39,7 +39,7 @@ export async function applyAccess(db, a, key, sessions) {
     else await run(db, 'UPDATE athletes SET single_credits = single_credits + 1 WHERE id = ?', a.id);
     return '1 extra session added';
   }
-  if (key === 'blueprint') { await run(db, "UPDATE athletes SET online = CASE WHEN online = 'pro' THEN 'pro' ELSE 'blueprint' END WHERE id = ?", a.id); return 'Swing Blueprint active'; }
+  if (key === 'blueprint') { await run(db, "UPDATE athletes SET online = CASE WHEN online = 'pro' THEN 'pro' ELSE 'blueprint' END WHERE id = ?", a.id); return 'Online Swing Assessment active'; }
   if (key === 'pro') { await run(db, "UPDATE athletes SET online = 'pro', online_cancel_at = NULL WHERE id = ?", a.id); return 'Online Pro active'; }
   return 'Payment recorded';
 }

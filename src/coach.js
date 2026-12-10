@@ -3,7 +3,8 @@ import { one, all, run, getSetting, setSetting } from './db.js';
 import { randomToken, setPassword } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
 import { cancelBooking } from './parent.js';
-import { businessPage, recordPayment, athletePayments } from './business.js';
+import { businessPage, athletePayments } from './business.js';
+import { recordAndApply, pendingList, requestAction } from './cash.js';
 import { coachTools, coachToolsAction, todayLists } from './coaching.js';
 import { coachOnlineCard, coachOnlineAction, coachOnlinePage, onlineCounts, onlinePill } from './online.js';
 import { nowLocal, currentPeriod, addDays, hoursFor, formatHour, formatDate, sessionBalance, CAPACITY, TZ } from './schedule.js';
@@ -34,12 +35,14 @@ export async function handleCoach(request, env, url, user) {
   if (method === 'POST') {
     const f = await request.formData();
     // Money, plans, statuses, closures and accounts are for the owner only
-    const ownerOnly = /^\/coach\/athletes\/\d+\/(status|reviewed|credit|online)$/.test(path) || path.startsWith('/coach/closures') || /^\/coach\/bookings\/\d+\/cancel$/.test(path) || path === '/coach/settings/reset' || path === '/coach/payments';
+    const ownerOnly = /^\/coach\/athletes\/\d+\/(status|reviewed|credit|online)$/.test(path) || path.startsWith('/coach/closures') || /^\/coach\/bookings\/\d+\/cancel$/.test(path) || path === '/coach/settings/reset' || path === '/coach/payments' || path.startsWith('/coach/requests/');
     if (ownerOnly && !isOwner) return redirect('/coach?err=' + encodeURIComponent('Only JC can do that.'));
     if (path === '/coach/payments') {
       const back = String(f.get('back') || '');
-      return recordPayment(db, f, /^\/coach\/(business|athletes\/\d+)$/.test(back) ? back : '/coach/business');
+      return recordAndApply(db, f, /^\/coach\/(business|athletes\/\d+)$/.test(back) ? back : '/coach/business');
     }
+    const reqd = await requestAction(db, path, f);
+    if (reqd) return reqd;
     const tool = await coachToolsAction(db, user, path, f, isOwner);
     if (tool) return tool;
     const online = await coachOnlineAction(db, user, path, f);
@@ -116,7 +119,7 @@ export async function handleCoach(request, env, url, user) {
   }
 
   const m = path.match(/^\/coach\/athletes\/(\d+)$/);
-  if (m) return athleteDetail(db, P, +m[1], isOwner);
+  if (m) return athleteDetail(db, P, +m[1], isOwner, q.get('pay') === '1');
   return redirect('/coach');
 }
 
@@ -141,7 +144,7 @@ ${list.map((b) => `<div class="row" style="justify-content:space-between;border-
 <h1>Today</h1>
 <p class="muted">${formatDate(today, { weekday: 'long', month: 'long', day: 'numeric' })} · ${rows.length} athlete${rows.length === 1 ? '' : 's'} booked</p>
 ${oc.review || oc.messages ? `<div class="alert"><a href="/coach/online">Online: ${oc.review} video${oc.review === 1 ? '' : 's'} to review · ${oc.messages} new message${oc.messages === 1 ? '' : 's'}</a></div>` : ''}
-${await todayLists(db, isOwner)}
+${isOwner ? await pendingList(db, 'today') : ''}${await todayLists(db, isOwner)}
 ${fresh.length ? `<div class="card"><h2>New sign-ups</h2><div class="scroll"><table><thead><tr><th>Athlete</th><th>Parent</th><th>Status</th></tr></thead><tbody>${fresh.map((a) => `<tr><td><a href="/coach/athletes/${a.id}">${esc(a.name)}</a>${a.age ? ` <span class="muted">(${a.age})</span>` : ''}</td><td>${esc(a.parent)}<br><span class="muted">${esc(a.phone || '')}</span></td><td>${statusPill(a.status)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
 ${hrs.length ? hourHtml : '<p class="muted">Closed today.</p>'}
 <p class="muted" style="font-size:14px">Mark each athlete attended or no-show, then add a note from their page. <a href="/coach/schedule">Other days →</a></p>` });
@@ -169,7 +172,7 @@ ${rows.map((a) => {
 </tbody></table></div><p class="muted">${rows.length} athlete${rows.length === 1 ? '' : 's'}</p>` });
 }
 
-async function athleteDetail(db, P, id, isOwner) {
+async function athleteDetail(db, P, id, isOwner, openPay = false) {
   const a = await one(db, 'SELECT a.*, u.name AS parent, u.phone, u.email, u.heard_from FROM athletes a JOIN users u ON u.id = a.parent_id WHERE a.id = ?', id);
   if (!a) return redirect('/coach/athletes');
   const bal = await sessionBalance(db, a);
@@ -190,7 +193,7 @@ ${isOwner ? `<div class="grid">
 <p class="muted" style="font-size:14px">Status updates automatically with payments. Change it here only for special cases.</p>
 ${a.reviewed ? '' : `<form method="post" action="/coach/athletes/${a.id}/reviewed"><button class="btn small">Mark as reviewed</button></form>`}</div>
 </div>
-` + await athletePayments(db, a.id) : `<div class="card"><h3>Sessions</h3><p>${a.plan ? `${a.plan}-session plan` : a.status === 'Session by Session' ? 'Pay as you go' : 'No plan'} · ${bal.total} left to book</p></div>`}
+` + await athletePayments(db, { ...a, _openPay: openPay }) : `<div class="card"><h3>Sessions</h3><p>${a.plan ? `${a.plan}-session plan` : a.status === 'Session by Session' ? 'Pay as you go' : 'No plan'} · ${bal.total} left to book</p></div>`}
 <div class="card"><h2>${a.online ? 'Add session note or video review' : 'Add session note'}</h2>
 <form method="post" action="/coach/athletes/${a.id}/note">
 ${todays ? `<input type="hidden" name="booking_id" value="${todays.id}">` : ''}

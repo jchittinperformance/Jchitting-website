@@ -3,6 +3,7 @@ import { one, all, run } from './db.js';
 import { esc, redirect } from './html.js';
 import { currentPeriod, formatDate, formatHour, hoursFor, addDays, nowLocal, CAPACITY } from './schedule.js';
 import { ONLINE } from './online.js';
+import { ownerPaymentForm, pendingList } from './cash.js';
 
 const money = (cents) => '$' + Math.round((cents || 0) / 100).toLocaleString('en-US');
 const KIND = { plan: 'Membership', renewal: 'Membership renewal', extra: 'Extra session', single: 'Single session', blueprint: 'Swing Blueprint', online: 'Online Pro', 'online renewal': 'Online Pro renewal', other: 'Other' };
@@ -11,37 +12,13 @@ const kindName = (k) => KIND[k] || k;
 const prevMonth = (p) => { const [y, m] = p.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
 const nextMonth = (p) => { const [y, m] = p.split('-').map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; };
 
-export async function recordPayment(db, f, back) {
-  const athleteId = +f.get('athlete_id');
-  const dollars = Number(String(f.get('amount') || '').replace(/[$,\s]/g, ''));
-  const method = METHODS[f.get('method')] && f.get('method') !== 'card' ? f.get('method') : 'cash';
-  const kind = KIND[f.get('kind')] ? f.get('kind') : 'other';
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(f.get('date'))) ? String(f.get('date')) : nowLocal().date;
-  const sep = back.includes('?') ? '&' : '?';
-  if (!athleteId || !(await one(db, 'SELECT id FROM athletes WHERE id = ?', athleteId))) return redirect(`${back}${sep}err=` + encodeURIComponent('Choose an athlete.'));
-  if (!(dollars > 0 && dollars < 100000)) return redirect(`${back}${sep}err=` + encodeURIComponent('Enter the amount paid.'));
-  await run(db, 'INSERT INTO payments (athlete_id, kind, amount, method, note, created_at) VALUES (?, ?, ?, ?, ?, ?)', athleteId, kind, Math.round(dollars * 100), method, String(f.get('note') || '').slice(0, 200), `${date} 12:00:00`);
-  return redirect(`${back}${sep}msg=` + encodeURIComponent(`Recorded ${money(dollars * 100)} (${METHODS[method]}).`));
-}
-
-export function paymentForm(athletes, back, athleteId) {
-  return `<form method="post" action="/coach/payments"><input type="hidden" name="back" value="${esc(back)}">
-${athleteId ? `<input type="hidden" name="athlete_id" value="${athleteId}">` : `<label>Athlete</label><select name="athlete_id" required><option value="">Choose athlete</option>${athletes.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select>`}
-<div class="row"><div style="flex:1;min-width:110px"><label>Amount ($)</label><input name="amount" inputmode="decimal" placeholder="60" required></div>
-<div style="flex:1;min-width:120px"><label>Method</label><select name="method"><option value="cash">Cash</option><option value="zelle">Zelle</option><option value="other">Other</option></select></div>
-<div style="flex:1;min-width:150px"><label>For</label><select name="kind"><option value="plan">Membership</option><option value="single">Single session</option><option value="extra">Extra session</option><option value="blueprint">Swing Blueprint</option><option value="online">Online Pro</option><option value="other">Other</option></select></div>
-<div style="flex:1;min-width:150px"><label>Date</label><input name="date" type="date" value="${nowLocal().date}"></div></div>
-<label>Note (optional)</label><input name="note" maxlength="200">
-<div style="margin-top:14px"><button class="btn small">Record payment</button></div></form>
-<p class="muted" style="font-size:14px">Card payments are recorded automatically. Use this for cash and Zelle. To also give sessions, use +1 session on the athlete's page.</p>`;
-}
-
-export async function athletePayments(db, athleteId) {
+export async function athletePayments(db, a) {
+  const athleteId = a.id;
   const rows = await all(db, 'SELECT * FROM payments WHERE athlete_id = ? ORDER BY created_at DESC, id DESC LIMIT 30', athleteId);
   const total = rows.reduce((s, r) => s + (r.amount || 0), 0);
   return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Payments</h2><span class="muted">Total ${money(total)}</span></div>
 ${rows.length ? `<div class="scroll"><table><tbody>${rows.map((r) => `<tr><td>${formatDate(String(r.created_at).slice(0, 10))}</td><td>${esc(kindName(r.kind))}</td><td class="muted">${esc(METHODS[r.method || 'card'] || r.method)}</td><td style="text-align:right">${money(r.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No payments yet.</p>'}
-<details style="margin-top:12px"><summary style="cursor:pointer;color:#60C9E7;font-weight:600">+ Record cash or Zelle payment</summary>${paymentForm([], `/coach/athletes/${athleteId}`, athleteId)}</details></div>`;
+<details id="payments" style="margin-top:12px"${a._openPay ? ' open' : ''}><summary style="cursor:pointer;color:#60C9E7;font-weight:600">+ Record cash or Zelle payment</summary>${ownerPaymentForm(a, `/coach/athletes/${athleteId}`)}</details></div>`;
 }
 
 export async function businessPage(db, P, q) {
@@ -86,7 +63,9 @@ export async function businessPage(db, P, q) {
 <h2>Money</h2>
 ${grid(stat(money(total), 'Collected', change == null ? '' : `${change >= 0 ? '▲' : '▼'} ${Math.abs(change)}% vs ${formatDate(`${last}-01`, { month: 'long' })}`) + stat(money(card), 'By card') + stat(money(total - card), 'Cash &amp; Zelle') + stat('$' + recurring.toLocaleString('en-US'), 'Expected each month', 'Active memberships + Online Pro'))}
 <div class="card"><h3 style="margin-top:0">By type</h3>${Object.entries(byKind).sort((a, b) => b[1] - a[1]).map(([k, v]) => line(esc(kindName(k)), money(v))).join('') || '<p class="muted">No payments this month.</p>'}</div>
-<div class="card"><h3 style="margin-top:0">Record cash or Zelle payment</h3>${paymentForm(athletes, '/coach/business')}</div>
+${await pendingList(db, 'business')}
+<div class="card"><h3 style="margin-top:0">Record cash or Zelle payment</h3><form class="row" onsubmit="if(this.a.value)location.href='/coach/athletes/'+this.a.value+'?pay=1#payments';return false;"><select name="a" style="flex:1;min-width:200px" required><option value="">Choose athlete</option>${athletes.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select><button class="btn small">Next</button></form>
+<p class="muted" style="font-size:14px">Opens the athlete's page, where the payment also gives them their sessions or plan.</p></div>
 <div class="card scroll"><h3 style="margin-top:0">Payments · ${monthName}</h3><table><thead><tr><th>Date</th><th>Athlete</th><th>For</th><th>Method</th><th style="text-align:right">Amount</th></tr></thead><tbody>
 ${pay.map((r) => `<tr><td>${formatDate(String(r.created_at).slice(0, 10))}</td><td>${r.athlete_id ? `<a href="/coach/athletes/${r.athlete_id}">${esc(r.name || '—')}</a>` : '—'}</td><td>${esc(kindName(r.kind))}</td><td class="muted">${esc(METHODS[r.method || 'card'] || r.method)}</td><td style="text-align:right">${money(r.amount)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No payments yet.</td></tr>'}
 </tbody></table></div>

@@ -3,6 +3,7 @@ import { one, all, run } from './db.js';
 import { createUser, checkLogin, startSession, endSession } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
 import { stripe } from './stripe.js';
+import { parentCashBox, parentCashRequest } from './cash.js';
 import { parentBlueprint, parentReportExtras } from './coaching.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
 import {
@@ -103,7 +104,7 @@ export async function handleParent(request, env, url, user) {
     return addAthletePage(user, null, msg);
   }
 
-  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan|online-blueprint|online-pro|online-cancel|video|message|log))?$/);
+  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan|online-blueprint|online-pro|online-cancel|video|message|log|cash))?$/);
   if (m) {
     const athlete = await one(db, 'SELECT * FROM athletes WHERE id = ? AND parent_id = ?', +m[1], user.id);
     if (!athlete) return redirect('/portal?err=' + encodeURIComponent('Athlete not found.'));
@@ -113,6 +114,7 @@ export async function handleParent(request, env, url, user) {
       if (action === 'book' && method === 'GET') return redirect(`/portal/schedule?a=${athlete.id}` + (q.get('msg') ? '&msg=' + encodeURIComponent(q.get('msg')) : ''));
       if (action === 'book' && method === 'POST') return bookSlot(db, athlete, await request.formData());
       if (method !== 'POST') return redirect(`/portal/athletes/${athlete.id}`);
+      if (action === 'cash') return parentCashRequest(db, athlete, await request.formData());
       if (/^(online-|video$|message$|log$)/.test(action)) return parentOnlineAction(env, url, user, athlete, action, await request.formData());
       if (action === 'plan') return startPlanCheckout(env, url, user, athlete, +(await request.formData()).get('plan'));
       if (action === 'extra') return startOneTimeCheckout(env, url, user, athlete, 'extra');
@@ -245,17 +247,20 @@ ${n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video_url)}" target
 
   let planHtml;
   if (a.status === 'Active Member') {
-    planHtml = `<p><b>${a.plan}-session monthly plan</b> · $${a.plan * a.plan_rate}/month, charged on the 1st.</p>
+    const cashMember = !a.stripe_subscription_id;
+    const unpaid = cashMember && a.period !== currentPeriod();
+    planHtml = `<p><b>${a.plan}-session monthly plan</b> · $${a.plan * a.plan_rate}/month, ${cashMember ? 'paid by cash or Zelle before your first session of the month' : 'charged on the 1st'}.</p>
+${unpaid ? `<div class="alert err">This month's payment hasn't been confirmed yet. Pay by cash or Zelle and let JC know below. You can book as soon as it's confirmed.</div>` : ''}
 <p class="muted">${bal.planLeft} of ${a.sessions_allowed + a.extra_credits} sessions left this month.${a.cancel_at ? ` Your plan ends on ${esc(a.cancel_at)}.` : ''}</p>
 <div class="row"><form class="inline" method="post" action="/portal/athletes/${a.id}/extra"><button class="btn ghost">Add extra session · $${a.plan_rate}</button></form>
-${a.cancel_at ? '' : `<form class="inline" method="post" action="/portal/athletes/${a.id}/cancel-plan" onsubmit="return confirm('Cancel the monthly plan? Cancel by the 25th to avoid the next charge on the 1st.')"><button class="btn small danger">Cancel plan</button></form>`}</div>`;
+${a.cancel_at || cashMember ? '' : `<form class="inline" method="post" action="/portal/athletes/${a.id}/cancel-plan" onsubmit="return confirm('Cancel the monthly plan? Cancel by the 25th to avoid the next charge on the 1st.')"><button class="btn small danger">Cancel plan</button></form>`}</div>`;
   } else {
     planHtml = `<p class="muted">A monthly plan includes an individual training plan built around your athlete's schedule. Single sessions are pay as you go, with notes only.</p>
 <div class="grid">${Object.entries(PLANS).map(([n, rate]) => `<form method="post" action="/portal/athletes/${a.id}/plan" class="card" style="margin:0"><input type="hidden" name="plan" value="${n}"><h3>${n} sessions / month</h3><p class="stat">$${n * rate}</p><p class="muted">$${rate} per session</p><button class="btn" style="width:100%">Choose plan</button></form>`).join('')}
 <form method="post" action="/portal/athletes/${a.id}/single" class="card" style="margin:0"><h3>Single session</h3><p class="stat">$${SINGLE_PRICE}</p><p class="muted">Pay as you go. Notes included, no training plan.</p><button class="btn ghost" style="width:100%">Buy one session</button></form></div>
 <p class="muted" style="font-size:14px">Joining mid-month? Your first charge and sessions are prorated for the rest of the month.</p>`;
   }
-  planHtml += onlineOptions(a);
+  planHtml += onlineOptions(a) + await parentCashBox(db, a);
 
   const payGo = a.status !== 'Active Member' && !a.online ? `<div class="card" style="border-left:4px solid #60C9E7"><h2 style="margin-top:0">Pay as you go</h2>
 <p>${esc(a.name.split(' ')[0])} pays one session at a time and gets coach notes and videos after each session.</p>
@@ -263,7 +268,7 @@ ${a.cancel_at ? '' : `<form class="inline" method="post" action="/portal/athlete
 <p class="muted" style="margin-bottom:0">Members get the swing blueprint, an individual monthly plan, a reserved weekly spot and a lower price per session.</p></div>` : '';
   const planCard = `<div class="card"><h2>${a.status === 'Active Member' ? 'Plan' : a.online ? 'Train in person' : 'Choose a plan'}</h2>${planHtml}</div>`;
   const onlineOnly = a.online && a.status === 'Inactive' && !bal.total && !upcoming.length;
-  const planFirst = !bal.total && a.status !== 'Active Member' && !a.online;
+  const planFirst = (!bal.total && a.status !== 'Active Member' && !a.online) || (a.status === 'Active Member' && !a.stripe_subscription_id && a.period !== currentPeriod());
   return `<div class="row" style="justify-content:space-between;align-items:center"><h1 style="margin:0">${esc(a.name)}</h1><span>${onlineOnly ? '' : statusPill(a.status)}${onlinePill(a)}</span></div>
 <div style="margin-top:16px">${planFirst ? planCard : ''}${await parentOnline(db, a)}${!a.online && a.status === 'Active Member' && a.routine ? `<div class="card"><h2>Training plan</h2><div>${esc(a.routine).replace(/\n/g, '<br>')}</div>${a.routine_updated ? `<p class="muted" style="font-size:14px;margin-bottom:0">Updated ${formatDate(a.routine_updated, { month: 'long', day: 'numeric' })}</p>` : ''}</div>` : ''}${await parentBlueprint(db, a)}${onlineOnly ? '' : overview}</div>
 ${a.status === 'Active Member' || a.online === 'pro' ? report : payGo}

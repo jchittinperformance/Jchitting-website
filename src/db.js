@@ -189,13 +189,27 @@ const MIGRATIONS = [
   'ALTER TABLE athletes ADD COLUMN perf_until TEXT',
 ];
 
+// The setup below only runs when the tables change. A fingerprint of SCHEMA + MIGRATIONS
+// is stored in settings, so a fresh Worker copy checks it with one query instead of ~50.
 let ready = false;
+function fingerprint() {
+  const text = SCHEMA.join('\n') + '\n' + MIGRATIONS.join('\n');
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return `${SCHEMA.length}.${MIGRATIONS.length}.${h.toString(36)}`;
+}
 export async function ensureSchema(db) {
   if (ready) return;
+  const fp = fingerprint();
+  try {
+    const row = await db.prepare("SELECT value FROM settings WHERE key = 'schema_fp'").first();
+    if (row && row.value === fp) { ready = true; return; }
+  } catch (e) { /* first run: settings table not created yet */ }
   for (const sql of SCHEMA) await db.prepare(sql).run();
   for (const sql of MIGRATIONS) {
     try { await db.prepare(sql).run(); } catch (e) { /* column already exists */ }
   }
+  await db.prepare("INSERT INTO settings (key, value) VALUES ('schema_fp', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(fp).run();
   ready = true;
 }
 

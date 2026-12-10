@@ -3,6 +3,7 @@
 import { one, all, run } from './db.js';
 import { esc, redirect } from './html.js';
 import { stripe } from './stripe.js';
+import { logCommentForm, logReply } from './coaching.js';
 import { nowLocal, formatDate, currentPeriod } from './schedule.js';
 
 export const ONLINE = {
@@ -28,7 +29,7 @@ export function onlinePill(a) {
 // ---------------- Parent side
 
 export function onlineOptions(a) {
-  if (a.online === 'pro') return '';
+  if (a.online === 'pro' || a.status === 'Active Member') return '';
   const card = (kind, title, price, per, items, btn, primary) => `<form method="post" action="/portal/athletes/${a.id}/online-${kind}" class="card" style="margin:0">
 <h3>${title}</h3><p class="stat">$${price}<span class="muted" style="font-size:16px"> ${per}</span></p>
 <ul class="muted" style="padding-left:18px;margin:0 0 14px">${items.map((i) => `<li>${i}</li>`).join('')}</ul>
@@ -108,14 +109,15 @@ ${listLogs(logs.filter((l) => l.kind === 'hitting'))}</div>
 ${listLogs(logs.filter((l) => l.kind === 'game'))}</div>`;
 }
 
-export function listLogs(logs) {
+export function listLogs(logs, coach = false) {
   if (!logs.length) return '';
   return logs.map((l) => {
     const d = JSON.parse(l.data || '{}');
-    if (l.kind === 'hitting') return `<div class="note"><div class="row" style="justify-content:space-between"><b>${day(l.date)}</b><span class="muted">${d.swings != null ? `${d.swings} swings` : ''}${d.feel ? ` · ${FEEL[d.feel]}` : ''}</span></div><p>${para(d.worked_on || '')}</p>${d.notes ? `<p class="muted">${para(d.notes)}</p>` : ''}</div>`;
+    const tail = coach ? logCommentForm(l) : logReply(l);
+    if (l.kind === 'hitting') return `<div class="note"><div class="row" style="justify-content:space-between"><b>${day(l.date)}</b><span class="muted">${d.swings != null ? `${d.swings} swings` : ''}${d.feel ? ` · ${FEEL[d.feel]}` : ''}</span></div><p>${para(d.worked_on || '')}</p>${d.notes ? `<p class="muted">${para(d.notes)}</p>` : ''}${tail}</div>`;
     const line = d.ab != null ? `${d.h ?? 0}-for-${d.ab}${d.bb ? `, ${d.bb} BB` : ''}${d.k ? `, ${d.k} K` : ''}${d.rbi ? `, ${d.rbi} RBI` : ''}` : '';
     return `<div class="note"><div class="row" style="justify-content:space-between"><b>${day(l.date)}${d.opponent ? ` vs ${esc(d.opponent)}` : ''}</b><span class="muted">${line}${d.confidence ? ` · Confidence ${FEEL[d.confidence]}` : ''}</span></div>
-${d.plan ? `<p><b>Plan:</b> ${para(d.plan)}</p>` : ''}${d.at_bats ? `<p><b>At-bats:</b><br>${para(d.at_bats)}</p>` : ''}${d.well ? `<p><b>Went well:</b> ${para(d.well)}</p>` : ''}${d.adjust ? `<p><b>Adjust:</b> ${para(d.adjust)}</p>` : ''}</div>`;
+${d.plan ? `<p><b>Plan:</b> ${para(d.plan)}</p>` : ''}${d.at_bats ? `<p><b>At-bats:</b><br>${para(d.at_bats)}</p>` : ''}${d.well ? `<p><b>Went well:</b> ${para(d.well)}</p>` : ''}${d.adjust ? `<p><b>Adjust:</b> ${para(d.adjust)}</p>` : ''}${tail}</div>`;
   }).join('');
 }
 
@@ -207,7 +209,7 @@ ${subs.map((s) => `<div style="${row}"><span><b>${when(s.created_at)}</b> <span 
 <h3 style="margin-top:20px">Messages</h3>
 <div style="display:flex;flex-direction:column;gap:10px;max-height:420px;overflow:auto;margin-bottom:12px">${msgs.slice().reverse().map((m) => `<div style="align-self:${m.from_coach ? 'flex-end' : 'flex-start'};max-width:85%;background:${m.from_coach ? '#0f2a33' : '#1a1f25'};border:1px solid ${m.from_coach ? '#235563' : '#2a323b'};border-radius:12px;padding:10px 12px"><div class="muted" style="font-size:12px">${esc(m.author || '')} · ${when(m.created_at)}</div><div>${para(m.body)}</div></div>`).join('') || '<p class="muted" style="margin:0">No messages yet.</p>'}</div>
 <form method="post" action="/coach/athletes/${a.id}/reply"><textarea name="body" placeholder="Reply…" required maxlength="2000"></textarea><div style="margin-top:10px"><button class="btn small">Send reply</button></div></form>
-${logs.length ? `<h3 style="margin-top:20px">Hitting and game logs</h3>${listLogs(logs)}` : ''}</div>`;
+${logs.length ? `<h3 style="margin-top:20px">Hitting and game logs</h3>${listLogs(logs, true)}` : ''}</div>`;
 }
 
 export async function coachOnlineAction(db, user, path, f) {
@@ -248,6 +250,7 @@ export async function coachOnlinePage(db, P) {
     (SELECT MAX(date) FROM logs WHERE athlete_id = a.id) AS last_log
     FROM athletes a JOIN users u ON u.id = a.parent_id WHERE a.online IS NOT NULL ORDER BY a.name`);
   const pro = athletes.filter((a) => a.online === 'pro').length;
+  const toReply = await all(db, "SELECT l.*, a.name FROM logs l JOIN athletes a ON a.id = l.athlete_id WHERE l.kind = 'game' AND l.coach_comment IS NULL AND l.date >= date('now', '-21 days') ORDER BY l.date DESC LIMIT 20");
   return P({ title: 'Online', active: '/coach/online', body: `
 <h1>Online training</h1>
 <div class="grid">
@@ -257,6 +260,7 @@ export async function coachOnlinePage(db, P) {
 <div class="card"><div class="stat">${athletes.length - pro}</div><div class="muted">Swing Blueprint</div></div>
 </div>
 <div class="card"><h2>Needs review</h2>${queue.map((s) => `<div style="${row}"><span><a href="/coach/athletes/${s.athlete_id}#online"><b>${esc(s.name)}</b></a> <span class="muted">· ${when(s.created_at)}${s.note ? ` · ${esc(s.note)}` : ''}</span></span><span class="row" style="gap:8px"><a class="btn small ghost" href="${esc(s.video_url)}" target="_blank" rel="noopener">Watch</a><form class="inline" method="post" action="/coach/submissions/${s.id}/reviewed"><input type="hidden" name="back" value="online"><button class="btn small">Mark reviewed</button></form></span></div>`).join('') || '<p class="muted">All caught up. No videos waiting.</p>'}</div>
+<div class="card"><h2>Game logs to reply</h2>${toReply.map((l) => { const d = JSON.parse(l.data || '{}'); return `<div class="note"><div class="row" style="justify-content:space-between"><a href="/coach/athletes/${l.athlete_id}#online"><b>${esc(l.name)}</b></a><span class="muted">${day(l.date)}${d.opponent ? ` vs ${esc(d.opponent)}` : ''}${d.ab != null ? ` · ${d.h ?? 0}-for-${d.ab}` : ''}</span></div>${d.adjust ? `<p class="muted">Adjust: ${para(d.adjust)}</p>` : ''}<form method="post" action="/coach/logs/${l.id}/comment"><input type="hidden" name="back" value="online"><textarea name="comment" rows="2" placeholder="Reply to this game…" required></textarea><div style="margin-top:6px"><button class="btn small">Reply</button></div></form></div>`; }).join('') || '<p class="muted">No game logs waiting.</p>'}</div>
 <div class="card"><h2>New messages</h2>${unread.map((u) => `<div style="${row}"><a href="/coach/athletes/${u.id}#online"><b>${esc(u.name)}</b></a><span class="muted">${u.n} new · ${when(u.last)}</span></div>`).join('') || '<p class="muted">No new messages.</p>'}</div>
 <div class="card scroll"><h2>Online athletes</h2><table><thead><tr><th>Athlete</th><th>Plan</th><th>Last video</th><th>Last log</th></tr></thead><tbody>
 ${athletes.map((a) => `<tr><td><a href="/coach/athletes/${a.id}#online">${esc(a.name)}</a><br><span class="muted">${esc(a.parent)}</span></td><td>${ONLINE[a.online].short}${a.online_cancel_at ? '<br><span class="muted">ending</span>' : ''}</td><td>${a.last_video ? when(a.last_video) : '—'}</td><td>${a.last_log ? day(a.last_log) : '—'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No online athletes yet.</td></tr>'}

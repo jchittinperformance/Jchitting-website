@@ -95,6 +95,44 @@ const SCHEMA = [
     read_by_parent INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
+  `CREATE TABLE IF NOT EXISTS blueprints (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    athlete_id INTEGER NOT NULL,
+    strengths TEXT, improve TEXT, learns TEXT, focus TEXT, coach TEXT,
+    date TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS goals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    athlete_id INTEGER NOT NULL,
+    period TEXT NOT NULL,
+    text TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0,
+    coach TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS grades (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    athlete_id INTEGER NOT NULL,
+    period TEXT NOT NULL,
+    timing INTEGER, hands INTEGER, approach INTEGER, confidence INTEGER,
+    comment TEXT, coach TEXT, updated TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS flags (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    athlete_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    note TEXT, coach TEXT,
+    resolved_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS rapsodo (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    athlete_id INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    exit_velo REAL, bat_speed REAL, coach TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
   `CREATE TABLE IF NOT EXISTS logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     athlete_id INTEGER NOT NULL,
@@ -120,6 +158,9 @@ const MIGRATIONS = [
   'ALTER TABLE athletes ADD COLUMN routine_updated TEXT',
   'ALTER TABLE payments ADD COLUMN method TEXT',
   'ALTER TABLE payments ADD COLUMN note TEXT',
+  'ALTER TABLE logs ADD COLUMN coach_comment TEXT',
+  'ALTER TABLE logs ADD COLUMN comment_by TEXT',
+  'ALTER TABLE logs ADD COLUMN comment_at TEXT',
 ];
 
 let ready = false;

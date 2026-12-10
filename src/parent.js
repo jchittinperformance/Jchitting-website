@@ -3,6 +3,7 @@ import { one, all, run } from './db.js';
 import { createUser, checkLogin, startSession, endSession } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
 import { stripe } from './stripe.js';
+import { parentBlueprint, parentReportExtras } from './coaching.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
 import {
   PLANS, SINGLE_PRICE, CAPACITY, CANCEL_HOURS, BOOK_DAYS_AHEAD, nowLocal, currentPeriod, addDays, hoursFor,
@@ -234,7 +235,7 @@ ${upcoming.length ? upcoming.map((b) => {
 <h3 style="margin-top:4px">${monthName(period)}</h3>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px">${onlineOnlyReport ? '' : stat(doneMonth, 'Sessions completed')}${stat(notes.filter((n) => periodOf(n.date) === period).length, onlineOnlyReport ? 'Coach reviews' : 'Coach notes')}${onlineOnlyReport ? '' : stat(videos.filter((n) => periodOf(n.date) === period).length, 'Videos')}${oc ? stat(oc.videos, 'Swing videos sent') + stat(oc.hitting, 'Hitting sessions logged') + stat(oc.games, 'Games logged') : ''}</div>
 ${months.length ? `<h3 style="margin-top:20px">Past months</h3>${months.map((m) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:8px 0"><span>${monthName(m.period)}</span><span class="muted">${m.done} completed${m.missed ? ` · ${m.missed} missed` : ''}</span></div>`).join('')}` : ''}
-<p class="muted" style="font-size:14px;margin-top:12px">Progress charts and goals come with the monthly report card.</p></div>`;
+${await parentReportExtras(db, a)}</div>`;
 
   const videoHtml = videos.length ? `<div class="card"><h2>Videos</h2>${videos.slice(0, 12).map((n) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><span><b>${formatDate(n.date, { month: 'short', day: 'numeric' })}</b> <span class="muted">${esc(n.worked_on || 'Session video')}</span></span><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch</a></div>`).join('')}</div>` : '';
 
@@ -264,7 +265,7 @@ ${a.cancel_at ? '' : `<form class="inline" method="post" action="/portal/athlete
   const onlineOnly = a.online && a.status === 'Inactive' && !bal.total && !upcoming.length;
   const planFirst = !bal.total && a.status !== 'Active Member' && !a.online;
   return `<div class="row" style="justify-content:space-between;align-items:center"><h1 style="margin:0">${esc(a.name)}</h1><span>${onlineOnly ? '' : statusPill(a.status)}${onlinePill(a)}</span></div>
-<div style="margin-top:16px">${planFirst ? planCard : ''}${await parentOnline(db, a)}${!a.online && a.status === 'Active Member' && a.routine ? `<div class="card"><h2>Training plan</h2><div>${esc(a.routine).replace(/\n/g, '<br>')}</div>${a.routine_updated ? `<p class="muted" style="font-size:14px;margin-bottom:0">Updated ${formatDate(a.routine_updated, { month: 'long', day: 'numeric' })}</p>` : ''}</div>` : ''}${onlineOnly ? '' : overview}</div>
+<div style="margin-top:16px">${planFirst ? planCard : ''}${await parentOnline(db, a)}${!a.online && a.status === 'Active Member' && a.routine ? `<div class="card"><h2>Training plan</h2><div>${esc(a.routine).replace(/\n/g, '<br>')}</div>${a.routine_updated ? `<p class="muted" style="font-size:14px;margin-bottom:0">Updated ${formatDate(a.routine_updated, { month: 'long', day: 'numeric' })}</p>` : ''}</div>` : ''}${await parentBlueprint(db, a)}${onlineOnly ? '' : overview}</div>
 ${a.status === 'Active Member' || a.online === 'pro' ? report : payGo}
 ${videoHtml}
 <div class="card"><h2>${a.online ? 'Coach reviews &amp; notes' : 'Coach notes'}</h2>${notesHtml}</div>

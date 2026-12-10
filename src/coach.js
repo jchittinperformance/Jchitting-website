@@ -4,6 +4,7 @@ import { randomToken, setPassword } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
 import { cancelBooking } from './parent.js';
 import { businessPage, recordPayment, athletePayments } from './business.js';
+import { coachTools, coachToolsAction, todayLists } from './coaching.js';
 import { coachOnlineCard, coachOnlineAction, coachOnlinePage, onlineCounts, onlinePill } from './online.js';
 import { nowLocal, currentPeriod, addDays, hoursFor, formatHour, formatDate, sessionBalance, CAPACITY, TZ } from './schedule.js';
 
@@ -39,6 +40,8 @@ export async function handleCoach(request, env, url, user) {
       const back = String(f.get('back') || '');
       return recordPayment(db, f, /^\/coach\/(business|athletes\/\d+)$/.test(back) ? back : '/coach/business');
     }
+    const tool = await coachToolsAction(db, user, path, f, isOwner);
+    if (tool) return tool;
     const online = await coachOnlineAction(db, user, path, f);
     if (online) return online;
     let m;
@@ -138,6 +141,7 @@ ${list.map((b) => `<div class="row" style="justify-content:space-between;border-
 <h1>Today</h1>
 <p class="muted">${formatDate(today, { weekday: 'long', month: 'long', day: 'numeric' })} · ${rows.length} athlete${rows.length === 1 ? '' : 's'} booked</p>
 ${oc.review || oc.messages ? `<div class="alert"><a href="/coach/online">Online: ${oc.review} video${oc.review === 1 ? '' : 's'} to review · ${oc.messages} new message${oc.messages === 1 ? '' : 's'}</a></div>` : ''}
+${await todayLists(db, isOwner)}
 ${fresh.length ? `<div class="card"><h2>New sign-ups</h2><div class="scroll"><table><thead><tr><th>Athlete</th><th>Parent</th><th>Status</th></tr></thead><tbody>${fresh.map((a) => `<tr><td><a href="/coach/athletes/${a.id}">${esc(a.name)}</a>${a.age ? ` <span class="muted">(${a.age})</span>` : ''}</td><td>${esc(a.parent)}<br><span class="muted">${esc(a.phone || '')}</span></td><td>${statusPill(a.status)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
 ${hrs.length ? hourHtml : '<p class="muted">Closed today.</p>'}
 <p class="muted" style="font-size:14px">Mark each athlete attended or no-show, then add a note from their page. <a href="/coach/schedule">Other days →</a></p>` });
@@ -187,9 +191,6 @@ ${isOwner ? `<div class="grid">
 ${a.reviewed ? '' : `<form method="post" action="/coach/athletes/${a.id}/reviewed"><button class="btn small">Mark as reviewed</button></form>`}</div>
 </div>
 ` + await athletePayments(db, a.id) : `<div class="card"><h3>Sessions</h3><p>${a.plan ? `${a.plan}-session plan` : a.status === 'Session by Session' ? 'Pay as you go' : 'No plan'} · ${bal.total} left to book</p></div>`}
-<div id="online" style="scroll-margin-top:90px">${await coachOnlineCard(db, a, isOwner)}</div>
-${a.online ? '' : `<div class="card"><h2>Training plan</h2><p class="muted" style="font-size:14px">The athlete's individual plan: focus, drills and reps. The family sees it on their portal.${a.status === 'Active Member' ? '' : ' Pay-as-you-go athletes don\'t see it.'}</p>
-<form method="post" action="/coach/athletes/${a.id}/routine"><textarea name="routine" rows="8" placeholder="This month's focus, drills, reps…">${esc(a.routine || '')}</textarea><div style="margin-top:10px"><button class="btn small">Save training plan</button></div></form>${a.routine_updated ? `<p class="muted" style="font-size:13px">Updated ${formatDate(a.routine_updated)}</p>` : ''}</div>`}
 <div class="card"><h2>${a.online ? 'Add session note or video review' : 'Add session note'}</h2>
 <form method="post" action="/coach/athletes/${a.id}/note">
 ${todays ? `<input type="hidden" name="booking_id" value="${todays.id}">` : ''}
@@ -199,6 +200,11 @@ ${todays ? `<input type="hidden" name="booking_id" value="${todays.id}">` : ''}
 <label for="homework">Homework drills</label><input id="homework" name="homework">
 <label for="video_url">Video link (optional)</label><input id="video_url" name="video_url" type="url" placeholder="https://">
 <div style="margin-top:16px"><button class="btn">Save note</button></div></form></div>
+${await coachTools(db, a, isOwner)}
+<div id="online" style="scroll-margin-top:90px">${isOwner || a.online ? await coachOnlineCard(db, a, isOwner) : ''}</div>
+${a.online ? '' : `<div class="card"><h2>Training plan</h2><p class="muted" style="font-size:14px">The athlete's individual plan: focus, drills and reps. The family sees it on their portal.${a.status === 'Active Member' ? '' : ' Pay-as-you-go athletes don\'t see it.'}</p>
+<form method="post" action="/coach/athletes/${a.id}/routine"><textarea name="routine" rows="8" placeholder="This month's focus, drills, reps…">${esc(a.routine || '')}</textarea><div style="margin-top:10px"><button class="btn small">Save training plan</button></div></form>${a.routine_updated ? `<p class="muted" style="font-size:13px">Updated ${formatDate(a.routine_updated)}</p>` : ''}</div>`}
+
 <div class="card"><h2>Notes</h2>${notes.map((n) => `<div class="note"><b>${formatDate(n.date)}</b> <span class="muted">· ${esc(n.coach || '')}</span>${n.worked_on ? `<p>${esc(n.worked_on)}</p>` : ''}${n.cues ? `<p class="muted">Cues: ${esc(n.cues)}</p>` : ''}${n.homework ? `<p class="muted">Homework: ${esc(n.homework)}</p>` : ''}${n.video_url ? `<a href="${esc(n.video_url)}" target="_blank" rel="noopener">Video</a>` : ''}</div>`).join('') || '<p class="muted">No notes yet.</p>'}</div>
 <div class="card scroll"><h2>Sessions</h2><table><tbody>${bookings.map((b) => `<tr><td>${formatDate(b.date)}</td><td>${formatHour(b.hour)}</td><td>${esc(b.status.replace('_', ' '))}</td><td class="muted">${esc(b.source)}</td></tr>`).join('') || '<tr><td class="muted">No sessions yet.</td></tr>'}</tbody></table></div>` });
 }

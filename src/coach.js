@@ -121,7 +121,7 @@ ${rows.map((a) => {
 }
 
 async function athleteDetail(db, P, id) {
-  const a = await one(db, 'SELECT a.*, u.name AS parent, u.phone, u.email FROM athletes a JOIN users u ON u.id = a.parent_id WHERE a.id = ?', id);
+  const a = await one(db, 'SELECT a.*, u.name AS parent, u.phone, u.email, u.heard_from FROM athletes a JOIN users u ON u.id = a.parent_id WHERE a.id = ?', id);
   if (!a) return redirect('/coach/athletes');
   const bal = await sessionBalance(db, a);
   const today = nowLocal().date;
@@ -131,7 +131,8 @@ async function athleteDetail(db, P, id) {
   return P({ title: a.name, active: '/coach/athletes', body: `
 <p><a href="/coach/athletes">← Athletes</a></p>
 <div class="row" style="justify-content:space-between"><h1 style="margin:0">${esc(a.name)}</h1>${statusPill(a.status, a.reviewed)}</div>
-<p class="muted">${a.age ? `Age ${a.age} · ` : ''}${esc(a.level || '')}</p>
+<p class="muted">${[a.age ? `Age ${a.age}` : '', a.dob ? `Born ${esc(a.dob)}` : '', a.grad_year ? `Class of ${a.grad_year}` : '', a.bats ? `Bats ${a.bats === 'R' ? 'right' : a.bats === 'L' ? 'left' : 'switch'}` : '', esc(a.level || '')].filter(Boolean).join(' · ')}</p>
+<p>${a.media_consent ? '<span class="pill active">✓ Photo/video OK to post</span>' : '<span class="pill inactive">No photo/video consent</span>'}${a.heard_from ? ` <span class="muted">· Heard about us: ${esc(a.heard_from)}</span>` : ''}</p>
 <div class="grid">
 <div class="card"><h3>Parent</h3><p>${esc(a.parent)}<br><a href="tel:${esc(a.phone || '')}">${esc(a.phone || '')}</a><br><a href="mailto:${esc(a.email)}">${esc(a.email)}</a></p></div>
 <div class="card"><h3>Plan</h3><p>${a.plan ? `${a.plan} sessions / month${a.cancel_at ? ` · ends ${esc(a.cancel_at)}` : ''}` : 'No plan'}</p><p class="muted">${bal.total} session${bal.total === 1 ? '' : 's'} left to book</p>

@@ -11,6 +11,43 @@ import {
 const TABS = [['/portal', 'My athletes'], ['/portal/athletes/new', 'Add athlete']];
 const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
+const LEVELS = ['Beginner', 'Rec / Travel', 'High school', 'College', 'Pro'];
+const HEARD = ['Instagram', 'Friend or family', 'Google', 'Coach or team', 'Other'];
+function ageFrom(dob) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dob || '')) return null;
+  const n = nowLocal();
+  let age = n.year - +dob.slice(0, 4);
+  if (n.month < +dob.slice(5, 7) || (n.month === +dob.slice(5, 7) && n.day < +dob.slice(8, 10))) age -= 1;
+  return age >= 3 && age <= 70 ? age : null;
+}
+function readAthlete(f) {
+  const dob = String(f.get('dob') || '');
+  const grad = parseInt(f.get('grad_year'), 10);
+  const bats = String(f.get('bats') || '');
+  return {
+    name: String(f.get('athlete') || f.get('name') || '').trim(),
+    dob: /^\d{4}-\d{2}-\d{2}$/.test(dob) ? dob : null,
+    age: ageFrom(dob),
+    grad_year: grad >= 2020 && grad <= 2050 ? grad : null,
+    bats: ['R', 'L', 'S'].includes(bats) ? bats : null,
+    level: LEVELS.includes(String(f.get('level'))) ? String(f.get('level')) : '',
+    media_consent: f.get('media_consent') === 'yes' ? 1 : 0,
+  };
+}
+const insertAthlete = (db, parentId, a) => run(db, 'INSERT INTO athletes (parent_id, name, age, dob, grad_year, bats, level, media_consent) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', parentId, a.name, a.age, a.dob, a.grad_year, a.bats, a.level, a.media_consent);
+
+function athleteFields(d = {}) {
+  const y = nowLocal().year;
+  const years = [...Array(17)].map((_, i) => y + i);
+  return `<label for="athlete">Athlete's full name</label><input id="athlete" name="athlete" value="${esc(d.name)}" required>
+<div class="row"><div style="flex:1;min-width:160px"><label for="dob">Date of birth</label><input id="dob" name="dob" type="date" value="${esc(d.dob)}" required></div>
+<div style="flex:1;min-width:140px"><label for="grad_year">High school grad year</label><select id="grad_year" name="grad_year"><option value="">Choose</option>${years.map((g) => `<option ${+d.grad_year === g ? 'selected' : ''}>${g}</option>`).join('')}<option value="">Already graduated</option></select></div></div>
+<div class="row"><div style="flex:1;min-width:140px"><label for="bats">Bats</label><select id="bats" name="bats"><option value="">Choose</option>${[['R', 'Right'], ['L', 'Left'], ['S', 'Switch']].map(([v, t]) => `<option value="${v}" ${d.bats === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+<div style="flex:2;min-width:180px"><label for="level">Level</label><select id="level" name="level"><option value="">Choose one</option>${LEVELS.map((l) => `<option ${d.level === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+<label style="display:flex;gap:10px;align-items:flex-start;font-weight:500;margin-top:16px"><input type="checkbox" name="media_consent" value="yes" ${d.media_consent ? 'checked' : ''} style="width:22px;height:22px;flex-shrink:0;margin-top:2px"><span>I allow JC Hitting Performance to use photos and videos of my athlete on its website and social media. <span class="muted">(Optional)</span></span></label>`;
+}
+
+
 export async function handleParent(request, env, url, user) {
   const db = env.DB;
   const path = url.pathname.replace(/\/+$/, '') || '/portal';
@@ -28,13 +65,16 @@ export async function handleParent(request, env, url, user) {
   if (path === '/portal/signup' && method === 'POST') {
     const f = await request.formData();
     const data = { name: String(f.get('name') || '').trim(), email: String(f.get('email') || '').trim().toLowerCase(), phone: String(f.get('phone') || '').trim(), password: String(f.get('password') || ''),
-      athlete: String(f.get('athlete') || '').trim(), age: parseInt(f.get('age'), 10) || null, level: String(f.get('level') || '') };
+      heard: HEARD.includes(String(f.get('heard'))) ? String(f.get('heard')) : null, agreed: f.get('agree') === 'yes', ath: readAthlete(f) };
+    data.athlete = data.ath.name;
     const coachSignup = String(env.COACH_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).includes(data.email);
     if ((!data.athlete && !coachSignup) || !data.name || !emailOk(data.email) || data.password.length < 8) return signupPage('Please fill in the athlete\'s name, your name, a valid email and a password of at least 8 characters.', data);
+    if (!data.agreed && !coachSignup) return signupPage('Please read and agree to the membership policies and waiver.', data);
     if (await one(db, 'SELECT id FROM users WHERE email = ?', data.email)) return signupPage('There is already an account with that email. Log in instead.', data);
     const coachEmails = String(env.COACH_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
     const id = await createUser(db, data, coachEmails);
-    if (data.athlete) await run(db, 'INSERT INTO athletes (parent_id, name, age, level) VALUES (?, ?, ?, ?)', id, data.athlete, data.age, data.level);
+    await run(db, "UPDATE users SET heard_from = ?, agreed_at = CASE WHEN ? THEN datetime('now') ELSE NULL END WHERE id = ?", data.heard, data.agreed ? 1 : 0, id);
+    if (data.athlete) await insertAthlete(db, id, data.ath);
     return redirect(coachEmails.includes(data.email) ? '/coach' : '/portal?msg=' + encodeURIComponent(`Welcome! ${data.athlete} is signed up. Choose a plan to get started.`), await startSession(db, id));
   }
   if (path === '/portal/signup') return signupPage();
@@ -47,11 +87,10 @@ export async function handleParent(request, env, url, user) {
   if (path === '/portal/athletes/new') {
     if (method === 'POST') {
       const f = await request.formData();
-      const name = String(f.get('name') || '').trim();
-      if (!name) return addAthletePage(user, 'Please enter your athlete\'s name.');
-      const age = parseInt(f.get('age'), 10) || null;
-      await run(db, 'INSERT INTO athletes (parent_id, name, age, level) VALUES (?, ?, ?, ?)', user.id, name, age, String(f.get('level') || ''));
-      return redirect('/portal?msg=' + encodeURIComponent(`${name} was added. Choose a plan or a single session to get started.`));
+      const ath = readAthlete(f);
+      if (!ath.name) return addAthletePage(user, 'Please enter your athlete\'s name.');
+      await insertAthlete(db, user.id, ath);
+      return redirect('/portal?msg=' + encodeURIComponent(`${ath.name} was added. Choose a plan or a single session to get started.`));
     }
     return addAthletePage(user, null, msg);
   }
@@ -100,20 +139,19 @@ function loginPage(error, flash) {
 }
 
 function signupPage(error, d = {}) {
-  const levels = ['Beginner', 'Rec / Travel', 'High school', 'College', 'Pro'];
   return page({ title: 'Create account', error, body: `
-<div style="max-width:480px;margin:0 auto">
-<h1>Sign up your athlete</h1><p class="muted">Takes one minute. You can add more athletes later.</p>
+<div style="max-width:520px;margin:0 auto">
+<h1>Sign up your athlete</h1><p class="muted">Takes about a minute. You can add more athletes later.</p>
 <form class="card" method="post" action="/portal/signup">
 <h3>Athlete</h3>
-<label for="athlete">Athlete's full name</label><input id="athlete" name="athlete" value="${esc(d.athlete)}" required>
-<div class="row"><div style="flex:1;min-width:120px"><label for="age">Age</label><input id="age" name="age" type="number" min="4" max="60" inputmode="numeric" value="${esc(d.age)}"></div>
-<div style="flex:2;min-width:180px"><label for="level">Level</label><select id="level" name="level"><option value="">Choose one</option>${levels.map((l) => `<option ${d.level === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
-<h3 style="margin-top:24px">Parent or guardian</h3>
+${athleteFields(d.ath || {})}
+<h3 style="margin-top:28px">Parent or guardian</h3>
 <label for="name">Parent's full name</label><input id="name" name="name" autocomplete="name" value="${esc(d.name)}" required>
-<label for="phone">Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" value="${esc(d.phone)}">
+<label for="phone">Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" value="${esc(d.phone)}" required>
 <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" value="${esc(d.email)}" required>
 <label for="password">Create a password (at least 8 characters)</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+<label for="heard">How did you hear about us?</label><select id="heard" name="heard"><option value="">Choose one</option>${HEARD.map((h) => `<option ${d.heard === h ? 'selected' : ''}>${h}</option>`).join('')}</select>
+<label style="display:flex;gap:10px;align-items:flex-start;font-weight:500;margin-top:20px"><input type="checkbox" name="agree" value="yes" required style="width:22px;height:22px;flex-shrink:0;margin-top:2px"><span>I am the parent or legal guardian, and I have read and agree to the <a href="/policies" target="_blank" rel="noopener">membership policies and waiver</a>.</span></label>
 <div style="margin-top:20px"><button class="btn" style="width:100%">Create account</button></div></form>
 <p class="muted">Already have an account? <a href="/portal">Log in</a></p></div>` });
 }
@@ -121,11 +159,9 @@ function signupPage(error, d = {}) {
 function addAthletePage(user, error, flash) {
   return page({ title: 'Add athlete', user, tabs: TABS, active: '/portal/athletes/new', error, flash, body: `
 <div style="max-width:520px">
-<h1>Add an athlete</h1><p class="muted">Add each child who trains with us. You can add more than one.</p>
+<h1>Add an athlete</h1><p class="muted">Add each child who trains with us. Siblings get 10% off.</p>
 <form class="card" method="post" action="/portal/athletes/new">
-<label for="name">Athlete's full name</label><input id="name" name="name" required>
-<label for="age">Age</label><input id="age" name="age" type="number" min="4" max="60" inputmode="numeric">
-<label for="level">Level</label><select id="level" name="level"><option value="">Choose one</option><option>Beginner</option><option>Rec / Travel</option><option>High school</option><option>College</option><option>Pro</option></select>
+${athleteFields()}
 <div style="margin-top:18px"><button class="btn">Add athlete</button></div></form></div>` });
 }
 

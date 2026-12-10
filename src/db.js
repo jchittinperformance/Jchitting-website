@@ -79,10 +79,23 @@ const SCHEMA = [
   )`,
 ];
 
+// Columns added after launch (safe to run again)
+const MIGRATIONS = [
+  'ALTER TABLE athletes ADD COLUMN dob TEXT',
+  'ALTER TABLE athletes ADD COLUMN grad_year INTEGER',
+  'ALTER TABLE athletes ADD COLUMN bats TEXT',
+  'ALTER TABLE athletes ADD COLUMN media_consent INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE users ADD COLUMN heard_from TEXT',
+  'ALTER TABLE users ADD COLUMN agreed_at TEXT',
+];
+
 let ready = false;
 export async function ensureSchema(db) {
   if (ready) return;
   for (const sql of SCHEMA) await db.prepare(sql).run();
+  for (const sql of MIGRATIONS) {
+    try { await db.prepare(sql).run(); } catch (e) { /* column already exists */ }
+  }
   ready = true;
 }
 

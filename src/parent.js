@@ -245,16 +245,20 @@ ${n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video_url)}" target
 <div class="row"><form class="inline" method="post" action="/portal/athletes/${a.id}/extra"><button class="btn ghost">Add extra session · $${a.plan_rate}</button></form>
 ${a.cancel_at ? '' : `<form class="inline" method="post" action="/portal/athletes/${a.id}/cancel-plan" onsubmit="return confirm('Cancel the monthly plan? Cancel by the 25th to avoid the next charge on the 1st.')"><button class="btn small danger">Cancel plan</button></form>`}</div>`;
   } else {
-    planHtml = `<p class="muted">Choose a monthly plan (charged on the 1st) or pay for one session at a time.</p>
+    planHtml = `<p class="muted">A monthly plan includes an individual training plan built around your athlete's schedule. Single sessions are pay as you go, with notes only.</p>
 <div class="grid">${Object.entries(PLANS).map(([n, rate]) => `<form method="post" action="/portal/athletes/${a.id}/plan" class="card" style="margin:0"><input type="hidden" name="plan" value="${n}"><h3>${n} sessions / month</h3><p class="stat">$${n * rate}</p><p class="muted">$${rate} per session</p><button class="btn" style="width:100%">Choose plan</button></form>`).join('')}
-<form method="post" action="/portal/athletes/${a.id}/single" class="card" style="margin:0"><h3>Single session</h3><p class="stat">$${SINGLE_PRICE}</p><p class="muted">No plan. Pay as you go.</p><button class="btn ghost" style="width:100%">Buy one session</button></form></div>
+<form method="post" action="/portal/athletes/${a.id}/single" class="card" style="margin:0"><h3>Single session</h3><p class="stat">$${SINGLE_PRICE}</p><p class="muted">Pay as you go. Notes included, no training plan.</p><button class="btn ghost" style="width:100%">Buy one session</button></form></div>
 <p class="muted" style="font-size:14px">Joining mid-month? Your first charge and sessions are prorated for the rest of the month.</p>`;
   }
 
+  const payGo = a.status !== 'Active Member' ? `<div class="card" style="border-left:4px solid #60C9E7"><h2 style="margin-top:0">Pay as you go</h2>
+<p>${esc(a.name.split(' ')[0])} pays one session at a time and gets coach notes and videos after each session.</p>
+<p><b>Pay-as-you-go athletes don't get an individual training plan.</b> A plan needs a set schedule: we build it around the days your athlete trains, follow it week by week and adjust it as they progress. Without knowing when your athlete will come, we can't build or track one.</p>
+<p class="muted" style="margin-bottom:0">Members get the swing blueprint, an individual monthly plan, a reserved weekly spot and a lower price per session.</p></div>` : '';
   const planCard = `<div class="card"><h2>${a.status === 'Active Member' ? 'Plan' : 'Choose a plan'}</h2>${planHtml}</div>`;
   return `<div class="row" style="justify-content:space-between;align-items:center"><h1 style="margin:0">${esc(a.name)}</h1>${statusPill(a.status)}</div>
 <div style="margin-top:16px">${!bal.total && a.status !== 'Active Member' ? planCard : ''}${overview}</div>
-${report}
+${a.status === 'Active Member' ? report : payGo}
 ${videoHtml}
 <div class="card"><h2>Coach notes</h2>${notesHtml}</div>
 ${!bal.total && a.status !== 'Active Member' ? '' : planCard}`;

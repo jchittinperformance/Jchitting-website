@@ -68,6 +68,8 @@ export async function handleParent(request, env, url, user) {
       heard: HEARD.includes(String(f.get('heard'))) ? String(f.get('heard')) : null, agreed: f.get('agree') === 'yes', ath: readAthlete(f) };
     data.athlete = data.ath.name;
     const coachSignup = String(env.COACH_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).includes(data.email);
+    if (f.get('coach_form') && (!coachSignup || !data.name || data.password.length < 8)) return coachSignupPage(coachSignup ? 'Please fill in your name and a password of at least 8 characters.' : 'That email is not on the coach list. Parents sign up at /portal/signup.', data);
+    if (f.get('coach_form') && await one(db, 'SELECT id FROM users WHERE email = ?', data.email)) return coachSignupPage('There is already an account with that email. Log in instead, or delete it in Cloudflare and try again.', data);
     if ((!data.athlete && !coachSignup) || !data.name || !emailOk(data.email) || data.password.length < 8) return signupPage('Please fill in the athlete\'s name, your name, a valid email and a password of at least 8 characters.', data);
     if (!data.agreed && !coachSignup) return signupPage('Please read and agree to the membership policies and waiver.', data);
     if (await one(db, 'SELECT id FROM users WHERE email = ?', data.email)) return signupPage('There is already an account with that email. Log in instead.', data);
@@ -77,7 +79,7 @@ export async function handleParent(request, env, url, user) {
     if (data.athlete) await insertAthlete(db, id, data.ath);
     return redirect(coachEmails.includes(data.email) ? '/coach' : '/portal?msg=' + encodeURIComponent(`Welcome! ${data.athlete} is signed up. Choose a plan to get started.`), await startSession(db, id));
   }
-  if (path === '/portal/signup') return signupPage();
+  if (path === '/portal/signup') return q.get('coach') ? coachSignupPage() : signupPage();
   if (path === '/portal/logout' && method === 'POST') return redirect('/portal', await endSession(db, request));
   if (!user) return loginPage(null, msg);
 
@@ -153,6 +155,19 @@ ${athleteFields(d.ath || {})}
 <label for="heard">How did you hear about us?</label><select id="heard" name="heard"><option value="">Choose one</option>${HEARD.map((h) => `<option ${d.heard === h ? 'selected' : ''}>${h}</option>`).join('')}</select>
 <label style="display:flex;gap:10px;align-items:flex-start;font-weight:500;margin-top:20px"><input type="checkbox" name="agree" value="yes" required style="width:22px;height:22px;flex-shrink:0;margin-top:2px"><span>I am the parent or legal guardian, and I have read and agree to the <a href="/policies" target="_blank" rel="noopener">membership policies and waiver</a>.</span></label>
 <div style="margin-top:20px"><button class="btn" style="width:100%">Create account</button></div></form>
+<p class="muted">Already have an account? <a href="/portal">Log in</a></p></div>` });
+}
+
+function coachSignupPage(error, d = {}) {
+  return page({ title: 'Coach account', error, body: `
+<div style="max-width:440px;margin:0 auto">
+<h1>Create coach account</h1><p class="muted">For coaches only. Your email must be on the coach list.</p>
+<form class="card" method="post" action="/portal/signup"><input type="hidden" name="coach_form" value="1">
+<label for="name">Your name</label><input id="name" name="name" autocomplete="name" value="${esc(d.name)}" required>
+<label for="phone">Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" value="${esc(d.phone)}">
+<label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" value="${esc(d.email)}" required>
+<label for="password">Create a password (at least 8 characters)</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+<div style="margin-top:20px"><button class="btn" style="width:100%">Create coach account</button></div></form>
 <p class="muted">Already have an account? <a href="/portal">Log in</a></p></div>` });
 }
 

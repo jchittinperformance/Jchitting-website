@@ -27,12 +27,15 @@ export async function handleParent(request, env, url, user) {
   }
   if (path === '/portal/signup' && method === 'POST') {
     const f = await request.formData();
-    const data = { name: String(f.get('name') || '').trim(), email: String(f.get('email') || '').trim().toLowerCase(), phone: String(f.get('phone') || '').trim(), password: String(f.get('password') || '') };
-    if (!data.name || !emailOk(data.email) || data.password.length < 8) return signupPage('Please fill in your name, a valid email and a password of at least 8 characters.', data);
+    const data = { name: String(f.get('name') || '').trim(), email: String(f.get('email') || '').trim().toLowerCase(), phone: String(f.get('phone') || '').trim(), password: String(f.get('password') || ''),
+      athlete: String(f.get('athlete') || '').trim(), age: parseInt(f.get('age'), 10) || null, level: String(f.get('level') || '') };
+    const coachSignup = String(env.COACH_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).includes(data.email);
+    if ((!data.athlete && !coachSignup) || !data.name || !emailOk(data.email) || data.password.length < 8) return signupPage('Please fill in the athlete\'s name, your name, a valid email and a password of at least 8 characters.', data);
     if (await one(db, 'SELECT id FROM users WHERE email = ?', data.email)) return signupPage('There is already an account with that email. Log in instead.', data);
     const coachEmails = String(env.COACH_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
     const id = await createUser(db, data, coachEmails);
-    return redirect(coachEmails.includes(data.email) ? '/coach' : '/portal/athletes/new?msg=' + encodeURIComponent('Welcome! Now add your athlete.'), await startSession(db, id));
+    if (data.athlete) await run(db, 'INSERT INTO athletes (parent_id, name, age, level) VALUES (?, ?, ?, ?)', id, data.athlete, data.age, data.level);
+    return redirect(coachEmails.includes(data.email) ? '/coach' : '/portal?msg=' + encodeURIComponent(`Welcome! ${data.athlete} is signed up. Choose a plan to get started.`), await startSession(db, id));
   }
   if (path === '/portal/signup') return signupPage();
   if (path === '/portal/logout' && method === 'POST') return redirect('/portal', await endSession(db, request));
@@ -97,15 +100,21 @@ function loginPage(error, flash) {
 }
 
 function signupPage(error, d = {}) {
+  const levels = ['Beginner', 'Rec / Travel', 'High school', 'College', 'Pro'];
   return page({ title: 'Create account', error, body: `
-<div style="max-width:440px;margin:0 auto">
-<h1>Create your account</h1><p class="muted">For parents and guardians. You'll add your athlete next.</p>
+<div style="max-width:480px;margin:0 auto">
+<h1>Sign up your athlete</h1><p class="muted">Takes one minute. You can add more athletes later.</p>
 <form class="card" method="post" action="/portal/signup">
-<label for="name">Your full name</label><input id="name" name="name" autocomplete="name" value="${esc(d.name)}" required>
-<label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" value="${esc(d.email)}" required>
+<h3>Athlete</h3>
+<label for="athlete">Athlete's full name</label><input id="athlete" name="athlete" value="${esc(d.athlete)}" required>
+<div class="row"><div style="flex:1;min-width:120px"><label for="age">Age</label><input id="age" name="age" type="number" min="4" max="60" inputmode="numeric" value="${esc(d.age)}"></div>
+<div style="flex:2;min-width:180px"><label for="level">Level</label><select id="level" name="level"><option value="">Choose one</option>${levels.map((l) => `<option ${d.level === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+<h3 style="margin-top:24px">Parent or guardian</h3>
+<label for="name">Parent's full name</label><input id="name" name="name" autocomplete="name" value="${esc(d.name)}" required>
 <label for="phone">Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" value="${esc(d.phone)}">
-<label for="password">Password (at least 8 characters)</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
-<div style="margin-top:18px"><button class="btn" style="width:100%">Create account</button></div></form>
+<label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" value="${esc(d.email)}" required>
+<label for="password">Create a password (at least 8 characters)</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+<div style="margin-top:20px"><button class="btn" style="width:100%">Create account</button></div></form>
 <p class="muted">Already have an account? <a href="/portal">Log in</a></p></div>` });
 }
 

@@ -15,13 +15,15 @@ export async function handleCoach(request, env, url, user) {
   const path = url.pathname.replace(/\/+$/, '');
   const method = request.method;
   const q = url.searchParams;
+  const owners = String(env.COACH_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
+  const isOwner = owners.includes(String(user.email || '').toLowerCase());
   const flash = q.get('msg'), error = q.get('err');
   const P = (opts) => page({ user, tabs: TABS, flash, error, ...opts });
 
   if (path === '/coach') return overview(db, P);
   if (path === '/coach/athletes') return athleteList(db, P, q);
   if (path === '/coach/schedule' && method === 'GET') return schedule(db, P, q.get('date') || nowLocal().date);
-  if (path === '/coach/settings' && method === 'GET') return settings(db, P, url);
+  if (path === '/coach/settings' && method === 'GET') return settings(db, P, url, user, isOwner, owners);
 
   if (method === 'POST') {
     const f = await request.formData();
@@ -60,14 +62,35 @@ export async function handleCoach(request, env, url, user) {
       return redirect(`/coach/schedule?date=${c ? c.date : ''}&msg=Reopened`);
     }
     if (path === '/coach/settings/coach') {
+      if (!isOwner) return redirect('/coach/settings?err=' + encodeURIComponent('Only JC can add coaches.'));
       const email = String(f.get('email') || '').trim().toLowerCase();
-      const r = await run(db, 'UPDATE users SET is_coach = 1 WHERE email = ?', email);
-      return redirect('/coach/settings?' + (r.meta.changes ? 'msg=' + encodeURIComponent(`${email} is now a coach.`) : 'err=' + encodeURIComponent('No account with that email. Ask them to sign up first.')));
+      const name = String(f.get('name') || '').trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return redirect('/coach/settings?err=' + encodeURIComponent('Enter a valid email.'));
+      const existing = await one(db, 'SELECT id FROM users WHERE email = ?', email);
+      if (existing) {
+        await run(db, 'UPDATE users SET is_coach = 1 WHERE id = ?', existing.id);
+        return redirect('/coach/settings?msg=' + encodeURIComponent(`${email} already had an account and is now a coach. They log in with their current password.`));
+      }
+      if (!name) return redirect('/coach/settings?err=' + encodeURIComponent('Enter the coach\'s name.'));
+      const temp = 'JCH-' + randomToken(3).toUpperCase();
+      const id = (await run(db, 'INSERT INTO users (email, name, phone, pass_hash, pass_salt, is_coach) VALUES (?, ?, ?, ?, ?, 1)', email, name, '', 'x', 'x')).meta.last_row_id;
+      await setPassword(db, id, temp);
+      return redirect('/coach/settings?msg=' + encodeURIComponent(`Coach account created for ${name}. Email: ${email} · Temporary password: ${temp}. Share it with them privately; they log in at jchitting.com/portal/coach.`));
+    }
+    if (path === '/coach/settings/remove-coach') {
+      if (!isOwner) return redirect('/coach/settings?err=' + encodeURIComponent('Only JC can remove coaches.'));
+      const email = String(f.get('email') || '').trim().toLowerCase();
+      if (owners.includes(email)) return redirect('/coach/settings?err=' + encodeURIComponent('The owner account can\'t be removed.'));
+      const u = await one(db, 'SELECT id FROM users WHERE email = ? AND is_coach = 1', email);
+      if (u) { await run(db, 'UPDATE users SET is_coach = 0 WHERE id = ?', u.id); await run(db, 'DELETE FROM logins WHERE user_id = ?', u.id); }
+      return redirect('/coach/settings?msg=' + encodeURIComponent(`${email} no longer has coach access.`));
     }
     if (path === '/coach/settings/reset') {
       const email = String(f.get('email') || '').trim().toLowerCase();
-      const u = await one(db, 'SELECT id FROM users WHERE email = ?', email);
+      const u = await one(db, 'SELECT id, is_coach FROM users WHERE email = ?', email);
       if (!u) return redirect('/coach/settings?err=' + encodeURIComponent('No account with that email.'));
+      if (u.is_coach && !isOwner) return redirect('/coach/settings?err=' + encodeURIComponent('Only JC can reset a coach\'s password.'));
+      if (owners.includes(email) && email !== String(user.email).toLowerCase()) return redirect('/coach/settings?err=' + encodeURIComponent('The owner\'s password can\'t be reset here.'));
       const temp = 'JCH-' + randomToken(3).toUpperCase();
       await setPassword(db, u.id, temp);
       await run(db, 'DELETE FROM logins WHERE user_id = ?', u.id);
@@ -178,7 +201,7 @@ ${closures.length ? `<div class="card"><h3>Closed times</h3>${closures.map((c) =
 ${hrs.length ? `<div class="card"><h3>Close a time</h3><form method="post" action="/coach/closures" class="row"><input type="hidden" name="date" value="${date}"><select name="hour" style="max-width:180px"><option value="all">All day</option>${hrs.map((h) => `<option value="${h}">${formatHour(h)}</option>`).join('')}</select><input name="reason" placeholder="Reason (camp, holiday…)" style="flex:1;min-width:160px"><button class="btn small">Close</button></form></div>` : ''}` });
 }
 
-async function settings(db, P, url) {
+async function settings(db, P, url, user, isOwner, owners) {
   let token = await getSetting(db, 'calendar_token');
   if (!token) { token = randomToken(16); await setSetting(db, 'calendar_token', token); }
   const coaches = await all(db, 'SELECT name, email FROM users WHERE is_coach = 1 ORDER BY name');
@@ -187,10 +210,11 @@ async function settings(db, P, url) {
 <h1>Settings</h1>
 <div class="card"><h2>Apple Calendar</h2><p class="muted">Add every booking to your iPad calendar automatically. Tap the button, then <b>Subscribe</b>.</p>
 <p><a class="btn" href="${esc(feed.replace(/^https?:/, 'webcal:'))}">Subscribe in Calendar</a></p><p class="muted" style="font-size:13px;word-break:break-all">${esc(feed)}</p></div>
-<div class="card"><h2>Coaches</h2><ul>${coaches.map((c) => `<li>${esc(c.name)} · ${esc(c.email)}</li>`).join('')}</ul>
-<form method="post" action="/coach/settings/coach" class="row"><input name="email" type="email" placeholder="coach@email.com" style="flex:1;min-width:200px" required><button class="btn small">Make coach</button></form>
-<p class="muted" style="font-size:14px">They need to create an account at jchitting.com/portal first.</p></div>
-<div class="card"><h2>Reset a parent's password</h2><form method="post" action="/coach/settings/reset" class="row"><input name="email" type="email" placeholder="parent@email.com" style="flex:1;min-width:200px" required><button class="btn small">Reset</button></form></div>` });
+<div class="card"><h2>Coaches</h2><p class="muted" style="font-size:14px">Only coaches on this list can open the coach page.${isOwner ? ' Only you can add or remove coaches.' : ''}</p>
+<div style="display:flex;flex-direction:column;gap:8px;margin:12px 0">${coaches.map((c) => `<div class="row" style="justify-content:space-between;align-items:center;border-bottom:1px solid #1e242b;padding:8px 0"><span>${esc(c.name)} · <span class="muted">${esc(c.email)}</span>${owners.includes(c.email) ? ' <span class="muted">(owner)</span>' : ''}</span>${isOwner && !owners.includes(c.email) ? `<form method="post" action="/coach/settings/remove-coach" onsubmit="return confirm('Remove coach access for ${esc(c.email)}?')"><input type="hidden" name="email" value="${esc(c.email)}"><button class="btn small ghost">Remove</button></form>` : ''}</div>`).join('')}</div>
+${isOwner ? `<h3>Add a coach</h3><form method="post" action="/coach/settings/coach"><div class="row"><input name="name" placeholder="Coach name" style="flex:1;min-width:160px"><input name="email" type="email" placeholder="coach@email.com" style="flex:1;min-width:200px" required><button class="btn small">Add coach</button></div></form>
+<p class="muted" style="font-size:14px">You'll get a temporary password to send them. They log in at jchitting.com/portal/coach.</p>` : ''}</div>
+<div class="card"><h2>Reset a password</h2><form method="post" action="/coach/settings/reset" class="row"><input name="email" type="email" placeholder="parent@email.com" style="flex:1;min-width:200px" required><button class="btn small">Reset</button></form></div>` });
 }
 
 export async function calendarFeed(env, token) {

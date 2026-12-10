@@ -68,7 +68,7 @@ export async function handleParent(request, env, url, user) {
       heard: HEARD.includes(String(f.get('heard'))) ? String(f.get('heard')) : null, agreed: f.get('agree') === 'yes', ath: readAthlete(f) };
     data.athlete = data.ath.name;
     const coachSignup = String(env.COACH_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).includes(data.email);
-    if (f.get('coach_form') && (!coachSignup || !data.name || data.password.length < 8)) return coachSignupPage(coachSignup ? 'Please fill in your name and a password of at least 8 characters.' : 'That email is not on the coach list. Parents sign up at /portal/signup.', data);
+    if (f.get('coach_form') && (!coachSignup || !data.name || data.password.length < 8)) return coachSignupPage(coachSignup ? 'Please fill in your name and a password of at least 8 characters.' : 'Coach accounts are created by JC from the coach page.', data);
     if (f.get('coach_form') && await one(db, 'SELECT id FROM users WHERE email = ?', data.email)) return coachSignupPage('There is already an account with that email. Log in instead, or delete it in Cloudflare and try again.', data);
     if ((!data.athlete && !coachSignup) || !data.name || !emailOk(data.email) || data.password.length < 8) return signupPage('Please fill in the athlete\'s name, your name, a valid email and a password of at least 8 characters.', data);
     if (!data.agreed && !coachSignup) return signupPage('Please read and agree to the membership policies and waiver.', data);
@@ -138,8 +138,7 @@ function loginPage(error, flash, coach = false) {
 <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
 <div style="margin-top:18px"><button class="btn" style="width:100%">Log in</button></div></form>
 ${coach
-    ? `<p class="muted">First time? <a href="/portal/signup?coach=1">Create your coach account</a></p>
-<p class="muted">Forgot your password? Ask JC to reset it.</p>
+    ? `<p class="muted">Coach accounts are created by JC. Forgot your password? Ask JC to reset it.</p>
 <p style="margin-top:28px"><a class="btn ghost" style="width:100%;text-align:center;box-sizing:border-box" href="/portal">Parent login</a></p></div>`
     : `<p class="muted">New here? <a href="/portal/signup">Create an account</a></p>
 <p class="muted">Forgot your password? Text us at <a href="sms:+17865808385">(786) 580-8385</a> and we'll reset it.</p>

@@ -171,6 +171,10 @@ const MIGRATIONS = [
   'ALTER TABLE logs ADD COLUMN coach_comment TEXT',
   'ALTER TABLE logs ADD COLUMN comment_by TEXT',
   'ALTER TABLE logs ADD COLUMN comment_at TEXT',
+  'ALTER TABLE rapsodo ADD COLUMN avg_ev REAL',
+  'ALTER TABLE rapsodo ADD COLUMN launch_angle REAL',
+  'ALTER TABLE rapsodo ADD COLUMN distance REAL',
+  'ALTER TABLE rapsodo ADD COLUMN hard_hit REAL',
 ];
 
 let ready = false;

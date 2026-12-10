@@ -6,6 +6,14 @@ import { nowLocal, formatDate, currentPeriod } from './schedule.js';
 export const AREAS = [['timing', 'Timing'], ['hands', 'Hands / bat path'], ['approach', 'Approach'], ['confidence', 'Confidence']];
 export const GRADE = ['', 'Needs work', 'Developing', 'Solid', 'Strong', 'Elite'];
 export const LEARNS = ['Seeing it (show me)', 'Hearing it (explain it)', 'Feeling it (hands-on)'];
+export const METRICS = [
+  ['exit_velo', 'Max exit velo', 'mph', 0, 130],
+  ['avg_ev', 'Avg exit velo', 'mph', 0, 130],
+  ['launch_angle', 'Avg launch angle', '°', -40, 70],
+  ['distance', 'Max distance', 'ft', 0, 500],
+  ['hard_hit', 'Hard-hit rate', '%', 0, 100],
+  ['bat_speed', 'Bat speed', 'mph', 0, 110],
+];
 export const FLAGS = ['Injured', 'Struggling / frustrated', 'Missing sessions', 'Ready for the next level', 'Other'];
 
 const clip = (v, n = 2000) => String(v || '').trim().slice(0, n);
@@ -55,13 +63,14 @@ ${goals.length < 5 ? `<form method="post" action="/coach/athletes/${a.id}/goal" 
 <div style="margin-top:12px"><button class="btn small">Save grades</button></div></form>
 <p class="muted" style="font-size:13px">1 Needs work · 2 Developing · 3 Solid · 4 Strong · 5 Elite. These go on the monthly report.</p></div>`;
 
-  const rapCard = `<div class="card"><h2>Rapsodo</h2>
-${rap.length ? `<div class="scroll"><table><thead><tr><th>Date</th><th>Exit velo</th><th>Bat speed</th><th></th></tr></thead><tbody>${rap.map((r) => `<tr><td>${formatDate(r.date)}</td><td>${mph(r.exit_velo)}</td><td>${mph(r.bat_speed)}</td><td class="muted">${esc(r.coach || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No numbers yet.</p>'}
+  const fmt = (r, k, u) => (r[k] == null ? '—' : `${(+r[k]).toFixed(['launch_angle', 'hard_hit', 'distance'].includes(k) ? 0 : 1)}${u === 'mph' || u === 'ft' ? ' ' + u : u}`);
+  const rapCard = `<div class="card"><h2>Performance data (Rapsodo)</h2>
+${rap.length ? `<div class="scroll"><table><thead><tr><th>Date</th>${METRICS.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${rap.map((r) => `<tr><td>${formatDate(r.date)}</td>${METRICS.map(([k, , u]) => `<td>${fmt(r, k, u)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">No tests yet. Test once a month.</p>'}
 <form method="post" action="/coach/athletes/${a.id}/rapsodo"><div class="row">
-<div style="flex:1;min-width:130px"><label>Date</label><input name="date" type="date" value="${today}"></div>
-<div style="flex:1;min-width:110px"><label>Max exit velo (mph)</label><input name="exit_velo" inputmode="decimal" placeholder="72.5"></div>
-<div style="flex:1;min-width:110px"><label>Bat speed (mph)</label><input name="bat_speed" inputmode="decimal" placeholder="61.0"></div></div>
-<div style="margin-top:12px"><button class="btn small">Save numbers</button></div></form></div>`;
+<div style="flex:1;min-width:140px"><label>Test date</label><input name="date" type="date" value="${today}"></div>
+${METRICS.map(([k, l, u]) => `<div style="flex:1;min-width:120px"><label>${l} (${u})</label><input name="${k}" inputmode="decimal"${k === 'bat_speed' ? ' placeholder="If measured"' : ''}></div>`).join('')}</div>
+<p class="muted" style="font-size:13px">From the Rapsodo session summary. Hard-hit rate = % of balls hit hard for their level. Bat speed only if you use a bat sensor.</p>
+<div style="margin-top:8px"><button class="btn small">Save test</button></div></form></div>`;
 
   return bpCard + goalsCard + rapCard + flagCard;
 }
@@ -101,11 +110,10 @@ export async function coachToolsAction(db, user, path, f, isOwner) {
       return back(id, 'Flag sent to JC.');
     }
     if (m[2] === 'rapsodo') {
-      const v = (k) => { const n = parseFloat(String(f.get(k) || '').replace(',', '.')); return n > 0 && n < 140 ? Math.round(n * 10) / 10 : null; };
-      const ev = v('exit_velo'), bs = v('bat_speed');
+      const vals = METRICS.map(([k, , , lo, hi]) => { const s = String(f.get(k) || '').replace(',', '.').trim(); if (!s) return null; const n = parseFloat(s); return Number.isFinite(n) && n >= lo && n <= hi && (k === 'launch_angle' || n > 0) ? Math.round(n * 10) / 10 : null; });
       const date = /^\d{4}-\d{2}-\d{2}$/.test(String(f.get('date'))) ? String(f.get('date')) : today;
-      if (ev == null && bs == null) return redirect(`/coach/athletes/${id}?err=` + encodeURIComponent('Enter exit velo or bat speed.'));
-      await run(db, 'INSERT INTO rapsodo (athlete_id, date, exit_velo, bat_speed, coach) VALUES (?, ?, ?, ?, ?)', id, date, ev, bs, user.name);
+      if (vals.every((x) => x == null)) return redirect(`/coach/athletes/${id}?err=` + encodeURIComponent('Enter at least one number, like max exit velo.'));
+      await run(db, `INSERT INTO rapsodo (athlete_id, date, coach, ${METRICS.map(([k]) => k).join(', ')}) VALUES (?, ?, ?, ${METRICS.map(() => '?').join(', ')})`, id, date, user.name, ...vals);
       return back(id, 'Numbers saved.');
     }
   }
@@ -168,12 +176,18 @@ export async function parentReportExtras(db, a) {
 ${grades.comment ? `<p style="margin-top:14px"><b>Coach's comment:</b> ${para(grades.comment)}</p><p class="muted" style="font-size:13px">${esc(grades.coach || '')}</p>` : ''}`;
   }
   if (rap.length) {
-    const first = rap[0], latest = rap[rap.length - 1];
-    const diff = (k) => (first[k] != null && latest[k] != null && rap.length > 1 ? latest[k] - first[k] : null);
-    const best = (k) => Math.max(...rap.map((r) => r[k] || 0));
-    const card = (k, label) => latest[k] == null ? '' : `<div style="background:#07090b;border:1px solid #1e242b;border-radius:10px;padding:14px"><div class="stat" style="margin:0">${(+latest[k]).toFixed(1)}<span class="muted" style="font-size:15px"> mph</span></div><div class="muted" style="font-size:14px">${label}</div><div style="font-size:13px;color:${(diff(k) || 0) >= 0 ? '#60C9E7' : '#e07a7a'}">${diff(k) == null ? `Best ${best(k).toFixed(1)}` : `${diff(k) >= 0 ? '▲' : '▼'} ${Math.abs(diff(k)).toFixed(1)} since ${formatDate(first.date, { month: 'short', year: 'numeric' })}`}</div></div>`;
-    html += `<h3 style="margin-top:20px">Rapsodo</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">${card('exit_velo', 'Exit velo')}${card('bat_speed', 'Bat speed')}</div>
-<p class="muted" style="font-size:13px">Last tested ${formatDate(latest.date, { month: 'long', day: 'numeric' })}</p>`;
+    const latest = rap[rap.length - 1];
+    const firstWith = (k) => rap.find((r) => r[k] != null);
+    const card = ([k, label, u]) => {
+      if (latest[k] == null) return '';
+      const f0 = firstWith(k);
+      const dec = ['launch_angle', 'hard_hit', 'distance'].includes(k) ? 0 : 1;
+      const diff = f0 && f0 !== latest ? latest[k] - f0[k] : null;
+      const good = k === 'launch_angle' ? null : diff >= 0;
+      return `<div style="background:#07090b;border:1px solid #1e242b;border-radius:10px;padding:14px"><div class="stat" style="margin:0">${(+latest[k]).toFixed(dec)}<span class="muted" style="font-size:15px">${u === '°' || u === '%' ? u : ' ' + u}</span></div><div class="muted" style="font-size:14px">${label}</div>${diff == null ? '' : `<div style="font-size:13px;color:${good === false ? '#e07a7a' : '#60C9E7'}">${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff).toFixed(dec)} since ${formatDate(f0.date, { month: 'short', year: 'numeric' })}</div>`}</div>`;
+    };
+    html += `<h3 style="margin-top:20px">Performance data</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">${METRICS.map(card).join('')}</div>
+<p class="muted" style="font-size:13px">Rapsodo test · ${formatDate(latest.date, { month: 'long', day: 'numeric' })}${rap.length > 1 ? ` · ${rap.length} tests so far` : ''}</p>`;
   }
   return html;
 }

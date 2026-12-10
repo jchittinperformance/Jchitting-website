@@ -3,9 +3,10 @@ import { one, all, run, getSetting, setSetting } from './db.js';
 import { randomToken, setPassword } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
 import { cancelBooking } from './parent.js';
+import { coachOnlineCard, coachOnlineAction, coachOnlinePage, onlineCounts, onlinePill } from './online.js';
 import { nowLocal, currentPeriod, addDays, hoursFor, formatHour, formatDate, sessionBalance, CAPACITY, TZ } from './schedule.js';
 
-const TABS = [['/coach', 'Overview'], ['/coach/schedule', 'Schedule'], ['/coach/athletes', 'Athletes'], ['/coach/settings', 'Settings']];
+const TABS = [['/coach', 'Overview'], ['/coach/schedule', 'Schedule'], ['/coach/athletes', 'Athletes'], ['/coach/online', 'Online'], ['/coach/settings', 'Settings']];
 const STATUSES = ['Active Member', 'Session by Session', 'Inactive'];
 
 export async function handleCoach(request, env, url, user) {
@@ -22,11 +23,14 @@ export async function handleCoach(request, env, url, user) {
 
   if (path === '/coach') return overview(db, P);
   if (path === '/coach/athletes') return athleteList(db, P, q);
+  if (path === '/coach/online' && method === 'GET') return coachOnlinePage(db, P);
   if (path === '/coach/schedule' && method === 'GET') return schedule(db, P, q.get('date') || nowLocal().date);
   if (path === '/coach/settings' && method === 'GET') return settings(db, P, url, user, isOwner, owners);
 
   if (method === 'POST') {
     const f = await request.formData();
+    const online = await coachOnlineAction(db, user, path, f);
+    if (online) return online;
     let m;
     if ((m = path.match(/^\/coach\/athletes\/(\d+)\/(status|reviewed|note|credit)$/))) {
       const id = +m[1], back = `/coach/athletes/${id}`;
@@ -109,8 +113,10 @@ async function overview(db, P) {
   const today = nowLocal().date;
   const todayCount = await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE date = ? AND status IN ('booked','attended')", today);
   const month = await one(db, "SELECT COALESCE(SUM(amount),0) AS cents FROM payments WHERE substr(created_at,1,7) = ?", currentPeriod());
+  const oc = await onlineCounts(db);
   return P({ title: 'Coach', active: '/coach', body: `
 <h1>Coach overview</h1>
+${oc.review || oc.messages ? `<div class="alert"><a href="/coach/online">Online: ${oc.review} video${oc.review === 1 ? '' : 's'} to review · ${oc.messages} new message${oc.messages === 1 ? '' : 's'}</a></div>` : ''}
 <div class="grid">
 <div class="card"><div class="stat">${counts['Active Member'] || 0}</div><div class="muted">Active members</div></div>
 <div class="card"><div class="stat">${counts['Session by Session'] || 0}</div><div class="muted">Session by session</div></div>
@@ -138,7 +144,7 @@ async function athleteList(db, P, q) {
 <div class="card scroll"><table><thead><tr><th>Athlete</th><th>Parent</th><th>Status</th><th>Plan</th><th>Left</th></tr></thead><tbody>
 ${rows.map((a) => {
     const left = (a.status === 'Active Member' && a.period === period ? Math.max(0, a.sessions_allowed + a.extra_credits - (used[a.id] || 0)) : 0) + a.single_credits;
-    return `<tr><td><a href="/coach/athletes/${a.id}">${esc(a.name)}</a></td><td>${esc(a.parent)}<br><span class="muted">${esc(a.phone || '')}</span></td><td>${statusPill(a.status, a.reviewed)}</td><td>${a.plan ? a.plan + ' / mo' : '—'}</td><td>${left}</td></tr>`;
+    return `<tr><td><a href="/coach/athletes/${a.id}">${esc(a.name)}</a></td><td>${esc(a.parent)}<br><span class="muted">${esc(a.phone || '')}</span></td><td>${statusPill(a.status, a.reviewed)}${onlinePill(a)}</td><td>${a.plan ? a.plan + ' / mo' : '—'}</td><td>${left}</td></tr>`;
   }).join('') || '<tr><td colspan="5" class="muted">No athletes yet.</td></tr>'}
 </tbody></table></div><p class="muted">${rows.length} athlete${rows.length === 1 ? '' : 's'}</p>` });
 }
@@ -153,7 +159,7 @@ async function athleteDetail(db, P, id) {
   const notes = await all(db, 'SELECT * FROM notes WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 30', id);
   return P({ title: a.name, active: '/coach/athletes', body: `
 <p><a href="/coach/athletes">← Athletes</a></p>
-<div class="row" style="justify-content:space-between"><h1 style="margin:0">${esc(a.name)}</h1>${statusPill(a.status, a.reviewed)}</div>
+<div class="row" style="justify-content:space-between"><h1 style="margin:0">${esc(a.name)}</h1><span>${statusPill(a.status, a.reviewed)}${onlinePill(a)}</span></div>
 <p class="muted">${[a.age ? `Age ${a.age}` : '', a.dob ? `Born ${esc(a.dob)}` : '', a.grad_year ? `Class of ${a.grad_year}` : '', a.bats ? `Bats ${a.bats === 'R' ? 'right' : a.bats === 'L' ? 'left' : 'switch'}` : '', esc(a.level || '')].filter(Boolean).join(' · ')}</p>
 <p>${a.media_consent ? '<span class="pill active">✓ Photo/video OK to post</span>' : '<span class="pill inactive">No photo/video consent</span>'}${a.heard_from ? ` <span class="muted">· Heard about us: ${esc(a.heard_from)}</span>` : ''}</p>
 <div class="grid">
@@ -164,7 +170,8 @@ async function athleteDetail(db, P, id) {
 <p class="muted" style="font-size:14px">Status updates automatically with payments. Change it here only for special cases.</p>
 ${a.reviewed ? '' : `<form method="post" action="/coach/athletes/${a.id}/reviewed"><button class="btn small">Mark as reviewed</button></form>`}</div>
 </div>
-<div class="card"><h2>Add session note</h2>
+<div id="online" style="scroll-margin-top:90px">${await coachOnlineCard(db, a)}</div>
+<div class="card"><h2>${a.online ? 'Add session note or video review' : 'Add session note'}</h2>
 <form method="post" action="/coach/athletes/${a.id}/note">
 ${todays ? `<input type="hidden" name="booking_id" value="${todays.id}">` : ''}
 <label for="date">Date</label><input id="date" name="date" type="date" value="${today}">

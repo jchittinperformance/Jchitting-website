@@ -3,6 +3,7 @@ import { one, all, run } from './db.js';
 import { createUser, checkLogin, startSession, endSession } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
 import { stripe } from './stripe.js';
+import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
 import {
   PLANS, SINGLE_PRICE, CAPACITY, CANCEL_HOURS, BOOK_DAYS_AHEAD, nowLocal, currentPeriod, addDays, hoursFor,
   hoursUntil, nextFirstUnix, formatHour, formatDate, sessionBalance, slotCounts, closedSet, isClosed, daysInMonth, periodOf,
@@ -101,7 +102,7 @@ export async function handleParent(request, env, url, user) {
     return addAthletePage(user, null, msg);
   }
 
-  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan))?$/);
+  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan|online-blueprint|online-pro|online-cancel|video|message|log))?$/);
   if (m) {
     const athlete = await one(db, 'SELECT * FROM athletes WHERE id = ? AND parent_id = ?', +m[1], user.id);
     if (!athlete) return redirect('/portal?err=' + encodeURIComponent('Athlete not found.'));
@@ -111,6 +112,7 @@ export async function handleParent(request, env, url, user) {
       if (action === 'book' && method === 'GET') return redirect(`/portal/schedule?a=${athlete.id}` + (q.get('msg') ? '&msg=' + encodeURIComponent(q.get('msg')) : ''));
       if (action === 'book' && method === 'POST') return bookSlot(db, athlete, await request.formData());
       if (method !== 'POST') return redirect(`/portal/athletes/${athlete.id}`);
+      if (/^(online-|video$|message$|log$)/.test(action)) return parentOnlineAction(env, url, user, athlete, action, await request.formData());
       if (action === 'plan') return startPlanCheckout(env, url, user, athlete, +(await request.formData()).get('plan'));
       if (action === 'extra') return startOneTimeCheckout(env, url, user, athlete, 'extra');
       if (action === 'single') return startOneTimeCheckout(env, url, user, athlete, 'single');
@@ -226,17 +228,19 @@ ${upcoming.length ? upcoming.map((b) => {
   }).join('') : '<p class="muted">No sessions booked.</p>'}
 <p class="muted" style="font-size:14px;margin-top:10px">Cancel at least ${CANCEL_HOURS} hours ahead or the session counts.</p></div>`;
 
+  const oc = a.online === 'pro' ? await onlineMonthCounts(db, a) : null;
+  const onlineOnlyReport = a.online && a.status === 'Inactive';
   const report = `<div class="card"><h2>Monthly report</h2>
 <h3 style="margin-top:4px">${monthName(period)}</h3>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px">${stat(doneMonth, 'Sessions completed')}${stat(notes.filter((n) => periodOf(n.date) === period).length, 'Coach notes')}${stat(videos.filter((n) => periodOf(n.date) === period).length, 'Videos')}</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px">${onlineOnlyReport ? '' : stat(doneMonth, 'Sessions completed')}${stat(notes.filter((n) => periodOf(n.date) === period).length, onlineOnlyReport ? 'Coach reviews' : 'Coach notes')}${onlineOnlyReport ? '' : stat(videos.filter((n) => periodOf(n.date) === period).length, 'Videos')}${oc ? stat(oc.videos, 'Swing videos sent') + stat(oc.hitting, 'Hitting sessions logged') + stat(oc.games, 'Games logged') : ''}</div>
 ${months.length ? `<h3 style="margin-top:20px">Past months</h3>${months.map((m) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:8px 0"><span>${monthName(m.period)}</span><span class="muted">${m.done} completed${m.missed ? ` · ${m.missed} missed` : ''}</span></div>`).join('')}` : ''}
-<p class="muted" style="font-size:14px;margin-top:12px">Progress charts, goals and game logs come with the monthly report card.</p></div>`;
+<p class="muted" style="font-size:14px;margin-top:12px">Progress charts and goals come with the monthly report card.</p></div>`;
 
   const videoHtml = videos.length ? `<div class="card"><h2>Videos</h2>${videos.slice(0, 12).map((n) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><span><b>${formatDate(n.date, { month: 'short', day: 'numeric' })}</b> <span class="muted">${esc(n.worked_on || 'Session video')}</span></span><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch</a></div>`).join('')}</div>` : '';
 
   const notesHtml = notes.length ? notes.map((n) => `<div class="note"><div class="row" style="justify-content:space-between"><b>${formatDate(n.date, { weekday: 'long', month: 'long', day: 'numeric' })}</b><span class="muted">${esc(n.coach || '')}</span></div>
 ${n.worked_on ? `<p><b>Worked on:</b> ${esc(n.worked_on)}</p>` : ''}${n.cues ? `<p><b>Cues:</b> ${esc(n.cues)}</p>` : ''}${n.homework ? `<p><b>Homework:</b> ${esc(n.homework)}</p>` : ''}
-${n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch video</a></p>` : ''}</div>`).join('') : '<p class="muted">Notes from each session will show up here.</p>';
+${n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch video</a></p>` : ''}</div>`).join('') : `<p class="muted">${a.online ? 'Your coach\'s video reviews and notes will show up here.' : 'Notes from each session will show up here.'}</p>`;
 
   let planHtml;
   if (a.status === 'Active Member') {
@@ -250,18 +254,21 @@ ${a.cancel_at ? '' : `<form class="inline" method="post" action="/portal/athlete
 <form method="post" action="/portal/athletes/${a.id}/single" class="card" style="margin:0"><h3>Single session</h3><p class="stat">$${SINGLE_PRICE}</p><p class="muted">Pay as you go. Notes included, no training plan.</p><button class="btn ghost" style="width:100%">Buy one session</button></form></div>
 <p class="muted" style="font-size:14px">Joining mid-month? Your first charge and sessions are prorated for the rest of the month.</p>`;
   }
+  planHtml += onlineOptions(a);
 
-  const payGo = a.status !== 'Active Member' ? `<div class="card" style="border-left:4px solid #60C9E7"><h2 style="margin-top:0">Pay as you go</h2>
+  const payGo = a.status !== 'Active Member' && !a.online ? `<div class="card" style="border-left:4px solid #60C9E7"><h2 style="margin-top:0">Pay as you go</h2>
 <p>${esc(a.name.split(' ')[0])} pays one session at a time and gets coach notes and videos after each session.</p>
 <p><b>Pay-as-you-go athletes don't get an individual training plan.</b> A plan needs a set schedule: we build it around the days your athlete trains, follow it week by week and adjust it as they progress. Without knowing when your athlete will come, we can't build or track one.</p>
 <p class="muted" style="margin-bottom:0">Members get the swing blueprint, an individual monthly plan, a reserved weekly spot and a lower price per session.</p></div>` : '';
-  const planCard = `<div class="card"><h2>${a.status === 'Active Member' ? 'Plan' : 'Choose a plan'}</h2>${planHtml}</div>`;
-  return `<div class="row" style="justify-content:space-between;align-items:center"><h1 style="margin:0">${esc(a.name)}</h1>${statusPill(a.status)}</div>
-<div style="margin-top:16px">${!bal.total && a.status !== 'Active Member' ? planCard : ''}${overview}</div>
-${a.status === 'Active Member' ? report : payGo}
+  const planCard = `<div class="card"><h2>${a.status === 'Active Member' ? 'Plan' : a.online ? 'Train in person' : 'Choose a plan'}</h2>${planHtml}</div>`;
+  const onlineOnly = a.online && a.status === 'Inactive' && !bal.total && !upcoming.length;
+  const planFirst = !bal.total && a.status !== 'Active Member' && !a.online;
+  return `<div class="row" style="justify-content:space-between;align-items:center"><h1 style="margin:0">${esc(a.name)}</h1><span>${onlineOnly ? '' : statusPill(a.status)}${onlinePill(a)}</span></div>
+<div style="margin-top:16px">${planFirst ? planCard : ''}${await parentOnline(db, a)}${onlineOnly ? '' : overview}</div>
+${a.status === 'Active Member' || a.online === 'pro' ? report : payGo}
 ${videoHtml}
-<div class="card"><h2>Coach notes</h2>${notesHtml}</div>
-${!bal.total && a.status !== 'Active Member' ? '' : planCard}`;
+<div class="card"><h2>${a.online ? 'Coach reviews &amp; notes' : 'Coach notes'}</h2>${notesHtml}</div>
+${planFirst ? '' : planCard}`;
 }
 
 async function upcomingCard(db, user, limit = 50, button = true) {
@@ -363,7 +370,7 @@ export async function cancelBooking(db, b, back, byCoach = false) {
   return redirect(`${back}?msg=` + encodeURIComponent(late ? 'Cancelled. Because it was less than 12 hours away, the session still counts.' : 'Cancelled. The session is back in your balance.'));
 }
 
-async function ensureCustomer(env, user) {
+export async function ensureCustomer(env, user) {
   if (user.stripe_customer_id) return user.stripe_customer_id;
   const c = await stripe(env, 'POST', 'customers', { email: user.email, name: user.name, phone: user.phone || undefined, metadata: { user_id: user.id } });
   await run(env.DB, 'UPDATE users SET stripe_customer_id = ? WHERE id = ?', c.id, user.id);

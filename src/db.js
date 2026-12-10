@@ -77,6 +77,32 @@ const SCHEMA = [
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS submissions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    athlete_id INTEGER NOT NULL,
+    video_url TEXT NOT NULL,
+    note TEXT,
+    reviewed_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    athlete_id INTEGER NOT NULL,
+    from_coach INTEGER NOT NULL DEFAULT 0,
+    author TEXT,
+    body TEXT NOT NULL,
+    read_by_coach INTEGER NOT NULL DEFAULT 0,
+    read_by_parent INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    athlete_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    date TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
 ];
 
 // Columns added after launch (safe to run again)
@@ -87,6 +113,11 @@ const MIGRATIONS = [
   'ALTER TABLE athletes ADD COLUMN media_consent INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE users ADD COLUMN heard_from TEXT',
   'ALTER TABLE users ADD COLUMN agreed_at TEXT',
+  'ALTER TABLE athletes ADD COLUMN online TEXT',
+  'ALTER TABLE athletes ADD COLUMN online_sub_id TEXT',
+  'ALTER TABLE athletes ADD COLUMN online_cancel_at TEXT',
+  'ALTER TABLE athletes ADD COLUMN routine TEXT',
+  'ALTER TABLE athletes ADD COLUMN routine_updated TEXT',
 ];
 
 let ready = false;

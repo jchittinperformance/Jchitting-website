@@ -28,6 +28,10 @@ export async function handleWebhook(request, env) {
     } else if (kind === 'extra') {
       if (athlete.period === currentPeriod()) await run(db, 'UPDATE athletes SET extra_credits = extra_credits + 1 WHERE id = ?', athleteId);
       else await run(db, 'UPDATE athletes SET single_credits = single_credits + 1 WHERE id = ?', athleteId);
+    } else if (kind === 'blueprint') {
+      await run(db, "UPDATE athletes SET online = CASE WHEN online = 'pro' THEN 'pro' ELSE 'blueprint' END WHERE id = ?", athleteId);
+    } else if (kind === 'online') {
+      await run(db, "UPDATE athletes SET online = 'pro', online_sub_id = ?, online_cancel_at = NULL WHERE id = ?", obj.subscription, athleteId);
     } else if (kind === 'single') {
       await run(db, "UPDATE athletes SET single_credits = single_credits + 1, status = CASE WHEN status = 'Active Member' THEN status ELSE 'Session by Session' END WHERE id = ?", athleteId);
     }
@@ -38,6 +42,11 @@ export async function handleWebhook(request, env) {
   if (event.type === 'invoice.paid' && obj.billing_reason === 'subscription_cycle') {
     const subId = obj.subscription || obj.parent?.subscription_details?.subscription;
     const athlete = subId && (await one(db, 'SELECT * FROM athletes WHERE stripe_subscription_id = ?', subId));
+    const onlineAthlete = !athlete && subId && (await one(db, 'SELECT * FROM athletes WHERE online_sub_id = ?', subId));
+    if (onlineAthlete && !(await already(obj.id))) {
+      await run(db, 'INSERT INTO payments (athlete_id, kind, amount, stripe_id) VALUES (?, ?, ?, ?)', onlineAthlete.id, 'online renewal', obj.amount_paid || 0, obj.id);
+      await run(db, "UPDATE athletes SET online = 'pro' WHERE id = ?", onlineAthlete.id);
+    }
     if (!athlete || (await already(obj.id))) return ok();
     await run(db, 'INSERT INTO payments (athlete_id, kind, amount, stripe_id) VALUES (?, ?, ?, ?)', athlete.id, 'renewal', obj.amount_paid || 0, obj.id);
     await run(db, "UPDATE athletes SET status = 'Active Member', period = ?, sessions_allowed = plan, extra_credits = 0 WHERE id = ?", currentPeriod(), athlete.id);
@@ -46,6 +55,7 @@ export async function handleWebhook(request, env) {
 
   // Plan ended or payment failed for good → Inactive
   if (event.type === 'customer.subscription.deleted') {
+    await run(db, 'UPDATE athletes SET online = NULL, online_sub_id = NULL, online_cancel_at = NULL WHERE online_sub_id = ?', obj.id);
     const athlete = await one(db, 'SELECT * FROM athletes WHERE stripe_subscription_id = ?', obj.id);
     if (athlete) {
       const next = athlete.single_credits > 0 ? 'Session by Session' : 'Inactive';

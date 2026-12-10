@@ -29,6 +29,7 @@ textarea{min-height:80px}
 .btn.small{font-size:13px;padding:8px 12px;min-height:36px}
 .btn.danger{background:#3a1416;color:#ffb4b4;border:1px solid #6b2a2e}
 input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-height:48px;text-align:left}
+.pw{position:relative}.pw input{padding-right:76px}.pw-btn{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:0;color:#60C9E7;font:inherit;font-weight:700;font-size:14px;padding:10px 12px;cursor:pointer}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid #2a323b}
 .pill.active{background:#0f2a33;color:#60C9E7;border-color:#235563}
@@ -63,7 +64,7 @@ export function page({ title, user, tabs = [], active = '', body, flash, error }
 <style>${CSS}</style></head><body>
 <div class="top"><div class="top-in"><a class="brand" href="/"><img src="/logo.png" alt="JC Hitting Performance"><b>JC Hitting<br><span>Performance</span></b></a>
 <nav class="tabs">${tabHtml}${user ? `<form class="inline" method="post" action="/portal/logout"><button class="btn ghost small">Log out</button></form>` : ''}</nav></div></div>
-<main>${flash ? `<div class="alert">${esc(flash)}</div>` : ''}${error ? `<div class="alert err">${esc(error)}</div>` : ''}${body}</main></body></html>`, {
+<main>${flash ? `<div class="alert">${esc(flash)}</div>` : ''}${error ? `<div class="alert err">${esc(error)}</div>` : ''}${body}</main><script>document.querySelectorAll('input[type=password]').forEach(function(i){var w=document.createElement('div');w.className='pw';i.parentNode.insertBefore(w,i);w.appendChild(i);var b=document.createElement('button');b.type='button';b.className='pw-btn';b.textContent='Show';b.setAttribute('aria-label','Show password');b.onclick=function(){var s=i.type==='password';i.type=s?'text':'password';b.textContent=s?'Hide':'Show';b.setAttribute('aria-label',s?'Hide password':'Show password');};w.appendChild(b);});</script></body></html>`, {
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
   });
 }

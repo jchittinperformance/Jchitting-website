@@ -68,6 +68,7 @@ export async function handleParent(request, env, url, user) {
     const data = { name: String(f.get('name') || '').trim(), email: String(f.get('email') || '').trim().toLowerCase(), phone: String(f.get('phone') || '').trim(), password: String(f.get('password') || ''),
       heard: HEARD.includes(String(f.get('heard'))) ? String(f.get('heard')) : null, agreed: f.get('agree') === 'yes', ath: readAthlete(f) };
     data.athlete = data.ath.name;
+    if (String(f.get('password2') || '') !== data.password) return f.get('coach_form') ? coachSignupPage('The passwords don\'t match. Please type them again.', data) : signupPage('The passwords don\'t match. Please type them again.', data);
     const coachSignup = String(env.COACH_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).includes(data.email);
     if (f.get('coach_form') && (!coachSignup || !data.name || data.password.length < 8)) return coachSignupPage(coachSignup ? 'Please fill in your name and a password of at least 8 characters.' : 'Coach accounts are created by JC from the coach page.', data);
     if (f.get('coach_form') && await one(db, 'SELECT id FROM users WHERE email = ?', data.email)) return coachSignupPage('There is already an account with that email. Log in instead, or delete it in Cloudflare and try again.', data);
@@ -158,6 +159,7 @@ ${athleteFields(d.ath || {})}
 <label for="phone">Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" value="${esc(d.phone)}" required>
 <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" value="${esc(d.email)}" required>
 <label for="password">Create a password (at least 8 characters)</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+<label for="password2">Re-enter password</label><input id="password2" name="password2" type="password" autocomplete="new-password" minlength="8" required oninput="this.setCustomValidity(this.value===this.form.password.value?'':'Passwords don\\'t match')">
 <label for="heard">How did you hear about us?</label><select id="heard" name="heard"><option value="">Choose one</option>${HEARD.map((h) => `<option ${d.heard === h ? 'selected' : ''}>${h}</option>`).join('')}</select>
 <label style="display:flex;gap:10px;align-items:flex-start;font-weight:500;margin-top:20px"><input type="checkbox" name="agree" value="yes" required style="width:22px;height:22px;flex-shrink:0;margin-top:2px"><span>I am the parent or legal guardian, and I have read and agree to the <a href="/policies" target="_blank" rel="noopener">membership policies and waiver</a>.</span></label>
 <div style="margin-top:20px"><button class="btn" style="width:100%">Create account</button></div></form>
@@ -173,6 +175,7 @@ function coachSignupPage(error, d = {}) {
 <label for="phone">Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" value="${esc(d.phone)}">
 <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" value="${esc(d.email)}" required>
 <label for="password">Create a password (at least 8 characters)</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+<label for="password2">Re-enter password</label><input id="password2" name="password2" type="password" autocomplete="new-password" minlength="8" required oninput="this.setCustomValidity(this.value===this.form.password.value?'':'Passwords don\\'t match')">
 <div style="margin-top:20px"><button class="btn" style="width:100%">Create coach account</button></div></form>
 <p class="muted">Already have an account? <a href="/portal">Log in</a></p></div>` });
 }

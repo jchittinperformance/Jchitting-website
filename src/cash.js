@@ -98,7 +98,7 @@ export async function parentCashRequest(db, a, f) {
   const opt = findOption(a, key);
   if (!opt) return redirect(`/portal?a=${a.id}&err=` + encodeURIComponent('Choose what you are paying for.'));
   const method = f.get('method') === 'cash' ? 'cash' : 'zelle';
-  if (await one(db, 'SELECT id FROM pay_requests WHERE athlete_id = ? AND item = ? AND confirmed_at IS NULL AND declined_at IS NULL', a.id, key)) return redirect(`/portal?a=${a.id}&msg=` + encodeURIComponent('Already sent. We'll confirm it soon.'));
+  if (await one(db, 'SELECT id FROM pay_requests WHERE athlete_id = ? AND item = ? AND confirmed_at IS NULL AND declined_at IS NULL', a.id, key)) return redirect(`/portal?a=${a.id}&msg=` + encodeURIComponent("Already sent. We'll confirm it soon."));
   await run(db, 'INSERT INTO pay_requests (athlete_id, item, amount, method) VALUES (?, ?, ?, ?)', a.id, key, opt.price * 100, method);
   return redirect(`/portal?a=${a.id}&msg=` + encodeURIComponent(`Thanks! We'll confirm your ${METHODS[method]} payment. Your sessions show up as soon as it's confirmed.`));
 }

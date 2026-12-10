@@ -5,31 +5,43 @@ import { nowLocal, formatDate, formatHour, currentPeriod } from './schedule.js';
 import { METRICS, AREAS, GRADE } from './coaching.js';
 import { hasReport } from './addons.js';
 
+// Drill library from JC's Daily Plan app (stations → drills)
+export const DEFAULT_DRILLS = {
+  'Tee': ['Normal', 'Short Bat', 'One Hand', 'Top Hand Only', 'High Tee', 'Close Tee', 'Box', 'Inside / Back of the Plate', 'Two Tees', 'Tee Against Wall', 'No Legs', 'Knee Down / Just Hands', '123 Swing', 'Knob to Ball', 'Rotating Disc (back foot)'],
+  'Short Tee': ['Bosu', 'Heavy Bat', 'Outside Pitch', 'Swing Knee Down', 'Legs Hold'],
+  'Soft Toss': ['Wood', 'Knee Down', 'Step Back', 'Wall', 'Split Grip', 'Rapid Fire', 'Balance', 'Ball Drop', 'Ball Roll Back', 'One Hand', 'Back Leg Bosu', 'Knee Down Get Up', 'ABC Swing', '123 Route', 'Flip Middle of Body', 'Two Balls', 'Heavy Balls', 'Fungo', 'Box', 'Bounce'],
+  'Front Toss': ['Normal', 'Balance', 'Step Back', 'Step Back Wide', 'Bosu / Swing Knee Down', 'Bosu Get Up', 'Yellow Sticks', 'Wall', 'Crossed (1B side)', 'Crossed (3B side)', 'Chair', 'Bounce', 'Rapid Fire', 'Rapid Fire Drop 5', 'Two Balls', 'Heavy Balls', 'Ball Roll', 'Walking Drill', 'Back Leg Lift', 'Ramp', 'Bosu + Med Ball', 'Free'],
+  'Machine / Live': ['Normal', 'Free', 'Front', 'Back', 'Middle', 'Oppo', 'Middle Away', 'Ground Balls Oppo', 'Line Drives Oppo', 'No Legs', 'Wide / No Stride', '2-0 Count', 'Routine', 'Lay Off Bad Pitches', 'Soft Baseballs'],
+  'Add-ons': ['Short Bat', 'Heavy Bat', 'Wood Bat', 'Camwood', 'Blue Ball', 'Heavy Balls', 'Band — Front Arm', 'Band — Elbows', 'Band — Neck', 'Band — Back Foot', 'Band — Out Front', 'Bosu', 'Small Bosu', 'Mat', 'Split Grip'],
+};
 export const DEFAULT_LISTS = {
-  worked: ['Tee work', 'Front toss', 'Machine', 'Live BP', 'Load & timing', 'Get ready on time', 'Hands to the ball', 'Hit it out front', 'Stay through the ball', 'Pitch recognition', 'Approach / game plan', 'Two-strike approach', 'Opposite field', 'Mental game'],
-  cues: ['On time to attack', 'Hands to the ball', 'Hit it out front', 'Stay through it', 'See it early', 'Stay balanced', 'Short to it', 'Trust it'],
-  homework: ['Tee 3×10', 'Dry swings 25', 'One-hand drills 2×10', 'Rhythm / load drill 3×10', 'Front toss 4×8', 'Visualization 5 min', 'Walk-through drill 2×10'],
+  cues: ['Stop Out Front', 'Stop Hands Out Front', 'Load Early', 'Hands Load First', 'Only Hands', 'Keep Your Head Down', 'Eyes on Contact', 'Stay Back', 'Lean Back', 'Engage Back Leg', 'Exaggerate Load', 'Rhythm', 'Hold Extension', 'Let the Ball Travel', 'Swing Hard'],
+  homework: ['Tee: One Hand', 'Tee: Normal', 'Tee: Knob to Ball', 'Dry swings 25', 'Band — Front Arm', 'Soft Toss: Step Back', 'Visualization 5 min'],
 };
 
+const T = (focus, steps, fixing, goal) => `FOCUS: ${focus}\n${steps.map(([k, v]) => `${k}: ${v}`).join('\n')}\nWhat we're fixing: ${fixing}\nNext goal: ${goal}`;
 export const DEFAULT_TEMPLATES = [
-  ['Youth foundation', 'Focus: balance, a simple load and having fun.\nDrills:\n- Tee 3×10, hold the finish\n- Dry swings with a pause at the load 2×10\n- Front toss 3×8\nGoal: on time and balanced every swing.'],
-  ['On time (timing)', 'Focus: get ready early and load on time.\nDrills:\n- Rhythm / load drill 3×10\n- Front toss with an early load 4×8\n- Machine at mixed speeds 3×10\nCue: On time to attack.'],
-  ['Hands / bat path', 'Focus: react with the hands and hit the ball out front.\nDrills:\n- One-hand drills 2×10 each hand\n- High tee 3×10\n- Inside / outside tee 3×10\nCue: Hands to the ball.'],
-  ['Approach & game plan', 'Focus: recognize the pitch and have a plan every at-bat.\nDrills:\n- Machine with zone calls 3×10\n- Two-strike rounds 2×8\n- Visualization 5 min before games\nCue: See it early.'],
-  ['Power / rotation', 'Focus: use the ground and the body to build bat speed.\nDrills:\n- Med ball rotational throws 3×6\n- Heavy / light bat 3×8\n- Tee for distance 3×8\nCue: Stay through it.'],
-  ['Contact / two strikes', 'Focus: shorter swing, put the ball in play.\nDrills:\n- Two-strike front toss 3×8\n- Opposite-field tee 3×10\n- Machine, fastball / offspeed mix 3×10\nCue: Short to it.'],
-  ['In-season maintenance', 'Focus: keep the feel and stay confident.\nDrills:\n- Tee 2×10\n- Front toss 3×8\n- Weekly game-plan review\nCue: Trust it.'],
+  ['Foundation (youth)', T('Stay Back', [['Tee', 'Normal / Knob to Ball'], ['Soft Toss', 'Balance'], ['Front Toss', 'Normal'], ['Machine / Live', 'Routine']], 'Basic foundation: stance, simple load, balance', 'Strong legs, on top of the ball and extending')],
+  ['Load / timing', T('Load Early', [['Tee', '123 Swing'], ['Soft Toss', 'ABC Swing'], ['Front Toss', 'Step Back'], ['Machine / Live', 'Normal, load on time']], 'Late or rushed load', 'Get to the launch position on time, every pitch')],
+  ['Hands / connection', T('Hands Load First', [['Tee', 'One Hand / Top Hand Only'], ['Soft Toss', 'Split Grip'], ['Front Toss', 'Yellow Sticks'], ['Machine / Live', 'Middle']], 'Hands getting away from the body, swing long and around', 'Hands tight to the back shoulder, short to the ball')],
+  ['Shoulders / stay squared', T('Only Hands', [['Tee', 'Box'], ['Soft Toss', 'Step Back'], ['Front Toss', 'Crossed (1B side)'], ['Machine / Live', 'Oppo']], 'Shoulders turning or dipping, swing gets long', 'Shoulders squared, hands react first')],
+  ['Back side / lower half', T('Engage Back Leg', [['Tee', 'Rotating Disc (back foot)'], ['Short Tee', 'Legs Hold'], ['Soft Toss', 'Back Leg Bosu'], ['Machine / Live', 'Wide / No Stride']], 'Shifting forward, back leg not working', 'Stay back, strong legs, drive through the ball')],
+  ['Extension / through the ball', T('Hold Extension', [['Tee', 'Tee Against Wall'], ['Soft Toss', 'Ball Roll Back'], ['Front Toss', 'Walking Drill'], ['Machine / Live', 'Line Drives Oppo']], 'Not extending, finishing to the pocket', 'Stop out front and extend toward the pitcher')],
+  ['Approach / game ready', T('Let the Ball Travel', [['Tee', 'Inside / Back of the Plate'], ['Front Toss', 'Rapid Fire'], ['Machine / Live', '2-0 Count / Lay Off Bad Pitches']], 'Chasing, not hunting a pitch', 'A plan for every at-bat, swing at strikes')],
 ];
 
 export async function getLists(db) {
-  try { return { ...DEFAULT_LISTS, ...JSON.parse((await getSetting(db, 'quick_lists')) || '{}') }; } catch { return DEFAULT_LISTS; }
+  let saved = {};
+  try { saved = JSON.parse((await getSetting(db, 'quick_lists')) || '{}'); } catch { saved = {}; }
+  const drills = saved.drills && typeof saved.drills === 'object' && Object.keys(saved.drills).length ? saved.drills : DEFAULT_DRILLS;
+  return { cues: saved.cues?.length ? saved.cues : DEFAULT_LISTS.cues, homework: saved.homework?.length ? saved.homework : DEFAULT_LISTS.homework, drills };
 }
 export async function getTemplates(db) {
   try { const t = JSON.parse((await getSetting(db, 'plan_templates')) || 'null'); return Array.isArray(t) && t.length ? t : DEFAULT_TEMPLATES; } catch { return DEFAULT_TEMPLATES; }
 }
 
 const CHIP_CSS = `<style>.chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 4px}.chip{position:relative}.chip input{position:absolute;opacity:0;width:1px;height:1px}.chip span{display:inline-block;padding:10px 14px;border:1px solid #2a323b;border-radius:999px;background:#07090b;font-size:15px;cursor:pointer;user-select:none}.chip input:checked+span{background:#60C9E7;color:#000;border-color:#60C9E7;font-weight:600}.chip input:focus-visible+span{outline:2px solid #fff}</style>`;
-const chips = (name, items, type = 'checkbox') => `<div class="chips">${items.map((t) => `<label class="chip"><input type="${type}" name="${name}" value="${esc(t)}"><span>${esc(t)}</span></label>`).join('')}</div>`;
+const chips = (name, items, type = 'checkbox') => `<div class="chips">${items.map((t) => `<label class="chip"><input type="${type}" name="${name}" value="${esc(t)}"><span>${esc(name === 'worked' ? t.replace(/^[^:]+:\s*/, '') : t)}</span></label>`).join('')}</div>`;
 
 // ---------------- Quick session note
 
@@ -47,7 +59,8 @@ export async function quickNotePage(db, P, q) {
 ${routine?.routine ? `<details class="card" style="padding:14px 18px"><summary style="cursor:pointer;font-weight:600">Training plan</summary><p style="margin-bottom:0">${esc(routine.routine).replace(/\n/g, '<br>')}</p></details>` : ''}
 <form method="post" action="/coach/quick" class="card">
 <input type="hidden" name="athlete_id" value="${a.id}">${b ? `<input type="hidden" name="booking_id" value="${b.id}">` : ''}
-<h3 style="margin-top:0">Worked on</h3>${chips('worked', L.worked)}
+<h3 style="margin-top:0">Worked on</h3><p class="muted" style="font-size:14px;margin:0 0 6px">Tap a station to see its drills.</p>
+${Object.entries(L.drills).map(([st, list]) => `<details style="border-bottom:1px solid #1e242b;padding:6px 0"><summary style="cursor:pointer;font-weight:600;padding:6px 0">${esc(st)}</summary>${chips('worked', list.map((d) => `${st}: ${d}`))}</details>`).join('')}
 <h3>Cue</h3>${chips('cue', L.cues, 'radio')}<input name="cue_text" placeholder="Or type a cue" style="margin-top:6px">
 <h3>Homework</h3>${chips('homework', L.homework)}
 <details style="margin-top:14px"><summary style="cursor:pointer;color:#60C9E7;font-weight:600">+ Add a line or a video</summary>
@@ -72,7 +85,9 @@ export async function saveQuickNote(db, user, f) {
   const video = clip(f.get('video_url'), 500);
   if (video && !/^https:\/\/[^\s"<>]+$/i.test(video)) return redirect(`/coach/quick?${bk ? 'b=' + bk.id : 'a=' + id}&err=` + encodeURIComponent('Video link must start with https://'));
   if (!worked.length && !extra && !cue && !homework && !video) return redirect(`/coach/quick?${bk ? 'b=' + bk.id : 'a=' + id}&err=` + encodeURIComponent('Tap at least one button, or use "Attended, no note".'));
-  const workedText = [worked.join(', '), extra].filter(Boolean).join('. ');
+  const byStation = {};
+  for (const w of worked) { const i = w.indexOf(':'); const st = i > 0 ? w.slice(0, i).trim() : ''; const d = i > 0 ? w.slice(i + 1).trim() : w; (byStation[st] ||= []).push(d); }
+  const workedText = [Object.entries(byStation).map(([st, ds]) => (st ? `${st}: ${ds.join(' / ')}` : ds.join(', '))).join(' · '), extra].filter(Boolean).join('. ');
   await run(db, 'INSERT INTO notes (athlete_id, date, coach, worked_on, cues, homework, video_url) VALUES (?, ?, ?, ?, ?, ?, ?)', id, bk ? bk.date : nowLocal().date, user.name, workedText, cue, homework, video || null);
   return redirect('/coach?msg=' + encodeURIComponent(`Note saved for ${a.name}.`));
 }
@@ -184,9 +199,9 @@ export async function saveGrades(db, user, f) {
 
 export async function quickSettingsCard(db) {
   const L = await getLists(db), T = await getTemplates(db);
-  return `<div class="card"><h2>Quick buttons &amp; plan templates</h2><p class="muted" style="font-size:14px">One item per line. These are the buttons coaches tap after each session.</p>
+  return `<div class="card"><h2>Quick buttons &amp; plan templates</h2><p class="muted" style="font-size:14px">The buttons coaches tap after each session. Same drill library as your Daily Plan app. One item per line.</p>
 <form method="post" action="/coach/settings/quick">
-<label>Worked on</label><textarea name="worked" rows="6">${esc(L.worked.join('\n'))}</textarea>
+<label>Drills by station <span class="muted" style="font-weight:400">· start each station with ## and its name</span></label><textarea name="drills" rows="14">${esc(Object.entries(L.drills).map(([st, ds]) => `## ${st}\n${ds.join('\n')}`).join('\n\n'))}</textarea>
 <label>Cues</label><textarea name="cues" rows="5">${esc(L.cues.join('\n'))}</textarea>
 <label>Homework</label><textarea name="homework" rows="5">${esc(L.homework.join('\n'))}</textarea>
 <label>Plan templates <span class="muted" style="font-weight:400">· start each one with ## and its name</span></label><textarea name="templates" rows="14">${esc(T.map(([n, t]) => `## ${n}\n${t}`).join('\n\n'))}</textarea>
@@ -195,8 +210,15 @@ export async function quickSettingsCard(db) {
 
 export async function saveQuickSettings(db, f) {
   const lines = (k, max) => String(f.get(k) || '').split('\n').map((s) => s.trim().slice(0, 60)).filter(Boolean).slice(0, max);
-  const lists = { worked: lines('worked', 30), cues: lines('cues', 20), homework: lines('homework', 20) };
+  const lists = { cues: lines('cues', 30), homework: lines('homework', 30) };
   for (const k of Object.keys(lists)) if (!lists[k].length) lists[k] = DEFAULT_LISTS[k];
+  const drills = {};
+  for (const blk of String(f.get('drills') || '').split(/^##\s*/m).map((x) => x.trim()).filter(Boolean)) {
+    const [first, ...rest] = blk.split('\n');
+    const items = rest.map((x) => x.trim().slice(0, 60)).filter(Boolean).slice(0, 60);
+    if (first.trim() && items.length) drills[first.trim().slice(0, 40)] = items;
+  }
+  lists.drills = Object.keys(drills).length ? drills : DEFAULT_DRILLS;
   const T = String(f.get('templates') || '').split(/^##\s*/m).map((blk) => blk.trim()).filter(Boolean).map((blk) => { const [first, ...rest] = blk.split('\n'); return [first.trim().slice(0, 60), rest.join('\n').trim().slice(0, 3000)]; }).filter(([n, t]) => n && t).slice(0, 20);
   await setSetting(db, 'quick_lists', JSON.stringify(lists));
   await setSetting(db, 'plan_templates', JSON.stringify(T.length ? T : DEFAULT_TEMPLATES));

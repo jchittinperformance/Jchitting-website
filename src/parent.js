@@ -8,7 +8,7 @@ import {
   hoursUntil, nextFirstUnix, formatHour, formatDate, sessionBalance, slotCounts, closedSet, isClosed, daysInMonth, periodOf,
 } from './schedule.js';
 
-const TABS = [['/portal', 'My athletes'], ['/portal/athletes/new', 'Add athlete']];
+const TABS = [['/portal', 'My athletes'], ['/portal/schedule', 'Schedule'], ['/portal/athletes/new', 'Add athlete']];
 const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
 const LEVELS = ['Youth (4–7)', 'Rec', 'Travel', 'High school'];
@@ -88,6 +88,7 @@ export async function handleParent(request, env, url, user) {
 
   // ---- Logged in
   if (path === '/portal') return dashboard(db, user, msg, err);
+  if (path === '/portal/schedule') return schedulePage(db, user, +(q.get('a') || 0), +(q.get('w') || 0), msg, err);
 
   if (path === '/portal/athletes/new') {
     if (method === 'POST') {
@@ -107,7 +108,7 @@ export async function handleParent(request, env, url, user) {
     const action = m[2];
     try {
       if (!action) return athletePage(db, user, athlete, msg, err);
-      if (action === 'book' && method === 'GET') return bookPage(db, user, athlete, +(q.get('w') || 0), msg, err);
+      if (action === 'book' && method === 'GET') return redirect(`/portal/schedule?a=${athlete.id}` + (q.get('msg') ? '&msg=' + encodeURIComponent(q.get('msg')) : ''));
       if (action === 'book' && method === 'POST') return bookSlot(db, athlete, await request.formData());
       if (method !== 'POST') return redirect(`/portal/athletes/${athlete.id}`);
       if (action === 'plan') return startPlanCheckout(env, url, user, athlete, +(await request.formData()).get('plan'));
@@ -123,7 +124,8 @@ export async function handleParent(request, env, url, user) {
   if (m && method === 'POST') {
     const b = await one(db, 'SELECT b.*, a.parent_id FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.id = ?', +m[1]);
     if (!b || b.parent_id !== user.id || b.status !== 'booked') return redirect('/portal');
-    return cancelBooking(db, b, `/portal/athletes/${b.athlete_id}`);
+    const f = await request.formData();
+    return cancelBooking(db, b, f.get('back') === 'schedule' ? '/portal/schedule' : `/portal/athletes/${b.athlete_id}`);
   }
 
   return redirect('/portal');
@@ -196,10 +198,11 @@ async function dashboard(db, user, flash, error) {
     const bal = await sessionBalance(db, a);
     cards.push(`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(a.name)}</h2>${statusPill(a.status)}</div>
 <p class="muted" style="margin:8px 0 14px">${a.status === 'Active Member' ? `${a.plan}-session plan · <b style="color:#fff">${bal.total}</b> session${bal.total === 1 ? '' : 's'} left this month` : bal.total ? `<b style="color:#fff">${bal.total}</b> session${bal.total === 1 ? '' : 's'} ready to book` : 'No plan yet'}</p>
-<div class="row"><a class="btn" href="/portal/athletes/${a.id}">Open</a>${bal.total ? `<a class="btn ghost" href="/portal/athletes/${a.id}/book">Book a session</a>` : ''}</div></div>`);
+<div class="row"><a class="btn" href="/portal/athletes/${a.id}">Open</a><a class="btn ghost" href="/portal/schedule?a=${a.id}">${bal.total ? 'Book a session' : 'See schedule'}</a></div></div>`);
   }
   return page({ title: 'My athletes', user, tabs: TABS, active: '/portal', flash, error, body: `
 <h1>Hi, ${esc(user.name.split(' ')[0])}</h1>
+${athletes.length ? await upcomingCard(db, user, 5) : ''}
 ${cards.join('') || `<div class="card"><p>You haven't added an athlete yet.</p><a class="btn" href="/portal/athletes/new">Add athlete</a></div>`}` });
 }
 
@@ -247,39 +250,65 @@ ${report}
 <div class="card"><h2>Coach notes</h2>${notesHtml}</div>` });
 }
 
-async function bookPage(db, user, a, w, flash, error) {
+async function upcomingCard(db, user, limit = 50, button = true) {
+  const rows = await all(db, "SELECT b.*, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE a.parent_id = ? AND b.status = 'booked' AND b.date >= ? ORDER BY b.date, b.hour LIMIT ?", user.id, nowLocal().date, limit);
+  const list = rows.filter((b) => hoursUntil(b.date, b.hour) > -1);
+  const items = list.map((b) => {
+    const late = hoursUntil(b.date, b.hour) < CANCEL_HOURS;
+    return `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><div><b>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</b><div class="muted" style="font-size:14px">${esc(b.name)}</div></div>
+<form class="inline" method="post" action="/portal/bookings/${b.id}/cancel" onsubmit="return confirm('${late ? 'This is less than 12 hours away, so the session will still count. Cancel anyway?' : 'Cancel this session? It goes back to your balance.'}')"><input type="hidden" name="back" value="schedule"><button class="btn small ghost">Cancel</button></form></div>`;
+  }).join('');
+  return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Upcoming sessions</h2>${button ? '<a class="btn small" href="/portal/schedule">Book</a>' : ''}</div>
+${items || '<p class="muted" style="margin:12px 0 0">No sessions booked yet.</p>'}</div>`;
+}
+
+async function schedulePage(db, user, athleteId, w, flash, error) {
   w = Math.max(0, Math.min(2, w || 0));
-  const bal = await sessionBalance(db, a);
+  const athletes = await all(db, 'SELECT * FROM athletes WHERE parent_id = ? ORDER BY id', user.id);
+  if (!athletes.length) return redirect('/portal/athletes/new');
+  const bals = {};
+  for (const x of athletes) bals[x.id] = await sessionBalance(db, x);
+  const a = athletes.find((x) => x.id === athleteId) || athletes.find((x) => bals[x.id].total) || athletes[0];
+  const bal = bals[a.id];
   const today = nowLocal().date;
   const start = addDays(today, w * 7);
   const days = [...Array(7)].map((_, i) => addDays(start, i)).filter((d) => d <= addDays(today, BOOK_DAYS_AHEAD));
   const end = days[days.length - 1] || start;
   const counts = await slotCounts(db, start, end);
   const closed = await closedSet(db, start, end);
-  const mine = new Set((await all(db, "SELECT date, hour FROM bookings WHERE athlete_id = ? AND status = 'booked' AND date BETWEEN ? AND ?", a.id, start, end)).map((b) => `${b.date}|${b.hour}`));
+  const mineRows = await all(db, "SELECT b.date, b.hour, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE a.parent_id = ? AND b.status = 'booked' AND b.date BETWEEN ? AND ?", user.id, start, end);
+  const mine = {};
+  for (const r of mineRows) (mine[`${r.date}|${r.hour}`] ||= []).push(r.name.split(' ')[0]);
+  const thisAthlete = new Set((await all(db, "SELECT date, hour FROM bookings WHERE athlete_id = ? AND status = 'booked' AND date BETWEEN ? AND ?", a.id, start, end)).map((b) => `${b.date}|${b.hour}`));
 
   const dayHtml = days.map((d) => {
     const hrs = hoursFor(d).filter((h) => hoursUntil(d, h) > 0);
     if (!hrs.length) return '';
     const slots = hrs.map((h) => {
-      const key = `${d}|${h}`, taken = counts[key] || 0, left = CAPACITY - taken;
+      const key = `${d}|${h}`, left = CAPACITY - (counts[key] || 0);
       let cls = '', label = `${left} spot${left === 1 ? '' : 's'} left`, disabled = false;
-      if (mine.has(key)) { cls = 'mine'; label = 'Booked ✓'; disabled = true; }
-      else if (hoursUntil(d, h) <= 0) { cls = 'past'; label = 'Past'; disabled = true; }
+      if (thisAthlete.has(key)) { cls = 'mine'; label = 'Booked ✓'; disabled = true; }
       else if (isClosed(closed, d, h)) { cls = 'closed'; label = 'Closed'; disabled = true; }
       else if (left <= 0) { cls = 'full'; label = 'Full'; disabled = true; }
-      else if (!bal.total) { disabled = true; }
-      return `<form method="post" action="/portal/athletes/${a.id}/book"><input type="hidden" name="date" value="${d}"><input type="hidden" name="hour" value="${h}"><button class="slot ${cls}" ${disabled ? 'disabled' : ''}><b>${formatHour(h)}</b><small>${label}</small></button></form>`;
+      else if (!bal.total) { cls = 'view'; disabled = true; }
+      if (mine[key] && !thisAthlete.has(key)) label += ` · ${esc(mine[key].join(', '))}`;
+      return `<form method="post" action="/portal/athletes/${a.id}/book"><input type="hidden" name="date" value="${d}"><input type="hidden" name="hour" value="${h}"><input type="hidden" name="w" value="${w}"><button class="slot ${cls}" ${disabled ? 'disabled' : ''}><b>${formatHour(h)}</b><small>${label}</small></button></form>`;
     }).join('');
     return `<div class="card"><h3>${formatDate(d, { weekday: 'long', month: 'short', day: 'numeric' })}</h3><div class="slots">${slots}</div></div>`;
   }).join('');
 
-  return page({ title: 'Book', user, tabs: TABS, flash, error, body: `
-<p><a href="/portal/athletes/${a.id}">← ${esc(a.name)}</a></p>
-<h1>Book a session</h1>
-<p class="muted">${esc(a.name)} has <b style="color:#fff">${bal.total}</b> session${bal.total === 1 ? '' : 's'} to book. Tap a time to book it.</p>
-${bal.total ? '' : `<div class="alert err">No sessions left to book. <a href="/portal/athletes/${a.id}">Get a plan or a session</a>.</div>`}
-<div class="row" style="margin-bottom:16px">${[0, 1, 2].map((i) => `<a class="btn small ${i === w ? '' : 'ghost'}" href="?w=${i}">${i === 0 ? 'This week' : i === 1 ? 'Next week' : 'In 2 weeks'}</a>`).join('')}</div>
+  const picker = athletes.length > 1 ? `<div class="row" style="margin-bottom:12px">${athletes.map((x) => `<a class="btn small ${x.id === a.id ? '' : 'ghost'}" href="?a=${x.id}&w=${w}">${esc(x.name.split(' ')[0])}</a>`).join('')}</div>` : '';
+  const info = bal.total
+    ? `<p class="muted">Booking for <b style="color:#fff">${esc(a.name)}</b> · <b style="color:#fff">${bal.total}</b> session${bal.total === 1 ? '' : 's'} to book. Tap an open time to book it.</p>`
+    : `<div class="alert">${esc(a.name)} has no sessions to book right now. <a href="/portal/athletes/${a.id}">Choose a plan or a single session</a> to book a time.</div>`;
+
+  return page({ title: 'Schedule', user, tabs: TABS, active: '/portal/schedule', flash, error, body: `
+<h1>Schedule</h1>
+${await upcomingCard(db, user, 50, false)}
+<h2 style="margin-top:28px">Open times</h2>
+${picker}${info}
+<p class="muted" style="font-size:14px">Mon–Fri 1–10 PM · Sat 9 AM–2 PM · Up to ${CAPACITY} athletes per hour · Cancel or move up to ${CANCEL_HOURS} hours before.</p>
+<div class="row" style="margin-bottom:16px">${[0, 1, 2].map((i) => `<a class="btn small ${i === w ? '' : 'ghost'}" href="?a=${a.id}&w=${i}">${i === 0 ? 'This week' : i === 1 ? 'Next week' : 'In 2 weeks'}</a>`).join('')}</div>
 ${dayHtml || '<p class="muted">No open days this week.</p>'}` });
 }
 
@@ -287,8 +316,8 @@ ${dayHtml || '<p class="muted">No open days this week.</p>'}` });
 
 async function bookSlot(db, a, f) {
   const date = String(f.get('date') || ''), hour = parseInt(f.get('hour'), 10);
-  const back = `/portal/athletes/${a.id}/book`;
-  const fail = (m) => redirect(`${back}?err=` + encodeURIComponent(m));
+  const back = `/portal/schedule?a=${a.id}&w=${Math.max(0, Math.min(2, +(f.get('w') || 0)))}`;
+  const fail = (m) => redirect(`${back}&err=` + encodeURIComponent(m));
   const today = nowLocal().date;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !hoursFor(date).includes(hour)) return fail('That time is not available.');
   if (date > addDays(today, BOOK_DAYS_AHEAD) || hoursUntil(date, hour) <= 0) return fail('That time is not available.');
@@ -310,7 +339,7 @@ async function bookSlot(db, a, f) {
     return fail('Sorry, that hour just filled up.');
   }
   if (source === 'single') await run(db, 'UPDATE athletes SET single_credits = single_credits - 1 WHERE id = ?', a.id);
-  return redirect(`/portal/athletes/${a.id}?msg=` + encodeURIComponent(`Booked: ${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })} at ${formatHour(hour)}.`));
+  return redirect(`${back}&msg=` + encodeURIComponent(`Booked ${a.name}: ${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })} at ${formatHour(hour)}.`));
 }
 
 export async function cancelBooking(db, b, back, byCoach = false) {

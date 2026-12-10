@@ -47,6 +47,7 @@ th{font-size:13px;color:#a8b3bd;font-weight:600;text-transform:uppercase;letter-
 .slot b{display:block;font-size:15px}
 .slot small{color:#a8b3bd}
 .slot.full,.slot.closed,.slot.past{opacity:.45;cursor:not-allowed}
+.slot.view{cursor:default}
 .slot.mine{border-color:#60C9E7;background:#0f2a33}
 .stat{font-family:Oswald,sans-serif;font-size:34px;color:#60C9E7;line-height:1}
 .note{border-left:0;border-top:1px solid #1e242b;padding-top:14px;margin-top:14px}

@@ -38,16 +38,16 @@ export async function grantAddon(db, a, kind, subId) {
 // ---------------- Parent side
 
 export function reportUpsell(a) {
-  return `<div class="card" style="border-left:4px solid #60C9E7"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Monthly report card</h2><span class="muted">$${REPORT_PRICE}/month · optional</span></div>
-<p>See exactly how ${esc(a.name.split(' ')[0])} is progressing every month:</p>
+  return `<div class="card" style="border-left:4px solid #60C9E7"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Monthly report card</h2><span class="pill active">Highly recommended</span></div>
+<p>Optional, but it's how we track and show ${esc(a.name.split(' ')[0])}'s results every month. <b>$${REPORT_PRICE}/month.</b></p>
 <ul class="muted" style="padding-left:18px;margin-top:0"><li>Monthly goals, checked off when achieved</li><li>Grades: timing, hands, approach and confidence</li><li>Your coach's written comment</li><li>Progress month by month</li><li>Game log, with replies from the coach</li></ul>
 <div class="row"><form class="inline" method="post" action="/portal/athletes/${a.id}/addon-report"><button class="btn">Add report card · $${REPORT_PRICE}/mo</button></form><a class="btn ghost" href="#cash">Pay cash or Zelle</a></div></div>`;
 }
 
 export function perfUpsell(a) {
   const starts = today() < PERF_START ? ' Testing starts January 2027.' : '';
-  return `<div class="card" style="border-left:4px solid #60C9E7"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Performance data</h2><span class="muted">$${PERF_PRICE}/year · optional</span></div>
-<p>A monthly test with <b>Rapsodo</b> (exit velo, launch angle, distance, hard-hit rate, spray) and <b>Blast Motion</b> (bat speed, rotational acceleration, attack angle, on-plane efficiency, time to contact). Every number shows here with the change since the first test.${starts}</p>
+  return `<div class="card" style="border-left:4px solid #60C9E7"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Performance data</h2><span class="pill active">Highly recommended</span></div>
+<p>Optional, but it's how we measure real progress. <b>$${PERF_PRICE}/year.</b> A monthly test with <b>Rapsodo</b> (exit velo, launch angle, distance, hard-hit rate, spray) and <b>Blast Motion</b> (bat speed, rotational acceleration, attack angle, on-plane efficiency, time to contact). Every number shows here with the change since the first test.${starts}</p>
 <div class="row"><form class="inline" method="post" action="/portal/athletes/${a.id}/addon-perf"><button class="btn">Add performance data · $${PERF_PRICE}/yr</button></form><a class="btn ghost" href="#cash">Pay cash or Zelle</a></div></div>`;
 }
 

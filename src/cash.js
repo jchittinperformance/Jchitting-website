@@ -87,6 +87,7 @@ export async function parentCashBox(db, a) {
   return `<div style="margin-top:18px;border-top:1px solid #1e242b;padding-top:16px">
 <h3 style="margin-top:0">Paying with cash or Zelle?</h3>
 <p class="muted" style="font-size:15px">Tell us what you're paying for and pay before your first session. Once we confirm it, your sessions show up right away.</p>
+<div style="background:#07090b;border:1px solid #1e242b;border-radius:10px;padding:12px 14px;margin-bottom:12px"><b>Zelle:</b> (786) 580-8385 · JC Hitting Performance<br><span class="muted" style="font-size:14px">Put your athlete's name in the Zelle memo. Cash is paid at the facility.</span></div>
 <form method="post" action="/portal/athletes/${a.id}/cash" class="row" style="align-items:flex-end">
 <div style="flex:2;min-width:200px"><label>Paying for</label><select name="key">${opts.map((o) => `<option value="${o.key}"${a.plan && o.key === 'plan' + a.plan ? ' selected' : ''}>${esc(o.label)} · $${o.price}</option>`).join('')}</select></div>
 <div style="flex:1;min-width:120px"><label>Method</label><select name="method"><option value="zelle">Zelle</option><option value="cash">Cash</option></select></div>
@@ -100,7 +101,7 @@ export async function parentCashRequest(db, a, f) {
   const method = f.get('method') === 'cash' ? 'cash' : 'zelle';
   if (await one(db, 'SELECT id FROM pay_requests WHERE athlete_id = ? AND item = ? AND confirmed_at IS NULL AND declined_at IS NULL', a.id, key)) return redirect(`/portal?a=${a.id}&msg=` + encodeURIComponent("Already sent. We'll confirm it soon."));
   await run(db, 'INSERT INTO pay_requests (athlete_id, item, amount, method) VALUES (?, ?, ?, ?)', a.id, key, opt.price * 100, method);
-  return redirect(`/portal?a=${a.id}&msg=` + encodeURIComponent(`Thanks! We'll confirm your ${METHODS[method]} payment. Your sessions show up as soon as it's confirmed.`));
+  return redirect(`/portal?a=${a.id}&msg=` + encodeURIComponent(`Thanks! ${method === 'zelle' ? 'Send your Zelle to (786) 580-8385 with your athlete\'s name in the memo. ' : ''}We'll confirm your ${METHODS[method]} payment, and your sessions show up as soon as it's confirmed.`));
 }
 
 // ---------------- Owner: confirm requests

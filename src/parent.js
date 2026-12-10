@@ -87,7 +87,7 @@ export async function handleParent(request, env, url, user) {
   if (!user) return loginPage(null, msg);
 
   // ---- Logged in
-  if (path === '/portal') return dashboard(db, user, msg, err);
+  if (path === '/portal') return dashboard(db, user, +(q.get('a') || 0), msg, err);
   if (path === '/portal/schedule') return schedulePage(db, user, +(q.get('a') || 0), +(q.get('w') || 0), msg, err);
 
   if (path === '/portal/athletes/new') {
@@ -107,7 +107,7 @@ export async function handleParent(request, env, url, user) {
     if (!athlete) return redirect('/portal?err=' + encodeURIComponent('Athlete not found.'));
     const action = m[2];
     try {
-      if (!action) return athletePage(db, user, athlete, msg, err);
+      if (!action) return redirect(`/portal?a=${athlete.id}` + (msg ? '&msg=' + encodeURIComponent(msg) : '') + (err ? '&err=' + encodeURIComponent(err) : ''));
       if (action === 'book' && method === 'GET') return redirect(`/portal/schedule?a=${athlete.id}` + (q.get('msg') ? '&msg=' + encodeURIComponent(q.get('msg')) : ''));
       if (action === 'book' && method === 'POST') return bookSlot(db, athlete, await request.formData());
       if (method !== 'POST') return redirect(`/portal/athletes/${athlete.id}`);
@@ -191,33 +191,52 @@ ${athleteFields()}
 <div style="margin-top:18px"><button class="btn">Add athlete</button></div></form></div>` });
 }
 
-async function dashboard(db, user, flash, error) {
+async function dashboard(db, user, athleteId, flash, error) {
   const athletes = await all(db, 'SELECT * FROM athletes WHERE parent_id = ? ORDER BY id', user.id);
-  const cards = [];
-  for (const a of athletes) {
-    const bal = await sessionBalance(db, a);
-    cards.push(`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(a.name)}</h2>${statusPill(a.status)}</div>
-<p class="muted" style="margin:8px 0 14px">${a.status === 'Active Member' ? `${a.plan}-session plan · <b style="color:#fff">${bal.total}</b> session${bal.total === 1 ? '' : 's'} left this month` : bal.total ? `<b style="color:#fff">${bal.total}</b> session${bal.total === 1 ? '' : 's'} ready to book` : 'No plan yet'}</p>
-<div class="row"><a class="btn" href="/portal/athletes/${a.id}">Open</a><a class="btn ghost" href="/portal/schedule?a=${a.id}">${bal.total ? 'Book a session' : 'See schedule'}</a></div></div>`);
-  }
+  if (!athletes.length) return page({ title: 'My athletes', user, tabs: TABS, active: '/portal', flash, error, body: `
+<h1>Hi, ${esc(user.name.split(' ')[0])}</h1><div class="card"><p>You haven't added an athlete yet.</p><a class="btn" href="/portal/athletes/new">Add athlete</a></div>` });
+  const a = athletes.find((x) => x.id === athleteId) || athletes[0];
+  const picker = athletes.length > 1 ? `<div class="row" style="margin:4px 0 16px">${athletes.map((x) => `<a class="btn small ${x.id === a.id ? '' : 'ghost'}" href="/portal?a=${x.id}">${esc(x.name.split(' ')[0])}</a>`).join('')}</div>` : '';
   return page({ title: 'My athletes', user, tabs: TABS, active: '/portal', flash, error, body: `
-<h1>Hi, ${esc(user.name.split(' ')[0])}</h1>
-${athletes.length ? await upcomingCard(db, user, 5) : ''}
-${cards.join('') || `<div class="card"><p>You haven't added an athlete yet.</p><a class="btn" href="/portal/athletes/new">Add athlete</a></div>`}` });
+<p class="muted" style="margin:0 0 4px">Hi, ${esc(user.name.split(' ')[0])}</p>
+${picker}${await athleteView(db, a)}` });
 }
 
-async function athletePage(db, user, a, flash, error) {
+async function athleteView(db, a) {
   const bal = await sessionBalance(db, a);
   const today = nowLocal().date;
-  const upcoming = await all(db, "SELECT * FROM bookings WHERE athlete_id = ? AND status = 'booked' AND date >= ? ORDER BY date, hour", a.id, today);
-  const notes = await all(db, 'SELECT * FROM notes WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 50', a.id);
   const period = currentPeriod();
-  const monthDone = await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND status = 'attended'", a.id, period);
+  const upcoming = (await all(db, "SELECT * FROM bookings WHERE athlete_id = ? AND status = 'booked' AND date >= ? ORDER BY date, hour", a.id, today)).filter((b) => hoursUntil(b.date, b.hour) > -1);
+  const notes = await all(db, 'SELECT * FROM notes WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 50', a.id);
+  const doneMonth = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND status = 'attended'", a.id, period)).n;
+  const doneAll = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND status = 'attended'", a.id)).n;
+  const months = await all(db, "SELECT period, SUM(status = 'attended') AS done, SUM(status IN ('no_show','late_cancel')) AS missed FROM bookings WHERE athlete_id = ? AND period < ? GROUP BY period ORDER BY period DESC LIMIT 6", a.id, period);
+  const videos = notes.filter((n) => n.video_url);
+  const monthName = (p) => formatDate(p + '-01', { month: 'long', year: 'numeric' });
 
-  const upcomingHtml = upcoming.length ? upcoming.map((b) => {
+  const stat = (n, label) => `<div style="background:#07090b;border:1px solid #1e242b;border-radius:10px;padding:14px"><div class="stat" style="margin:0">${n}</div><div class="muted" style="font-size:14px">${label}</div></div>`;
+  const overview = `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Sessions overview</h2><a class="btn small" href="/portal/schedule?a=${a.id}">${bal.total ? 'Book a session' : 'See schedule'}</a></div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:14px">
+${stat(bal.total, 'Sessions to book')}${stat(upcoming.length, 'Upcoming')}${stat(doneMonth, 'Done this month')}${stat(doneAll, 'Total sessions')}</div>
+<h3 style="margin-top:20px">Upcoming</h3>
+${upcoming.length ? upcoming.map((b) => {
     const late = hoursUntil(b.date, b.hour) < CANCEL_HOURS;
-    return `<tr><td>${formatDate(b.date)}</td><td>${formatHour(b.hour)}</td><td><form class="inline" method="post" action="/portal/bookings/${b.id}/cancel" onsubmit="return confirm('${late ? 'This is less than 12 hours away, so the session will still count. Cancel anyway?' : 'Cancel this session? It goes back to your balance.'}')"><button class="btn small ghost">Cancel</button></form></td></tr>`;
-  }).join('') : `<tr><td colspan="3" class="muted">No upcoming sessions.</td></tr>`;
+    return `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><b>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</b>
+<form class="inline" method="post" action="/portal/bookings/${b.id}/cancel" onsubmit="return confirm('${late ? 'This is less than 12 hours away, so the session will still count. Cancel anyway?' : 'Cancel this session? It goes back to your balance.'}')"><button class="btn small ghost">Cancel</button></form></div>`;
+  }).join('') : '<p class="muted">No sessions booked.</p>'}
+<p class="muted" style="font-size:14px;margin-top:10px">Cancel at least ${CANCEL_HOURS} hours ahead or the session counts.</p></div>`;
+
+  const report = `<div class="card"><h2>Monthly report</h2>
+<h3 style="margin-top:4px">${monthName(period)}</h3>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px">${stat(doneMonth, 'Sessions completed')}${stat(notes.filter((n) => periodOf(n.date) === period).length, 'Coach notes')}${stat(videos.filter((n) => periodOf(n.date) === period).length, 'Videos')}</div>
+${months.length ? `<h3 style="margin-top:20px">Past months</h3>${months.map((m) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:8px 0"><span>${monthName(m.period)}</span><span class="muted">${m.done} completed${m.missed ? ` · ${m.missed} missed` : ''}</span></div>`).join('')}` : ''}
+<p class="muted" style="font-size:14px;margin-top:12px">Progress charts, goals and game logs come with the monthly report card.</p></div>`;
+
+  const videoHtml = videos.length ? `<div class="card"><h2>Videos</h2>${videos.slice(0, 12).map((n) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><span><b>${formatDate(n.date, { month: 'short', day: 'numeric' })}</b> <span class="muted">${esc(n.worked_on || 'Session video')}</span></span><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch</a></div>`).join('')}</div>` : '';
+
+  const notesHtml = notes.length ? notes.map((n) => `<div class="note"><div class="row" style="justify-content:space-between"><b>${formatDate(n.date, { weekday: 'long', month: 'long', day: 'numeric' })}</b><span class="muted">${esc(n.coach || '')}</span></div>
+${n.worked_on ? `<p><b>Worked on:</b> ${esc(n.worked_on)}</p>` : ''}${n.cues ? `<p><b>Cues:</b> ${esc(n.cues)}</p>` : ''}${n.homework ? `<p><b>Homework:</b> ${esc(n.homework)}</p>` : ''}
+${n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch video</a></p>` : ''}</div>`).join('') : '<p class="muted">Notes from each session will show up here.</p>';
 
   let planHtml;
   if (a.status === 'Active Member') {
@@ -232,22 +251,13 @@ ${a.cancel_at ? '' : `<form class="inline" method="post" action="/portal/athlete
 <p class="muted" style="font-size:14px">Joining mid-month? Your first charge and sessions are prorated for the rest of the month.</p>`;
   }
 
-  const notesHtml = notes.length ? notes.map((n) => `<div class="note"><div class="row" style="justify-content:space-between"><b>${formatDate(n.date, { weekday: 'long', month: 'long', day: 'numeric' })}</b><span class="muted">${esc(n.coach || '')}</span></div>
-${n.worked_on ? `<p><b>Worked on:</b> ${esc(n.worked_on)}</p>` : ''}${n.cues ? `<p><b>Cues:</b> ${esc(n.cues)}</p>` : ''}${n.homework ? `<p><b>Homework:</b> ${esc(n.homework)}</p>` : ''}
-${n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch video</a></p>` : ''}</div>`).join('') : '<p class="muted">Notes from each session will show up here.</p>';
-
-  const report = a.status === 'Active Member' ? `<div class="card"><h2>${formatDate(period + '-01', { month: 'long', year: 'numeric' })} report</h2>
-<div class="grid"><div><div class="stat">${monthDone.n}</div><div class="muted">Sessions completed</div></div><div><div class="stat">${bal.planLeft}</div><div class="muted">Sessions left</div></div><div><div class="stat">${notes.filter((n) => periodOf(n.date) === period).length}</div><div class="muted">Coach notes this month</div></div></div></div>` : '';
-
-  return page({ title: a.name, user, tabs: TABS, active: '', flash, error, body: `
-<p><a href="/portal">← My athletes</a></p>
-<div class="row" style="justify-content:space-between"><h1 style="margin:0">${esc(a.name)}</h1>${statusPill(a.status)}</div>
-<div class="card" style="margin-top:16px"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Sessions</h2>${bal.total ? `<a class="btn" href="/portal/athletes/${a.id}/book">Book a session</a>` : ''}</div>
-<p class="muted">${bal.total} session${bal.total === 1 ? '' : 's'} available to book. Cancel at least 12 hours ahead or the session counts.</p>
-<div class="scroll"><table><tbody>${upcomingHtml}</tbody></table></div></div>
+  const planCard = `<div class="card"><h2>${a.status === 'Active Member' ? 'Plan' : 'Choose a plan'}</h2>${planHtml}</div>`;
+  return `<div class="row" style="justify-content:space-between;align-items:center"><h1 style="margin:0">${esc(a.name)}</h1>${statusPill(a.status)}</div>
+<div style="margin-top:16px">${!bal.total && a.status !== 'Active Member' ? planCard : ''}${overview}</div>
 ${report}
-<div class="card"><h2>Plan</h2>${planHtml}</div>
-<div class="card"><h2>Coach notes</h2>${notesHtml}</div>` });
+${videoHtml}
+<div class="card"><h2>Coach notes</h2>${notesHtml}</div>
+${!bal.total && a.status !== 'Active Member' ? '' : planCard}`;
 }
 
 async function upcomingCard(db, user, limit = 50, button = true) {

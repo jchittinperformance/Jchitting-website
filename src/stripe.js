@@ -11,7 +11,7 @@ function formEncode(obj, prefix = '', out = []) {
 }
 
 export async function stripe(env, method, path, params) {
-  if (!env.STRIPE_SECRET_KEY) throw new Error('Payments are not set up yet (missing Stripe key).');
+  if (!env.STRIPE_SECRET_KEY) throw new Error('Card payments open soon. For now, pay with cash or Zelle: tap "Pay cash or Zelle" and let us know.');
   const res = await fetch(`https://api.stripe.com/v1/${path}`, {
     method,
     headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`, 'Content-Type': 'application/x-www-form-urlencoded' },

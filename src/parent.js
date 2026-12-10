@@ -11,7 +11,7 @@ import {
 const TABS = [['/portal', 'My athletes'], ['/portal/athletes/new', 'Add athlete']];
 const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
-const LEVELS = ['Youth (4–7)', 'Rec', 'Travel', 'High school', 'College'];
+const LEVELS = ['Youth (4–7)', 'Rec', 'Travel', 'High school'];
 const HEARD = ['Instagram', 'Friend or family', 'Google', 'Coach or team', 'Other'];
 function ageFrom(dob) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dob || '')) return null;
@@ -42,6 +42,7 @@ function athleteFields(d = {}) {
   return `<label for="athlete">Athlete's full name</label><input id="athlete" name="athlete" value="${esc(d.name)}" required>
 <label for="dob">Date of birth</label><input id="dob" name="dob" type="date" value="${esc(d.dob)}" required>
 <label for="level">Level</label><select id="level" name="level"><option value="">Choose one</option>${LEVELS.map((l) => `<option ${d.level === l ? 'selected' : ''}>${l}</option>`).join('')}</select>
+<p class="muted" style="font-size:14px;margin:6px 0 0">College or pro player? Text us at <a href="sms:+17865808385">(786) 580-8385</a>.</p>
 <div class="row"><div style="flex:1;min-width:0"><label for="grad_year">High school grad year</label><select id="grad_year" name="grad_year"><option value="">Choose</option>${years.map((g) => `<option ${+d.grad_year === g ? 'selected' : ''}>${g}</option>`).join('')}<option value="">Already graduated</option></select></div>
 <div style="flex:1;min-width:0"><label for="bats">Bats</label><select id="bats" name="bats"><option value="">Choose</option>${[['R', 'Right'], ['L', 'Left'], ['S', 'Switch']].map(([v, t]) => `<option value="${v}" ${d.bats === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
 <label style="display:flex;gap:10px;align-items:flex-start;font-weight:500;margin-top:16px"><input type="checkbox" name="media_consent" value="yes" ${d.media_consent ? 'checked' : ''} style="width:22px;height:22px;flex-shrink:0;margin-top:2px"><span>I allow JC Hitting Performance to use photos and videos of my athlete on its website and social media. <span class="muted">(Optional)</span></span></label>`;

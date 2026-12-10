@@ -26,12 +26,15 @@ img{max-width:100%}
 }
 section{scroll-margin-top:96px}
 .mnav{display:none}
+.mportal{display:none;white-space:nowrap}
+@media (max-width:640px){.wordmark{display:none}}
 .mnav summary{width:48px;height:48px;display:flex;align-items:center;justify-content:center;border:1px solid #2a323b;border-radius:8px}
 .mnav-panel{position:absolute;left:0;right:0;top:100%;background:#000;border-bottom:1px solid #1e242b;padding:4px 24px 24px;display:flex;flex-direction:column}
 .mnav-panel a{padding:14px 0;border-bottom:1px solid #1e242b;color:#fff;text-decoration:none;font-family:'Oswald',sans-serif;font-weight:600;font-size:20px;letter-spacing:1px;text-transform:uppercase}
-@media (max-width:1100px){
+@media (max-width:1340px){
  .nav-links,.nav-cta{display:none !important}
  .mnav{display:block}
+ .mportal{display:inline-block;margin-left:auto;margin-right:-8px;border:1px solid #60C9E7;color:#60C9E7;text-decoration:none;font-family:'Oswald',sans-serif;font-weight:700;font-size:15px;letter-spacing:1px;text-transform:uppercase;padding:11px 14px;border-radius:6px}
 }
 </style>
 </head>
@@ -41,11 +44,11 @@ section{scroll-margin-top:96px}
 <!-- NAV -->
 <header style="border-bottom: 1px solid #1e242b; position: sticky; top: 0; z-index: 50; background: #000">
 <nav aria-label="Main" style="max-width: 1240px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; gap: 20px; position: relative">
-<a href="#top" style="display: flex; align-items: center; gap: 12px; text-decoration: none; color: #fff">
+<a href="#top" style="display: flex; align-items: center; gap: 12px; text-decoration: none; color: #fff; flex-shrink: 0">
 <img src="logo.png" alt="JC Hitting Performance logo" style="height: 60px; width: auto; display: block">
-<div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 22px; letter-spacing: 1px; text-transform: uppercase; line-height: 1.05">JC Hitting<br><span style="color: #60C9E7">Performance</span></div>
+<div class="wordmark" style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 22px; letter-spacing: 1px; text-transform: uppercase; line-height: 1.05">JC Hitting<br><span style="color: #60C9E7">Performance</span></div>
 </a>
-<div class="nav-links" style="display: flex; gap: 20px; white-space: nowrap; font-family: 'Oswald', sans-serif; font-weight: 600; font-size: 15px; letter-spacing: 0.5px; text-transform: uppercase">
+<div class="nav-links" style="display: flex; gap: 14px; white-space: nowrap; font-family: 'Oswald', sans-serif; font-weight: 600; font-size: 14px; letter-spacing: 0.5px; text-transform: uppercase">
 <a href="#programs" style="color: #fff; text-decoration: none">Programs</a>
 <a href="#online" style="color: #fff; text-decoration: none">Online</a>
 <a href="#start" style="color: #fff; text-decoration: none">How to start</a>
@@ -53,12 +56,14 @@ section{scroll-margin-top:96px}
 <a href="#coaches" style="color: #fff; text-decoration: none">Coaches</a>
 <a href="#community" style="color: #fff; text-decoration: none">Community</a>
 <a href="#faq" style="color: #fff; text-decoration: none">FAQ</a>
-<a href="#contact" style="color: #fff; text-decoration: none">Contact</a>
 </div>
+<a class="nav-cta" href="/portal" style="white-space: nowrap; border: 1px solid #60C9E7; color: #60C9E7; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 16px; letter-spacing: 1px; text-transform: uppercase; padding: 11px 16px; border-radius: 6px">Athlete portal</a>
 <a class="nav-cta" href="sms:+17865808385" style="white-space: nowrap; background: #60C9E7; color: #000; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 16px; letter-spacing: 1px; text-transform: uppercase; padding: 12px 20px; border-radius: 6px">Text us</a>
+<a class="mportal" href="/portal">Log in</a>
 <details class="mnav">
 <summary aria-label="Open menu"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></summary>
 <div class="mnav-panel">
+<a href="/portal" style="color: #60C9E7">Athlete portal · Log in</a>
 <a href="#programs">Programs</a>
 <a href="#online">Online</a>
 <a href="#start">How to start</a>
@@ -80,7 +85,7 @@ section{scroll-margin-top:96px}
 <h1 style="margin: 0; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 80px; line-height: 1; text-transform: uppercase; letter-spacing: 0.5px">Always on time<br>to <span style="display: inline-block; margin-top: 10px; background: #60C9E7; color: #000; padding: 2px 18px 4px; transform: skewX(-10deg)">attack.</span></h1>
 <p style="margin: 0; font-size: 20px; color: #c9d2da; max-width: 520px">Hitting-only training for baseball players of every age — from first-time hitters to pros. Small groups, a plan for every session, and real progress you can see.</p>
 <div style="display: flex; flex-wrap: wrap; gap: 14px">
-<a href="#start" style="background: #60C9E7; color: #000; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; padding: 16px 28px; border-radius: 6px">Start training</a>
+<a href="/portal/signup" style="background: #60C9E7; color: #000; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; padding: 16px 28px; border-radius: 6px">Start training</a>
 <a href="#programs" style="border: 2px solid #fff; color: #fff; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; padding: 14px 26px; border-radius: 6px">See programs</a>
 </div>
 <div style="display: flex; flex-wrap: wrap; gap: 10px; padding-top: 8px">
@@ -206,7 +211,7 @@ section{scroll-margin-top:96px}
 <div style="border-top: 3px solid #60C9E7; background: #0d1014; border-radius: 0 0 10px 10px; padding: 24px; display: flex; gap: 18px"><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 44px; line-height: 1; color: #60C9E7">06</div><div><h3 style="margin: 0 0 6px; font-family: 'Oswald', sans-serif; font-size: 24px; text-transform: uppercase">Book your sessions</h3><p style="margin: 0; color: #a8b3bd; font-size: 16px">You'll only see the time slots approved for your athlete.</p></div></div>
 </div>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 20px">
-<a href="#contact" style="background: #60C9E7; color: #000; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; padding: 16px 28px; border-radius: 6px">I want to start</a>
+<a href="/portal/signup" style="background: #60C9E7; color: #000; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; padding: 16px 28px; border-radius: 6px">Create my account</a>
 <span style="color: #a8b3bd; font-size: 16px">Stuck on a step? Our staff will walk you through it.</span>
 </div>
 </section>
@@ -307,7 +312,8 @@ section{scroll-margin-top:96px}
 <p style="margin: 0; font-size: 18px">Spots are limited to 4 athletes per hour. Text or call us to get started.</p>
 </div>
 <div style="display: flex; flex-wrap: wrap; gap: 14px">
-<a href="tel:+17865808385" style="background: #000; color: #fff; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; padding: 16px 28px; border-radius: 6px">Call us</a>
+<a href="/portal" style="background: #000; color: #60C9E7; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; padding: 16px 28px; border-radius: 6px">Athlete portal</a>
+<a href="tel:+17865808385" style="background: transparent; border: 2px solid #000; color: #000; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; padding: 14px 26px; border-radius: 6px">Call us</a>
 <a href="sms:+17865808385" style="border: 2px solid #000; color: #000; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; padding: 14px 26px; border-radius: 6px">Text us</a>
 </div>
 </div>

@@ -175,6 +175,14 @@ const MIGRATIONS = [
   'ALTER TABLE rapsodo ADD COLUMN launch_angle REAL',
   'ALTER TABLE rapsodo ADD COLUMN distance REAL',
   'ALTER TABLE rapsodo ADD COLUMN hard_hit REAL',
+  'ALTER TABLE rapsodo ADD COLUMN spray TEXT',
+  'ALTER TABLE rapsodo ADD COLUMN hand_speed REAL',
+  'ALTER TABLE rapsodo ADD COLUMN rot_acc REAL',
+  'ALTER TABLE rapsodo ADD COLUMN attack_angle REAL',
+  'ALTER TABLE rapsodo ADD COLUMN ope REAL',
+  'ALTER TABLE rapsodo ADD COLUMN ttc REAL',
+  'ALTER TABLE rapsodo ADD COLUMN early_conn REAL',
+  'ALTER TABLE rapsodo ADD COLUMN conn_impact REAL',
 ];
 
 let ready = false;

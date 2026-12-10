@@ -6,14 +6,24 @@ import { nowLocal, formatDate, currentPeriod } from './schedule.js';
 export const AREAS = [['timing', 'Timing'], ['hands', 'Hands / bat path'], ['approach', 'Approach'], ['confidence', 'Confidence']];
 export const GRADE = ['', 'Needs work', 'Developing', 'Solid', 'Strong', 'Elite'];
 export const LEARNS = ['Seeing it (show me)', 'Hearing it (explain it)', 'Feeling it (hands-on)'];
+// [key, label, unit, min, max, decimals, group, better: 'up' | 'down' | null]
 export const METRICS = [
-  ['exit_velo', 'Max exit velo', 'mph', 0, 130],
-  ['avg_ev', 'Avg exit velo', 'mph', 0, 130],
-  ['launch_angle', 'Avg launch angle', '°', -40, 70],
-  ['distance', 'Max distance', 'ft', 0, 500],
-  ['hard_hit', 'Hard-hit rate', '%', 0, 100],
-  ['bat_speed', 'Bat speed', 'mph', 0, 110],
+  ['exit_velo', 'Max exit velo', 'mph', 0, 130, 1, 'Rapsodo', 'up'],
+  ['avg_ev', 'Avg exit velo', 'mph', 0, 130, 1, 'Rapsodo', 'up'],
+  ['launch_angle', 'Avg launch angle', '°', -40, 70, 0, 'Rapsodo', null],
+  ['distance', 'Max distance', 'ft', 0, 500, 0, 'Rapsodo', 'up'],
+  ['hard_hit', 'Hard-hit rate', '%', 0, 100, 0, 'Rapsodo', 'up'],
+  ['bat_speed', 'Bat speed', 'mph', 0, 110, 1, 'Blast', 'up'],
+  ['hand_speed', 'Peak hand speed', 'mph', 0, 50, 1, 'Blast', 'up'],
+  ['rot_acc', 'Rotational acceleration', 'g', 0, 50, 1, 'Blast', 'up'],
+  ['attack_angle', 'Attack angle', '°', -40, 50, 0, 'Blast', null],
+  ['ope', 'On-plane efficiency', '%', 0, 100, 0, 'Blast', 'up'],
+  ['ttc', 'Time to contact', 'sec', 0.05, 0.6, 3, 'Blast', 'down'],
+  ['early_conn', 'Early connection', '°', 0, 180, 0, 'Blast', null],
+  ['conn_impact', 'Connection at impact', '°', 0, 180, 0, 'Blast', null],
 ];
+const unitText = (u) => (u === '°' || u === '%' ? u : ' ' + u);
+const fmtVal = (m, v) => (v == null ? '—' : (+v).toFixed(m[5]) + unitText(m[2]));
 export const FLAGS = ['Injured', 'Struggling / frustrated', 'Missing sessions', 'Ready for the next level', 'Other'];
 
 const clip = (v, n = 2000) => String(v || '').trim().slice(0, n);
@@ -63,13 +73,15 @@ ${goals.length < 5 ? `<form method="post" action="/coach/athletes/${a.id}/goal" 
 <div style="margin-top:12px"><button class="btn small">Save grades</button></div></form>
 <p class="muted" style="font-size:13px">1 Needs work · 2 Developing · 3 Solid · 4 Strong · 5 Elite. These go on the monthly report.</p></div>`;
 
-  const fmt = (r, k, u) => (r[k] == null ? '—' : `${(+r[k]).toFixed(['launch_angle', 'hard_hit', 'distance'].includes(k) ? 0 : 1)}${u === 'mph' || u === 'ft' ? ' ' + u : u}`);
-  const rapCard = `<div class="card"><h2>Performance data (Rapsodo)</h2>
-${rap.length ? `<div class="scroll"><table><thead><tr><th>Date</th>${METRICS.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${rap.map((r) => `<tr><td>${formatDate(r.date)}</td>${METRICS.map(([k, , u]) => `<td>${fmt(r, k, u)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="muted">No tests yet. Test once a month.</p>'}
-<form method="post" action="/coach/athletes/${a.id}/rapsodo"><div class="row">
-<div style="flex:1;min-width:140px"><label>Test date</label><input name="date" type="date" value="${today}"></div>
-${METRICS.map(([k, l, u]) => `<div style="flex:1;min-width:120px"><label>${l} (${u})</label><input name="${k}" inputmode="decimal"${k === 'bat_speed' ? ' placeholder="If measured"' : ''}></div>`).join('')}</div>
-<p class="muted" style="font-size:13px">From the Rapsodo session summary. Hard-hit rate = % of balls hit hard for their level. Bat speed only if you use a bat sensor.</p>
+  const groupInputs = (g) => METRICS.filter((m) => m[6] === g).map(([k, l, u]) => `<div style="flex:1;min-width:130px"><label>${l} (${u})</label><input name="${k}" inputmode="decimal"></div>`).join('');
+  const rapCard = `<div class="card"><h2>Performance data</h2>
+${rap.length ? `<div class="scroll"><table><thead><tr><th>Date</th>${METRICS.map((m) => `<th style="white-space:nowrap">${m[1]}</th>`).join('')}<th>Spray</th></tr></thead><tbody>${rap.map((r) => `<tr><td style="white-space:nowrap">${formatDate(r.date)}</td>${METRICS.map((m) => `<td style="white-space:nowrap">${fmtVal(m, r[m[0]])}</td>`).join('')}<td style="white-space:nowrap">${esc(r.spray || '—')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No tests yet. Test once a month.</p>'}
+<form method="post" action="/coach/athletes/${a.id}/rapsodo">
+<label>Test date</label><input name="date" type="date" value="${today}" style="max-width:220px">
+<h3 style="margin-top:18px">Rapsodo · ball flight</h3><div class="row">${groupInputs('Rapsodo')}</div>
+<label>Spray (pull / middle / oppo %)</label><div class="row" style="max-width:420px"><input name="pull" inputmode="numeric" placeholder="Pull %" style="flex:1"><input name="middle" inputmode="numeric" placeholder="Middle %" style="flex:1"><input name="oppo" inputmode="numeric" placeholder="Oppo %" style="flex:1"></div>
+<h3 style="margin-top:18px">Blast Motion · swing</h3><div class="row">${groupInputs('Blast')}</div>
+<p class="muted" style="font-size:13px">Use the session averages from each app. Leave blank anything you didn't measure.</p>
 <div style="margin-top:8px"><button class="btn small">Save test</button></div></form></div>`;
 
   return bpCard + goalsCard + rapCard + flagCard;
@@ -110,10 +122,13 @@ export async function coachToolsAction(db, user, path, f, isOwner) {
       return back(id, 'Flag sent to JC.');
     }
     if (m[2] === 'rapsodo') {
-      const vals = METRICS.map(([k, , , lo, hi]) => { const s = String(f.get(k) || '').replace(',', '.').trim(); if (!s) return null; const n = parseFloat(s); return Number.isFinite(n) && n >= lo && n <= hi && (k === 'launch_angle' || n > 0) ? Math.round(n * 10) / 10 : null; });
+      const vals = METRICS.map(([k, , , lo, hi, dec]) => { const s = String(f.get(k) || '').replace(',', '.').trim(); if (!s) return null; const n = parseFloat(s); return Number.isFinite(n) && n >= lo && n <= hi ? +n.toFixed(dec) : null; });
+      const pct = (k) => { const n = parseInt(f.get(k), 10); return n >= 0 && n <= 100 ? n : null; };
+      const sp = ['pull', 'middle', 'oppo'].map(pct);
+      const spray = sp.some((x) => x != null) ? `${sp[0] ?? 0}% pull · ${sp[1] ?? 0}% middle · ${sp[2] ?? 0}% oppo` : null;
       const date = /^\d{4}-\d{2}-\d{2}$/.test(String(f.get('date'))) ? String(f.get('date')) : today;
-      if (vals.every((x) => x == null)) return redirect(`/coach/athletes/${id}?err=` + encodeURIComponent('Enter at least one number, like max exit velo.'));
-      await run(db, `INSERT INTO rapsodo (athlete_id, date, coach, ${METRICS.map(([k]) => k).join(', ')}) VALUES (?, ?, ?, ${METRICS.map(() => '?').join(', ')})`, id, date, user.name, ...vals);
+      if (vals.every((x) => x == null) && !spray) return redirect(`/coach/athletes/${id}?err=` + encodeURIComponent('Enter at least one number, like max exit velo.'));
+      await run(db, `INSERT INTO rapsodo (athlete_id, date, coach, spray, ${METRICS.map(([k]) => k).join(', ')}) VALUES (?, ?, ?, ?, ${METRICS.map(() => '?').join(', ')})`, id, date, user.name, spray, ...vals);
       return back(id, 'Numbers saved.');
     }
   }
@@ -177,17 +192,21 @@ ${grades.comment ? `<p style="margin-top:14px"><b>Coach's comment:</b> ${para(gr
   }
   if (rap.length) {
     const latest = rap[rap.length - 1];
+    const lastWith = (k) => [...rap].reverse().find((r) => r[k] != null);
     const firstWith = (k) => rap.find((r) => r[k] != null);
-    const card = ([k, label, u]) => {
-      if (latest[k] == null) return '';
+    const card = (m) => {
+      const [k, label, , , , dec, , better] = m;
+      const l = lastWith(k);
+      if (!l) return '';
       const f0 = firstWith(k);
-      const dec = ['launch_angle', 'hard_hit', 'distance'].includes(k) ? 0 : 1;
-      const diff = f0 && f0 !== latest ? latest[k] - f0[k] : null;
-      const good = k === 'launch_angle' ? null : diff >= 0;
-      return `<div style="background:#07090b;border:1px solid #1e242b;border-radius:10px;padding:14px"><div class="stat" style="margin:0">${(+latest[k]).toFixed(dec)}<span class="muted" style="font-size:15px">${u === '°' || u === '%' ? u : ' ' + u}</span></div><div class="muted" style="font-size:14px">${label}</div>${diff == null ? '' : `<div style="font-size:13px;color:${good === false ? '#e07a7a' : '#60C9E7'}">${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff).toFixed(dec)} since ${formatDate(f0.date, { month: 'short', year: 'numeric' })}</div>`}</div>`;
+      const diff = f0 && f0 !== l ? l[k] - f0[k] : null;
+      const good = better == null || diff === 0 ? null : better === 'up' ? diff > 0 : diff < 0;
+      return `<div style="background:#07090b;border:1px solid #1e242b;border-radius:10px;padding:14px"><div class="stat" style="margin:0">${(+l[k]).toFixed(dec)}<span class="muted" style="font-size:15px">${unitText(m[2])}</span></div><div class="muted" style="font-size:14px">${label}</div>${diff == null || Math.abs(diff) < 1e-9 ? '' : `<div style="font-size:13px;color:${good === false ? '#e07a7a' : good ? '#60C9E7' : '#a8b3bd'}">${diff > 0 ? '▲' : '▼'} ${Math.abs(diff).toFixed(dec)} since ${formatDate(f0.date, { month: 'short', year: 'numeric' })}</div>`}</div>`;
     };
-    html += `<h3 style="margin-top:20px">Performance data</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">${METRICS.map(card).join('')}</div>
-<p class="muted" style="font-size:13px">Rapsodo test · ${formatDate(latest.date, { month: 'long', day: 'numeric' })}${rap.length > 1 ? ` · ${rap.length} tests so far` : ''}</p>`;
+    const group = (g, title) => { const cards = METRICS.filter((m) => m[6] === g).map(card).join(''); return cards ? `<h4 style="margin:14px 0 8px;color:#60C9E7;text-transform:uppercase;letter-spacing:1px;font-size:13px">${title}</h4><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">${cards}</div>` : ''; };
+    const sprayRow = lastWith('spray');
+    html += `<h3 style="margin-top:20px">Performance data</h3>${group('Rapsodo', 'Ball flight · Rapsodo')}${sprayRow ? `<p style="margin:10px 0 0"><b>Spray:</b> ${esc(sprayRow.spray)}</p>` : ''}${group('Blast', 'Swing · Blast Motion')}
+<p class="muted" style="font-size:13px">Last test ${formatDate(latest.date, { month: 'long', day: 'numeric' })}${rap.length > 1 ? ` · ${rap.length} tests so far` : ''}</p>`;
   }
   return html;
 }

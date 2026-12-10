@@ -59,7 +59,7 @@ export async function handleParent(request, env, url, user) {
   if (path === '/portal/login' && method === 'POST') {
     const f = await request.formData();
     const u = await checkLogin(db, String(f.get('email') || '').trim().toLowerCase(), String(f.get('password') || ''));
-    if (!u) return loginPage('That email and password don\'t match. Try again.');
+    if (!u) return loginPage('That email and password don\'t match. Try again.', null, f.get('coach') === '1');
     return redirect(u.is_coach ? '/coach' : '/portal', await startSession(db, u.id));
   }
   if (path === '/portal/signup' && method === 'POST') {
@@ -81,6 +81,7 @@ export async function handleParent(request, env, url, user) {
   }
   if (path === '/portal/signup') return q.get('coach') ? coachSignupPage() : signupPage();
   if (path === '/portal/logout' && method === 'POST') return redirect('/portal', await endSession(db, request));
+  if (path === '/portal/coach') return user?.is_coach ? redirect('/coach') : loginPage(null, msg, true);
   if (!user) return loginPage(null, msg);
 
   // ---- Logged in
@@ -128,16 +129,21 @@ export async function handleParent(request, env, url, user) {
 
 // ---------- Pages
 
-function loginPage(error, flash) {
-  return page({ title: 'Log in', error, flash, body: `
+function loginPage(error, flash, coach = false) {
+  return page({ title: coach ? 'Coach login' : 'Log in', error, flash, body: `
 <div style="max-width:440px;margin:0 auto">
-<h1>Athlete portal</h1><p class="muted">Log in to see your athlete's sessions, notes and plan, and to book training.</p>
-<form class="card" method="post" action="/portal/login">
+<h1>${coach ? 'Coach login' : 'Athlete portal'}</h1><p class="muted">${coach ? 'Schedule, athletes, notes and reports.' : 'Log in to see your athlete\'s sessions, notes and plan, and to book training.'}</p>
+<form class="card" method="post" action="/portal/login">${coach ? '<input type="hidden" name="coach" value="1">' : ''}
 <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required>
 <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
 <div style="margin-top:18px"><button class="btn" style="width:100%">Log in</button></div></form>
-<p class="muted">New here? <a href="/portal/signup">Create an account</a></p>
-<p class="muted">Forgot your password? Text us at <a href="sms:+17865808385">(786) 580-8385</a> and we'll reset it.</p></div>` });
+${coach
+    ? `<p class="muted">First time? <a href="/portal/signup?coach=1">Create your coach account</a></p>
+<p class="muted">Forgot your password? Ask JC to reset it.</p>
+<p style="margin-top:28px"><a class="btn ghost" style="width:100%;text-align:center;box-sizing:border-box" href="/portal">Parent login</a></p></div>`
+    : `<p class="muted">New here? <a href="/portal/signup">Create an account</a></p>
+<p class="muted">Forgot your password? Text us at <a href="sms:+17865808385">(786) 580-8385</a> and we'll reset it.</p>
+<p style="margin-top:28px"><a class="btn ghost" style="width:100%;text-align:center;box-sizing:border-box" href="/portal/coach">Coaches</a></p></div>`}` });
 }
 
 function signupPage(error, d = {}) {

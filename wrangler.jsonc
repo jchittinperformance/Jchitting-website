@@ -4,5 +4,9 @@
   "assets": {
     "directory": "./public",
     "not_found_handling": "single-page-application"
-  }
+  },
+  "routes": [
+    { "pattern": "jchitting.com", "custom_domain": true },
+    { "pattern": "www.jchitting.com", "custom_domain": true }
+  ]
 }

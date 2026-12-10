@@ -22,12 +22,13 @@ h1{font-size:36px}h2{font-size:26px}h3{font-size:20px}
 .card{background:#0d1014;border:1px solid #1e242b;border-radius:12px;padding:20px;margin:0 0 16px}
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
 label{display:block;font-weight:600;font-size:14px;margin:12px 0 6px}
-input,select,textarea{width:100%;padding:12px 14px;border-radius:8px;border:1px solid #2a323b;background:#07090b;color:#fff;font:inherit}
+input,select,textarea{box-sizing:border-box;max-width:100%;min-width:0;width:100%;padding:12px 14px;border-radius:8px;border:1px solid #2a323b;background:#07090b;color:#fff;font:inherit}
 textarea{min-height:80px}
 .btn{display:inline-block;border:0;cursor:pointer;background:#60C9E7;color:#000;font-family:Oswald,sans-serif;font-weight:700;letter-spacing:1px;text-transform:uppercase;font-size:16px;padding:13px 20px;border-radius:8px;text-decoration:none;min-height:46px}
 .btn.ghost{background:transparent;color:#fff;border:1px solid #2a323b}
 .btn.small{font-size:13px;padding:8px 12px;min-height:36px}
 .btn.danger{background:#3a1416;color:#ffb4b4;border:1px solid #6b2a2e}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-height:48px;text-align:left}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid #2a323b}
 .pill.active{background:#0f2a33;color:#60C9E7;border-color:#235563}

@@ -35,20 +35,45 @@ export async function grantAddon(db, a, kind, subId) {
   return '';
 }
 
+
+// ---------------- Locked previews (example data, blurred)
+const lockWrap = (inner, title, btnHtml) => `<div style="position:relative;border:1px dashed #2a323b;border-radius:12px;overflow:hidden;margin:12px 0">
+<div aria-hidden="true" style="filter:blur(1px);opacity:.8;pointer-events:none;user-select:none;padding:16px 16px 150px">${inner}</div>
+<div style="position:absolute;top:10px;right:10px;background:#000;border:1px solid #60C9E7;color:#60C9E7;border-radius:999px;padding:5px 12px;font-weight:700;font-size:13px;letter-spacing:.5px">🔒 EXAMPLE · NOT INCLUDED</div>
+<div style="position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:10px;text-align:center;padding:60px 16px 16px;background:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.92) 45%)">
+<div style="font-weight:600;max-width:320px">${title}</div>${btnHtml}</div></div>`;
+const bar5 = (v) => `<div style="display:flex;gap:4px">${[1, 2, 3, 4, 5].map((i) => `<span style="flex:1;height:8px;border-radius:4px;background:${i <= v ? '#60C9E7' : '#1e242b'}"></span>`).join('')}</div>`;
+const sampleReport = () => `<h3 style="margin:0 0 8px">Goals this month</h3>
+<div style="display:flex;justify-content:space-between;border-bottom:1px solid #1e242b;padding:8px 0"><span>Load early, every pitch</span><span class="pill active">Achieved ✓</span></div>
+<div style="display:flex;justify-content:space-between;border-bottom:1px solid #1e242b;padding:8px 0"><span>Hands tight to the back shoulder</span><span class="pill">Working on it</span></div>
+<h3 style="margin:16px 0 8px">Grades</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px">
+${[['Timing', 4, 'Strong'], ['Hands / bat path', 3, 'Solid'], ['Approach', 3, 'Solid'], ['Confidence', 5, 'Elite']].map(([l, v, t]) => `<div><div style="display:flex;justify-content:space-between"><b>${l}</b><span class="muted">${t}</span></div>${bar5(v)}</div>`).join('')}</div>
+<p style="margin-top:14px"><b>Coach's comment:</b> Big month. He's getting to his launch position on time and the ball is jumping off the bat.</p>
+<h3 style="margin:16px 0 8px">Progress month by month</h3><div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #1e242b"><span>Nov</span><span class="muted">Timing 2 · Hands 2 · Approach 3</span></div><div style="display:flex;justify-content:space-between;padding:6px 0"><span>Dec</span><span class="muted">Timing 4 · Hands 3 · Approach 3</span></div>`;
+const tile = (v, u, l, d) => `<div style="background:#07090b;border:1px solid #1e242b;border-radius:10px;padding:12px"><div class="stat" style="margin:0">${v}<span class="muted" style="font-size:14px">${u}</span></div><div class="muted" style="font-size:13px">${l}</div><div style="font-size:13px;color:#60C9E7">${d}</div></div>`;
+const samplePerf = () => `<h4 style="margin:0 0 8px;color:#60C9E7;text-transform:uppercase;letter-spacing:1px;font-size:13px">Ball flight · Rapsodo</h4>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px">${tile('74.8', ' mph', 'Max exit velo', '▲ 6.2 since Oct')}${tile('66.1', ' mph', 'Avg exit velo', '▲ 4.0 since Oct')}${tile('14', '°', 'Launch angle', '')}${tile('38', '%', 'Hard-hit rate', '▲ 11 since Oct')}</div>
+<h4 style="margin:14px 0 8px;color:#60C9E7;text-transform:uppercase;letter-spacing:1px;font-size:13px">Swing · Blast Motion</h4>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px">${tile('61.5', ' mph', 'Bat speed', '▲ 6.0 since Oct')}${tile('0.158', ' sec', 'Time to contact', '▼ 0.014 faster')}${tile('74', '%', 'On-plane efficiency', '▲ 6 since Oct')}${tile('11.2', ' g', 'Rotational accel.', '▲ 1.8 since Oct')}</div>`;
+
 // ---------------- Parent side
 
 export function reportUpsell(a) {
+  const first = esc(a.name.split(' ')[0]);
+  const btns = `<div class="row" style="justify-content:center"><form class="inline" method="post" action="/portal/athletes/${a.id}/addon-report"><button class="btn">Add report card · $${REPORT_PRICE}/mo</button></form><a class="btn ghost" href="#cash">Pay cash or Zelle</a></div>`;
   return `<div class="card" style="border-left:4px solid #60C9E7"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Monthly report card</h2><span class="pill active">Highly recommended</span></div>
-<p>Optional, but it's how we track and show ${esc(a.name.split(' ')[0])}'s results every month. <b>$${REPORT_PRICE}/month.</b></p>
-<ul class="muted" style="padding-left:18px;margin-top:0"><li>Monthly goals, checked off when achieved</li><li>Grades: timing, hands, approach and confidence</li><li>Your coach's written comment</li><li>Progress month by month</li><li>Game log, with replies from the coach</li></ul>
-<div class="row"><form class="inline" method="post" action="/portal/athletes/${a.id}/addon-report"><button class="btn">Add report card · $${REPORT_PRICE}/mo</button></form><a class="btn ghost" href="#cash">Pay cash or Zelle</a></div></div>`;
+<p>Optional, but it's how we track and show ${first}'s results every month. <b>$${REPORT_PRICE}/month.</b> Here's what it looks like:</p>
+${lockWrap(sampleReport(), `See ${first}'s goals, grades, coach comments and progress every month.`, btns)}
+<p class="muted" style="font-size:14px;margin-bottom:0">Also includes the game log, with replies from the coach.</p></div>`;
 }
 
 export function perfUpsell(a) {
+  const first = esc(a.name.split(' ')[0]);
   const starts = today() < PERF_START ? ' Testing starts January 2027.' : '';
+  const btns = `<div class="row" style="justify-content:center"><form class="inline" method="post" action="/portal/athletes/${a.id}/addon-perf"><button class="btn">Add performance data · $${PERF_PRICE}/yr</button></form><a class="btn ghost" href="#cash">Pay cash or Zelle</a></div>`;
   return `<div class="card" style="border-left:4px solid #60C9E7"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Performance data</h2><span class="pill active">Highly recommended</span></div>
-<p>Optional, but it's how we measure real progress. <b>$${PERF_PRICE}/year.</b> A monthly test with <b>Rapsodo</b> (exit velo, launch angle, distance, hard-hit rate, spray) and <b>Blast Motion</b> (bat speed, rotational acceleration, attack angle, on-plane efficiency, time to contact). Every number shows here with the change since the first test.${starts}</p>
-<div class="row"><form class="inline" method="post" action="/portal/athletes/${a.id}/addon-perf"><button class="btn">Add performance data · $${PERF_PRICE}/yr</button></form><a class="btn ghost" href="#cash">Pay cash or Zelle</a></div></div>`;
+<p>Optional, but it's how we measure real progress. <b>$${PERF_PRICE}/year.</b> A monthly test with <b>Rapsodo</b> and <b>Blast Motion</b>.${starts} Here's what it looks like:</p>
+${lockWrap(samplePerf(), `See ${first}'s exit velo, bat speed and swing numbers improve month by month.`, btns)}</div>`;
 }
 
 export function addonStatus(a) {

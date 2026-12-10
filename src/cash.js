@@ -83,14 +83,14 @@ export async function recordAndApply(db, f, back) {
 export async function parentCashBox(db, a) {
   const pending = await all(db, 'SELECT * FROM pay_requests WHERE athlete_id = ? AND confirmed_at IS NULL AND declined_at IS NULL ORDER BY id DESC', a.id);
   const opts = options(a).filter((o) => !(o.key === 'pro' && a.online === 'pro') && !(o.key === 'blueprint' && a.online));
-  const pendingHtml = pending.map((p) => { const o = findOption(a, p.item); return `<div class="alert" style="margin:10px 0 0">Waiting for JC to confirm: <b>${esc(o ? o.label : p.item)}</b> · ${money(p.amount)} by ${esc(METHODS[p.method] || p.method)}. You can book as soon as it's confirmed.</div>`; }).join('');
+  const pendingHtml = pending.map((p) => { const o = findOption(a, p.item); return `<div class="alert" style="margin:10px 0 0">Waiting for us to confirm: <b>${esc(o ? o.label : p.item)}</b> · ${money(p.amount)} by ${esc(METHODS[p.method] || p.method)}. You can book as soon as it's confirmed.</div>`; }).join('');
   return `<div style="margin-top:18px;border-top:1px solid #1e242b;padding-top:16px">
 <h3 style="margin-top:0">Paying with cash or Zelle?</h3>
-<p class="muted" style="font-size:15px">Let us know what you're paying for. Pay before your first session; JC confirms it and your sessions show up right away.</p>
+<p class="muted" style="font-size:15px">Tell us what you're paying for and pay before your first session. Once we confirm it, your sessions show up right away.</p>
 <form method="post" action="/portal/athletes/${a.id}/cash" class="row" style="align-items:flex-end">
 <div style="flex:2;min-width:200px"><label>Paying for</label><select name="key">${opts.map((o) => `<option value="${o.key}"${a.plan && o.key === 'plan' + a.plan ? ' selected' : ''}>${esc(o.label)} · $${o.price}</option>`).join('')}</select></div>
 <div style="flex:1;min-width:120px"><label>Method</label><select name="method"><option value="zelle">Zelle</option><option value="cash">Cash</option></select></div>
-<div><button class="btn ghost">Let JC know</button></div></form>${pendingHtml}</div>`;
+<div><button class="btn ghost">Let us know</button></div></form>${pendingHtml}</div>`;
 }
 
 export async function parentCashRequest(db, a, f) {
@@ -98,9 +98,9 @@ export async function parentCashRequest(db, a, f) {
   const opt = findOption(a, key);
   if (!opt) return redirect(`/portal?a=${a.id}&err=` + encodeURIComponent('Choose what you are paying for.'));
   const method = f.get('method') === 'cash' ? 'cash' : 'zelle';
-  if (await one(db, 'SELECT id FROM pay_requests WHERE athlete_id = ? AND item = ? AND confirmed_at IS NULL AND declined_at IS NULL', a.id, key)) return redirect(`/portal?a=${a.id}&msg=` + encodeURIComponent('Already sent. JC will confirm it soon.'));
+  if (await one(db, 'SELECT id FROM pay_requests WHERE athlete_id = ? AND item = ? AND confirmed_at IS NULL AND declined_at IS NULL', a.id, key)) return redirect(`/portal?a=${a.id}&msg=` + encodeURIComponent('Already sent. We'll confirm it soon.'));
   await run(db, 'INSERT INTO pay_requests (athlete_id, item, amount, method) VALUES (?, ?, ?, ?)', a.id, key, opt.price * 100, method);
-  return redirect(`/portal?a=${a.id}&msg=` + encodeURIComponent(`Thanks! JC will confirm your ${METHODS[method]} payment. Your sessions show up as soon as it's confirmed.`));
+  return redirect(`/portal?a=${a.id}&msg=` + encodeURIComponent(`Thanks! We'll confirm your ${METHODS[method]} payment. Your sessions show up as soon as it's confirmed.`));
 }
 
 // ---------------- Owner: confirm requests

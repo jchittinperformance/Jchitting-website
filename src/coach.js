@@ -7,6 +7,7 @@ import { businessPage, athletePayments } from './business.js';
 import { recordAndApply, pendingList, requestAction } from './cash.js';
 import { coachTools, coachToolsAction, todayLists } from './coaching.js';
 import { coachAddonPills } from './addons.js';
+import { quickNotePage, saveQuickNote, testDayPage, saveTestDay, gradesPage, saveGrades, quickSettingsCard, saveQuickSettings, templatePicker } from './quick.js';
 import { coachOnlineCard, coachOnlineAction, coachOnlinePage, onlineCounts, onlinePill } from './online.js';
 import { nowLocal, currentPeriod, addDays, hoursFor, formatHour, formatDate, sessionBalance, CAPACITY, TZ } from './schedule.js';
 
@@ -30,6 +31,9 @@ export async function handleCoach(request, env, url, user) {
   if (path === '/coach/business') return isOwner ? businessPage(db, P, q) : redirect('/coach');
   if (path === '/coach/athletes') return athleteList(db, P, q, isOwner);
   if (path === '/coach/online' && method === 'GET') return coachOnlinePage(db, P);
+  if (path === '/coach/quick' && method === 'GET') return quickNotePage(db, P, q);
+  if (path === '/coach/tests' && method === 'GET') return testDayPage(db, P, q);
+  if (path === '/coach/grades' && method === 'GET') return gradesPage(db, P);
   if (path === '/coach/schedule' && method === 'GET') return schedule(db, P, q.get('date') || nowLocal().date, isOwner);
   if (path === '/coach/settings' && method === 'GET') return settings(db, P, url, user, isOwner, owners);
 
@@ -44,6 +48,10 @@ export async function handleCoach(request, env, url, user) {
     }
     const reqd = await requestAction(db, path, f);
     if (reqd) return reqd;
+    if (path === '/coach/quick') return saveQuickNote(db, user, f);
+    if (path === '/coach/tests') return saveTestDay(db, user, f);
+    if (path === '/coach/grades') return saveGrades(db, user, f);
+    if (path === '/coach/settings/quick') return isOwner ? saveQuickSettings(db, f) : redirect('/coach?err=' + encodeURIComponent('Only JC can do that.'));
     const tool = await coachToolsAction(db, user, path, f, isOwner);
     if (tool) return tool;
     const online = await coachOnlineAction(db, user, path, f);
@@ -139,16 +147,17 @@ async function overview(db, P, isOwner) {
     const closed = allDay || closures.find((c) => c.hour === h);
     return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${formatHour(h)}</h3><span class="muted">${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>
 ${list.map((b) => `<div class="row" style="justify-content:space-between;border-top:1px solid #1e242b;padding-top:10px;margin-top:10px"><span><a href="/coach/athletes/${b.athlete_id}">${esc(b.name)}</a>${b.level ? ` <span class="muted">· ${esc(b.level)}</span>` : ''}</span>
-<div class="row">${b.status === 'booked' ? `<form class="inline" method="post" action="/coach/bookings/${b.id}/attended"><input type="hidden" name="back" value="today"><button class="btn small">Attended</button></form><form class="inline" method="post" action="/coach/bookings/${b.id}/no_show"><input type="hidden" name="back" value="today"><button class="btn small ghost">No-show</button></form>` : `<span class="muted">${esc(b.status.replace('_', ' '))}</span>`}</div></div>`).join('') || (closed ? '' : '<p class="muted" style="margin:10px 0 0">Open</p>')}</div>`;
+<div class="row">${b.status === 'booked' ? `<a class="btn small" href="/coach/quick?b=${b.id}">✓ Done</a><form class="inline" method="post" action="/coach/bookings/${b.id}/no_show"><input type="hidden" name="back" value="today"><button class="btn small ghost">No-show</button></form>` : `<span class="muted">${esc(b.status.replace('_', ' '))}</span>`}</div></div>`).join('') || (closed ? '' : '<p class="muted" style="margin:10px 0 0">Open</p>')}</div>`;
   }).join('');
   return P({ title: 'Today', active: '/coach', body: `
 <h1>Today</h1>
 <p class="muted">${formatDate(today, { weekday: 'long', month: 'long', day: 'numeric' })} · ${rows.length} athlete${rows.length === 1 ? '' : 's'} booked</p>
+<div class="row" style="margin-bottom:16px"><a class="btn small ghost" href="/coach/tests">Test day</a><a class="btn small ghost" href="/coach/grades">Grade the month</a></div>
 ${oc.review || oc.messages ? `<div class="alert"><a href="/coach/online">Online: ${oc.review} video${oc.review === 1 ? '' : 's'} to review · ${oc.messages} new message${oc.messages === 1 ? '' : 's'}</a></div>` : ''}
 ${isOwner ? await pendingList(db, 'today') : ''}${await todayLists(db, isOwner)}
 ${fresh.length ? `<div class="card"><h2>New sign-ups</h2><div class="scroll"><table><thead><tr><th>Athlete</th><th>Parent</th><th>Status</th></tr></thead><tbody>${fresh.map((a) => `<tr><td><a href="/coach/athletes/${a.id}">${esc(a.name)}</a>${a.age ? ` <span class="muted">(${a.age})</span>` : ''}</td><td>${esc(a.parent)}<br><span class="muted">${esc(a.phone || '')}</span></td><td>${statusPill(a.status)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
 ${hrs.length ? hourHtml : '<p class="muted">Closed today.</p>'}
-<p class="muted" style="font-size:14px">Mark each athlete attended or no-show, then add a note from their page. <a href="/coach/schedule">Other days →</a></p>` });
+<p class="muted" style="font-size:14px">Tap ✓ Done after each session: a few taps and the note goes to the family. <a href="/coach/schedule">Other days →</a></p>` });
 }
 
 async function athleteList(db, P, q, isOwner) {
@@ -195,7 +204,8 @@ ${isOwner ? `<div class="grid">
 ${a.reviewed ? '' : `<form method="post" action="/coach/athletes/${a.id}/reviewed"><button class="btn small">Mark as reviewed</button></form>`}</div>
 </div>
 ` + await athletePayments(db, { ...a, _openPay: openPay }) : `<div class="card"><h3>Sessions</h3><p>${a.plan ? `${a.plan}-session plan` : a.status === 'Session by Session' ? 'Pay as you go' : 'No plan'} · ${bal.total} left to book</p></div>`}
-<div class="card"><h2>${a.online ? 'Add session note or video review' : 'Add session note'}</h2>
+<p><a class="btn" href="/coach/quick?a=${a.id}">Quick session note</a></p>
+<details class="card"><summary style="cursor:pointer;font-weight:600">${a.online ? 'Full note or video review' : 'Full session note'}</summary>
 <form method="post" action="/coach/athletes/${a.id}/note">
 ${todays ? `<input type="hidden" name="booking_id" value="${todays.id}">` : ''}
 <label for="date">Date</label><input id="date" name="date" type="date" value="${today}">
@@ -203,11 +213,11 @@ ${todays ? `<input type="hidden" name="booking_id" value="${todays.id}">` : ''}
 <label for="cues">Cues</label><input id="cues" name="cues">
 <label for="homework">Homework drills</label><input id="homework" name="homework">
 <label for="video_url">Video link (optional)${a.status === 'Active Member' || a.online ? '' : ' <span class="muted" style="font-weight:400">· pay-as-you-go families don\'t see videos</span>'}</label><input id="video_url" name="video_url" type="url" placeholder="https://">
-<div style="margin-top:16px"><button class="btn">Save note</button></div></form></div>
+<div style="margin-top:16px"><button class="btn">Save note</button></div></form></details>
 ${await coachTools(db, a, isOwner)}
 <div id="online" style="scroll-margin-top:90px">${isOwner || a.online ? await coachOnlineCard(db, a, isOwner) : ''}</div>
 ${a.online ? '' : `<div class="card"><h2>Training plan</h2><p class="muted" style="font-size:14px">The athlete's individual plan: focus, drills and reps. The family sees it on their portal.${a.status === 'Active Member' ? '' : ' Pay-as-you-go athletes don\'t see it.'}</p>
-<form method="post" action="/coach/athletes/${a.id}/routine"><textarea name="routine" rows="8" placeholder="This month's focus, drills, reps…">${esc(a.routine || '')}</textarea><div style="margin-top:10px"><button class="btn small">Save training plan</button></div></form>${a.routine_updated ? `<p class="muted" style="font-size:13px">Updated ${formatDate(a.routine_updated)}</p>` : ''}</div>`}
+<form method="post" action="/coach/athletes/${a.id}/routine">${await templatePicker(db)}<label>Plan</label><textarea name="routine" rows="8" placeholder="This month's focus, drills, reps…">${esc(a.routine || '')}</textarea><div style="margin-top:10px"><button class="btn small">Save training plan</button></div></form>${a.routine_updated ? `<p class="muted" style="font-size:13px">Updated ${formatDate(a.routine_updated)}</p>` : ''}</div>`}
 
 <div class="card"><h2>Notes</h2>${notes.map((n) => `<div class="note"><b>${formatDate(n.date)}</b> <span class="muted">· ${esc(n.coach || '')}</span>${n.worked_on ? `<p>${esc(n.worked_on)}</p>` : ''}${n.cues ? `<p class="muted">Cues: ${esc(n.cues)}</p>` : ''}${n.homework ? `<p class="muted">Homework: ${esc(n.homework)}</p>` : ''}${n.video_url ? `<a href="${esc(n.video_url)}" target="_blank" rel="noopener">Video</a>` : ''}</div>`).join('') || '<p class="muted">No notes yet.</p>'}</div>
 <div class="card scroll"><h2>Sessions</h2><table><tbody>${bookings.map((b) => `<tr><td>${formatDate(b.date)}</td><td>${formatHour(b.hour)}</td><td>${esc(b.status.replace('_', ' '))}</td><td class="muted">${esc(b.source)}</td></tr>`).join('') || '<tr><td class="muted">No sessions yet.</td></tr>'}</tbody></table></div>` });
@@ -226,7 +236,7 @@ async function schedule(db, P, date, isOwner) {
     const closed = allDay || closures.find((c) => c.hour === h);
     return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${formatHour(h)}</h3><span class="muted">${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>
 ${list.map((b) => `<div class="row" style="justify-content:space-between;border-top:1px solid #1e242b;padding-top:10px;margin-top:10px"><a href="/coach/athletes/${b.athlete_id}">${esc(b.name)}</a>
-<div class="row">${b.status === 'booked' ? `<form class="inline" method="post" action="/coach/bookings/${b.id}/attended"><button class="btn small">Attended</button></form><form class="inline" method="post" action="/coach/bookings/${b.id}/no_show"><button class="btn small ghost">No-show</button></form>${isOwner ? `<form class="inline" method="post" action="/coach/bookings/${b.id}/cancel" onsubmit="return confirm('Cancel and give the session back?')"><button class="btn small ghost">Cancel</button></form>` : ''}` : `<span class="muted">${esc(b.status.replace('_', ' '))}</span>`}</div></div>`).join('')}</div>`;
+<div class="row">${b.status === 'booked' ? `<a class="btn small" href="/coach/quick?b=${b.id}">✓ Done</a><form class="inline" method="post" action="/coach/bookings/${b.id}/no_show"><button class="btn small ghost">No-show</button></form>${isOwner ? `<form class="inline" method="post" action="/coach/bookings/${b.id}/cancel" onsubmit="return confirm('Cancel and give the session back?')"><button class="btn small ghost">Cancel</button></form>` : ''}` : `<span class="muted">${esc(b.status.replace('_', ' '))}</span>`}</div></div>`).join('')}</div>`;
   }).join('');
   return P({ title: 'Schedule', active: '/coach/schedule', body: `
 <h1>Schedule</h1>
@@ -250,6 +260,7 @@ ${isOwner ? `<div class="card"><h2>Coaches</h2><p class="muted" style="font-size
 <div style="display:flex;flex-direction:column;gap:8px;margin:12px 0">${coaches.map((c) => `<div class="row" style="justify-content:space-between;align-items:center;border-bottom:1px solid #1e242b;padding:8px 0"><span>${esc(c.name)} · <span class="muted">${esc(c.email)}</span>${owners.includes(c.email) ? ' <span class="muted">(owner)</span>' : ''}</span>${isOwner && !owners.includes(c.email) ? `<form method="post" action="/coach/settings/remove-coach" onsubmit="return confirm('Remove coach access for ${esc(c.email)}?')"><input type="hidden" name="email" value="${esc(c.email)}"><button class="btn small ghost">Remove</button></form>` : ''}</div>`).join('')}</div>
 ${isOwner ? `<h3>Add a coach</h3><form method="post" action="/coach/settings/coach"><div class="row"><input name="name" placeholder="Coach name" style="flex:1;min-width:160px"><input name="email" type="email" placeholder="coach@email.com" style="flex:1;min-width:200px" required><button class="btn small">Add coach</button></div></form>
 <p class="muted" style="font-size:14px">You'll get a temporary password to send them. They log in at jchitting.com/portal/coach.</p>` : ''}</div>
+${await quickSettingsCard(db)}
 <div class="card"><h2>Reset a password</h2><form method="post" action="/coach/settings/reset" class="row"><input name="email" type="email" placeholder="parent@email.com" style="flex:1;min-width:200px" required><button class="btn small">Reset</button></form></div>` : ''}` });
 }
 

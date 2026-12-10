@@ -1,0 +1,99 @@
+// Database schema and small helpers (Cloudflare D1)
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    phone TEXT,
+    pass_hash TEXT NOT NULL,
+    pass_salt TEXT NOT NULL,
+    is_coach INTEGER NOT NULL DEFAULT 0,
+    stripe_customer_id TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS logins (
+    token TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS athletes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    parent_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    age INTEGER,
+    level TEXT,
+    reviewed INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'Inactive',
+    plan INTEGER,
+    plan_rate INTEGER,
+    period TEXT,
+    sessions_allowed INTEGER NOT NULL DEFAULT 0,
+    extra_credits INTEGER NOT NULL DEFAULT 0,
+    single_credits INTEGER NOT NULL DEFAULT 0,
+    stripe_subscription_id TEXT,
+    cancel_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS bookings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    athlete_id INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    hour INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'booked',
+    source TEXT NOT NULL,
+    period TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    cancelled_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS bookings_slot ON bookings(date, hour)`,
+  `CREATE INDEX IF NOT EXISTS bookings_athlete ON bookings(athlete_id)`,
+  `CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    athlete_id INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    coach TEXT,
+    worked_on TEXT,
+    cues TEXT,
+    homework TEXT,
+    video_url TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS closures (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    date TEXT NOT NULL,
+    hour INTEGER,
+    reason TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    athlete_id INTEGER,
+    kind TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    stripe_id TEXT UNIQUE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )`,
+];
+
+let ready = false;
+export async function ensureSchema(db) {
+  if (ready) return;
+  for (const sql of SCHEMA) await db.prepare(sql).run();
+  ready = true;
+}
+
+export const one = (db, sql, ...args) => db.prepare(sql).bind(...args).first();
+export const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
+export const run = (db, sql, ...args) => db.prepare(sql).bind(...args).run();
+
+export async function getSetting(db, key) {
+  const row = await one(db, 'SELECT value FROM settings WHERE key = ?', key);
+  return row ? row.value : null;
+}
+export async function setSetting(db, key, value) {
+  await run(db, 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
+}

@@ -1,9 +1,19 @@
 {
   "name": "jchitting-website",
+  "main": "src/worker.js",
   "compatibility_date": "2025-06-01",
   "assets": {
     "directory": "./public",
-    "not_found_handling": "single-page-application"
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/portal", "/portal/*", "/coach", "/coach/*", "/api/*", "/calendar/*"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "jchitting-portal" }
+  ],
+  "vars": {
+    "COACH_EMAILS": "jc@jchitting.com",
+    "SITE_URL": "https://jchitting.com"
   },
   "routes": [
     { "pattern": "jchitting.com", "custom_domain": true },

@@ -1,0 +1,98 @@
+// Facility hours, Miami time, slots, plan/session accounting
+import { one, all } from './db.js';
+
+export const TZ = 'America/New_York';
+export const CAPACITY = 4;
+export const PLANS = { 4: 60, 8: 55, 12: 50 }; // sessions -> price per session
+export const SINGLE_PRICE = 60;
+export const CANCEL_HOURS = 12;
+export const BOOK_DAYS_AHEAD = 21;
+
+// Opening hours by weekday (0 = Sunday). Each number is a session start hour.
+const HOURS = {
+  0: [],
+  1: [13, 14, 15, 16, 17, 18, 19, 20, 21],
+  2: [13, 14, 15, 16, 17, 18, 19, 20, 21],
+  3: [13, 14, 15, 16, 17, 18, 19, 20, 21],
+  4: [13, 14, 15, 16, 17, 18, 19, 20, 21],
+  5: [13, 14, 15, 16, 17, 18, 19, 20, 21],
+  6: [9, 10, 11, 12, 13],
+};
+
+// Current date/time parts in Miami
+export function nowLocal(now = new Date()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      .formatToParts(now).filter((p) => p.type !== 'literal').map((p) => [p.type, p.value])
+  );
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: +parts.hour, minute: +parts.minute, year: +parts.year, month: +parts.month, day: +parts.day };
+}
+
+export const periodOf = (date) => date.slice(0, 7);
+export const currentPeriod = () => periodOf(nowLocal().date);
+
+export function addDays(date, n) {
+  const d = new Date(date + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+export const weekday = (date) => new Date(date + 'T12:00:00Z').getUTCDay();
+export const hoursFor = (date) => HOURS[weekday(date)] || [];
+
+export function daysInMonth(year, month) {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+// Hours from now until a slot starts (Miami wall clock)
+export function hoursUntil(date, hour, now = new Date()) {
+  const n = nowLocal(now);
+  const slotMs = Date.parse(`${date}T${String(hour).padStart(2, '0')}:00:00Z`);
+  const nowMs = Date.parse(`${n.date}T${String(n.hour).padStart(2, '0')}:${String(n.minute).padStart(2, '0')}:00Z`);
+  return (slotMs - nowMs) / 36e5;
+}
+
+// Unix time of the next 1st of the month at 6:00 AM Miami (safe after midnight in any DST)
+export function nextFirstUnix(now = new Date(), monthsAhead = 1) {
+  const n = nowLocal(now);
+  let y = n.year, m = n.month + monthsAhead;
+  while (m > 12) { m -= 12; y += 1; }
+  return Math.floor(Date.UTC(y, m - 1, 1, 11, 0, 0) / 1000);
+}
+
+export function formatHour(h) {
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const hh = h % 12 === 0 ? 12 : h % 12;
+  return `${hh}:00 ${suffix}`;
+}
+export function formatDate(date, opts = { weekday: 'short', month: 'short', day: 'numeric' }) {
+  return new Date(date + 'T12:00:00Z').toLocaleDateString('en-US', { ...opts, timeZone: 'UTC' });
+}
+
+const COUNTING = "('booked','attended','late_cancel','no_show')";
+
+// How many sessions an athlete can still book this month
+export async function sessionBalance(db, athlete) {
+  const period = currentPeriod();
+  const isMember = athlete.status === 'Active Member' && athlete.period === period;
+  let planLeft = 0;
+  if (isMember) {
+    const used = await one(db, `SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND source IN ('plan','extra') AND status IN ${COUNTING}`, athlete.id, period);
+    planLeft = Math.max(0, (athlete.sessions_allowed || 0) + (athlete.extra_credits || 0) - used.n);
+  }
+  return { isMember, planLeft, singleLeft: athlete.single_credits || 0, total: planLeft + (athlete.single_credits || 0) };
+}
+
+export async function slotCounts(db, fromDate, toDate) {
+  const rows = await all(db, `SELECT date, hour, COUNT(*) AS n FROM bookings WHERE date BETWEEN ? AND ? AND status IN ('booked','attended','no_show','late_cancel') GROUP BY date, hour`, fromDate, toDate);
+  const map = {};
+  for (const r of rows) map[`${r.date}|${r.hour}`] = r.n;
+  return map;
+}
+
+export async function closedSet(db, fromDate, toDate) {
+  const rows = await all(db, 'SELECT date, hour FROM closures WHERE date BETWEEN ? AND ?', fromDate, toDate);
+  const set = new Set();
+  for (const r of rows) set.add(r.hour == null ? `${r.date}|all` : `${r.date}|${r.hour}`);
+  return set;
+}
+export const isClosed = (set, date, hour) => set.has(`${date}|all`) || set.has(`${date}|${hour}`);

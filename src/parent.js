@@ -1,0 +1,317 @@
+// Parent portal: sign up, log in, athletes, plans, booking, notes
+import { one, all, run } from './db.js';
+import { createUser, checkLogin, startSession, endSession } from './auth.js';
+import { page, esc, statusPill, redirect } from './html.js';
+import { stripe } from './stripe.js';
+import {
+  PLANS, SINGLE_PRICE, CAPACITY, CANCEL_HOURS, BOOK_DAYS_AHEAD, nowLocal, currentPeriod, addDays, hoursFor,
+  hoursUntil, nextFirstUnix, formatHour, formatDate, sessionBalance, slotCounts, closedSet, isClosed, daysInMonth, periodOf,
+} from './schedule.js';
+
+const TABS = [['/portal', 'My athletes'], ['/portal/athletes/new', 'Add athlete']];
+const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+
+export async function handleParent(request, env, url, user) {
+  const db = env.DB;
+  const path = url.pathname.replace(/\/+$/, '') || '/portal';
+  const method = request.method;
+  const q = url.searchParams;
+  const msg = q.get('msg'), err = q.get('err');
+
+  // ---- Public: login / signup
+  if (path === '/portal/login' && method === 'POST') {
+    const f = await request.formData();
+    const u = await checkLogin(db, String(f.get('email') || '').trim().toLowerCase(), String(f.get('password') || ''));
+    if (!u) return loginPage('That email and password don\'t match. Try again.');
+    return redirect(u.is_coach ? '/coach' : '/portal', await startSession(db, u.id));
+  }
+  if (path === '/portal/signup' && method === 'POST') {
+    const f = await request.formData();
+    const data = { name: String(f.get('name') || '').trim(), email: String(f.get('email') || '').trim().toLowerCase(), phone: String(f.get('phone') || '').trim(), password: String(f.get('password') || '') };
+    if (!data.name || !emailOk(data.email) || data.password.length < 8) return signupPage('Please fill in your name, a valid email and a password of at least 8 characters.', data);
+    if (await one(db, 'SELECT id FROM users WHERE email = ?', data.email)) return signupPage('There is already an account with that email. Log in instead.', data);
+    const coachEmails = String(env.COACH_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+    const id = await createUser(db, data, coachEmails);
+    return redirect(coachEmails.includes(data.email) ? '/coach' : '/portal/athletes/new?msg=' + encodeURIComponent('Welcome! Now add your athlete.'), await startSession(db, id));
+  }
+  if (path === '/portal/signup') return signupPage();
+  if (path === '/portal/logout' && method === 'POST') return redirect('/portal', await endSession(db, request));
+  if (!user) return loginPage(null, msg);
+
+  // ---- Logged in
+  if (path === '/portal') return dashboard(db, user, msg, err);
+
+  if (path === '/portal/athletes/new') {
+    if (method === 'POST') {
+      const f = await request.formData();
+      const name = String(f.get('name') || '').trim();
+      if (!name) return addAthletePage(user, 'Please enter your athlete\'s name.');
+      const age = parseInt(f.get('age'), 10) || null;
+      await run(db, 'INSERT INTO athletes (parent_id, name, age, level) VALUES (?, ?, ?, ?)', user.id, name, age, String(f.get('level') || ''));
+      return redirect('/portal?msg=' + encodeURIComponent(`${name} was added. Choose a plan or a single session to get started.`));
+    }
+    return addAthletePage(user, null, msg);
+  }
+
+  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan))?$/);
+  if (m) {
+    const athlete = await one(db, 'SELECT * FROM athletes WHERE id = ? AND parent_id = ?', +m[1], user.id);
+    if (!athlete) return redirect('/portal?err=' + encodeURIComponent('Athlete not found.'));
+    const action = m[2];
+    try {
+      if (!action) return athletePage(db, user, athlete, msg, err);
+      if (action === 'book' && method === 'GET') return bookPage(db, user, athlete, +(q.get('w') || 0), msg, err);
+      if (action === 'book' && method === 'POST') return bookSlot(db, athlete, await request.formData());
+      if (method !== 'POST') return redirect(`/portal/athletes/${athlete.id}`);
+      if (action === 'plan') return startPlanCheckout(env, url, user, athlete, +(await request.formData()).get('plan'));
+      if (action === 'extra') return startOneTimeCheckout(env, url, user, athlete, 'extra');
+      if (action === 'single') return startOneTimeCheckout(env, url, user, athlete, 'single');
+      if (action === 'cancel-plan') return cancelPlan(env, athlete);
+    } catch (e) {
+      return redirect(`/portal/athletes/${athlete.id}?err=` + encodeURIComponent(e.message));
+    }
+  }
+
+  m = path.match(/^\/portal\/bookings\/(\d+)\/cancel$/);
+  if (m && method === 'POST') {
+    const b = await one(db, 'SELECT b.*, a.parent_id FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.id = ?', +m[1]);
+    if (!b || b.parent_id !== user.id || b.status !== 'booked') return redirect('/portal');
+    return cancelBooking(db, b, `/portal/athletes/${b.athlete_id}`);
+  }
+
+  return redirect('/portal');
+}
+
+// ---------- Pages
+
+function loginPage(error, flash) {
+  return page({ title: 'Log in', error, flash, body: `
+<div style="max-width:440px;margin:0 auto">
+<h1>Athlete portal</h1><p class="muted">Log in to see your athlete's sessions, notes and plan, and to book training.</p>
+<form class="card" method="post" action="/portal/login">
+<label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required>
+<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+<div style="margin-top:18px"><button class="btn" style="width:100%">Log in</button></div></form>
+<p class="muted">New here? <a href="/portal/signup">Create an account</a></p>
+<p class="muted">Forgot your password? Text us at <a href="sms:+17865808385">(786) 580-8385</a> and we'll reset it.</p></div>` });
+}
+
+function signupPage(error, d = {}) {
+  return page({ title: 'Create account', error, body: `
+<div style="max-width:440px;margin:0 auto">
+<h1>Create your account</h1><p class="muted">For parents and guardians. You'll add your athlete next.</p>
+<form class="card" method="post" action="/portal/signup">
+<label for="name">Your full name</label><input id="name" name="name" autocomplete="name" value="${esc(d.name)}" required>
+<label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" value="${esc(d.email)}" required>
+<label for="phone">Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" value="${esc(d.phone)}">
+<label for="password">Password (at least 8 characters)</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
+<div style="margin-top:18px"><button class="btn" style="width:100%">Create account</button></div></form>
+<p class="muted">Already have an account? <a href="/portal">Log in</a></p></div>` });
+}
+
+function addAthletePage(user, error, flash) {
+  return page({ title: 'Add athlete', user, tabs: TABS, active: '/portal/athletes/new', error, flash, body: `
+<div style="max-width:520px">
+<h1>Add an athlete</h1><p class="muted">Add each child who trains with us. You can add more than one.</p>
+<form class="card" method="post" action="/portal/athletes/new">
+<label for="name">Athlete's full name</label><input id="name" name="name" required>
+<label for="age">Age</label><input id="age" name="age" type="number" min="4" max="60" inputmode="numeric">
+<label for="level">Level</label><select id="level" name="level"><option value="">Choose one</option><option>Beginner</option><option>Rec / Travel</option><option>High school</option><option>College</option><option>Pro</option></select>
+<div style="margin-top:18px"><button class="btn">Add athlete</button></div></form></div>` });
+}
+
+async function dashboard(db, user, flash, error) {
+  const athletes = await all(db, 'SELECT * FROM athletes WHERE parent_id = ? ORDER BY id', user.id);
+  const cards = [];
+  for (const a of athletes) {
+    const bal = await sessionBalance(db, a);
+    cards.push(`<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(a.name)}</h2>${statusPill(a.status)}</div>
+<p class="muted" style="margin:8px 0 14px">${a.status === 'Active Member' ? `${a.plan}-session plan · <b style="color:#fff">${bal.total}</b> session${bal.total === 1 ? '' : 's'} left this month` : bal.total ? `<b style="color:#fff">${bal.total}</b> session${bal.total === 1 ? '' : 's'} ready to book` : 'No plan yet'}</p>
+<div class="row"><a class="btn" href="/portal/athletes/${a.id}">Open</a>${bal.total ? `<a class="btn ghost" href="/portal/athletes/${a.id}/book">Book a session</a>` : ''}</div></div>`);
+  }
+  return page({ title: 'My athletes', user, tabs: TABS, active: '/portal', flash, error, body: `
+<h1>Hi, ${esc(user.name.split(' ')[0])}</h1>
+${cards.join('') || `<div class="card"><p>You haven't added an athlete yet.</p><a class="btn" href="/portal/athletes/new">Add athlete</a></div>`}` });
+}
+
+async function athletePage(db, user, a, flash, error) {
+  const bal = await sessionBalance(db, a);
+  const today = nowLocal().date;
+  const upcoming = await all(db, "SELECT * FROM bookings WHERE athlete_id = ? AND status = 'booked' AND date >= ? ORDER BY date, hour", a.id, today);
+  const notes = await all(db, 'SELECT * FROM notes WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 50', a.id);
+  const period = currentPeriod();
+  const monthDone = await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND status = 'attended'", a.id, period);
+
+  const upcomingHtml = upcoming.length ? upcoming.map((b) => {
+    const late = hoursUntil(b.date, b.hour) < CANCEL_HOURS;
+    return `<tr><td>${formatDate(b.date)}</td><td>${formatHour(b.hour)}</td><td><form class="inline" method="post" action="/portal/bookings/${b.id}/cancel" onsubmit="return confirm('${late ? 'This is less than 12 hours away, so the session will still count. Cancel anyway?' : 'Cancel this session? It goes back to your balance.'}')"><button class="btn small ghost">Cancel</button></form></td></tr>`;
+  }).join('') : `<tr><td colspan="3" class="muted">No upcoming sessions.</td></tr>`;
+
+  let planHtml;
+  if (a.status === 'Active Member') {
+    planHtml = `<p><b>${a.plan}-session monthly plan</b> · $${a.plan * a.plan_rate}/month, charged on the 1st.</p>
+<p class="muted">${bal.planLeft} of ${a.sessions_allowed + a.extra_credits} sessions left this month.${a.cancel_at ? ` Your plan ends on ${esc(a.cancel_at)}.` : ''}</p>
+<div class="row"><form class="inline" method="post" action="/portal/athletes/${a.id}/extra"><button class="btn ghost">Add extra session · $${a.plan_rate}</button></form>
+${a.cancel_at ? '' : `<form class="inline" method="post" action="/portal/athletes/${a.id}/cancel-plan" onsubmit="return confirm('Cancel the monthly plan? Cancel by the 25th to avoid the next charge on the 1st.')"><button class="btn small danger">Cancel plan</button></form>`}</div>`;
+  } else {
+    planHtml = `<p class="muted">Choose a monthly plan (charged on the 1st) or pay for one session at a time.</p>
+<div class="grid">${Object.entries(PLANS).map(([n, rate]) => `<form method="post" action="/portal/athletes/${a.id}/plan" class="card" style="margin:0"><input type="hidden" name="plan" value="${n}"><h3>${n} sessions / month</h3><p class="stat">$${n * rate}</p><p class="muted">$${rate} per session</p><button class="btn" style="width:100%">Choose plan</button></form>`).join('')}
+<form method="post" action="/portal/athletes/${a.id}/single" class="card" style="margin:0"><h3>Single session</h3><p class="stat">$${SINGLE_PRICE}</p><p class="muted">No plan. Pay as you go.</p><button class="btn ghost" style="width:100%">Buy one session</button></form></div>
+<p class="muted" style="font-size:14px">Joining mid-month? Your first charge and sessions are prorated for the rest of the month.</p>`;
+  }
+
+  const notesHtml = notes.length ? notes.map((n) => `<div class="note"><div class="row" style="justify-content:space-between"><b>${formatDate(n.date, { weekday: 'long', month: 'long', day: 'numeric' })}</b><span class="muted">${esc(n.coach || '')}</span></div>
+${n.worked_on ? `<p><b>Worked on:</b> ${esc(n.worked_on)}</p>` : ''}${n.cues ? `<p><b>Cues:</b> ${esc(n.cues)}</p>` : ''}${n.homework ? `<p><b>Homework:</b> ${esc(n.homework)}</p>` : ''}
+${n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch video</a></p>` : ''}</div>`).join('') : '<p class="muted">Notes from each session will show up here.</p>';
+
+  const report = a.status === 'Active Member' ? `<div class="card"><h2>${formatDate(period + '-01', { month: 'long', year: 'numeric' })} report</h2>
+<div class="grid"><div><div class="stat">${monthDone.n}</div><div class="muted">Sessions completed</div></div><div><div class="stat">${bal.planLeft}</div><div class="muted">Sessions left</div></div><div><div class="stat">${notes.filter((n) => periodOf(n.date) === period).length}</div><div class="muted">Coach notes this month</div></div></div></div>` : '';
+
+  return page({ title: a.name, user, tabs: TABS, active: '', flash, error, body: `
+<p><a href="/portal">← My athletes</a></p>
+<div class="row" style="justify-content:space-between"><h1 style="margin:0">${esc(a.name)}</h1>${statusPill(a.status)}</div>
+<div class="card" style="margin-top:16px"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Sessions</h2>${bal.total ? `<a class="btn" href="/portal/athletes/${a.id}/book">Book a session</a>` : ''}</div>
+<p class="muted">${bal.total} session${bal.total === 1 ? '' : 's'} available to book. Cancel at least 12 hours ahead or the session counts.</p>
+<div class="scroll"><table><tbody>${upcomingHtml}</tbody></table></div></div>
+${report}
+<div class="card"><h2>Plan</h2>${planHtml}</div>
+<div class="card"><h2>Coach notes</h2>${notesHtml}</div>` });
+}
+
+async function bookPage(db, user, a, w, flash, error) {
+  w = Math.max(0, Math.min(2, w || 0));
+  const bal = await sessionBalance(db, a);
+  const today = nowLocal().date;
+  const start = addDays(today, w * 7);
+  const days = [...Array(7)].map((_, i) => addDays(start, i)).filter((d) => d <= addDays(today, BOOK_DAYS_AHEAD));
+  const end = days[days.length - 1] || start;
+  const counts = await slotCounts(db, start, end);
+  const closed = await closedSet(db, start, end);
+  const mine = new Set((await all(db, "SELECT date, hour FROM bookings WHERE athlete_id = ? AND status = 'booked' AND date BETWEEN ? AND ?", a.id, start, end)).map((b) => `${b.date}|${b.hour}`));
+
+  const dayHtml = days.map((d) => {
+    const hrs = hoursFor(d).filter((h) => hoursUntil(d, h) > 0);
+    if (!hrs.length) return '';
+    const slots = hrs.map((h) => {
+      const key = `${d}|${h}`, taken = counts[key] || 0, left = CAPACITY - taken;
+      let cls = '', label = `${left} spot${left === 1 ? '' : 's'} left`, disabled = false;
+      if (mine.has(key)) { cls = 'mine'; label = 'Booked ✓'; disabled = true; }
+      else if (hoursUntil(d, h) <= 0) { cls = 'past'; label = 'Past'; disabled = true; }
+      else if (isClosed(closed, d, h)) { cls = 'closed'; label = 'Closed'; disabled = true; }
+      else if (left <= 0) { cls = 'full'; label = 'Full'; disabled = true; }
+      else if (!bal.total) { disabled = true; }
+      return `<form method="post" action="/portal/athletes/${a.id}/book"><input type="hidden" name="date" value="${d}"><input type="hidden" name="hour" value="${h}"><button class="slot ${cls}" ${disabled ? 'disabled' : ''}><b>${formatHour(h)}</b><small>${label}</small></button></form>`;
+    }).join('');
+    return `<div class="card"><h3>${formatDate(d, { weekday: 'long', month: 'short', day: 'numeric' })}</h3><div class="slots">${slots}</div></div>`;
+  }).join('');
+
+  return page({ title: 'Book', user, tabs: TABS, flash, error, body: `
+<p><a href="/portal/athletes/${a.id}">← ${esc(a.name)}</a></p>
+<h1>Book a session</h1>
+<p class="muted">${esc(a.name)} has <b style="color:#fff">${bal.total}</b> session${bal.total === 1 ? '' : 's'} to book. Tap a time to book it.</p>
+${bal.total ? '' : `<div class="alert err">No sessions left to book. <a href="/portal/athletes/${a.id}">Get a plan or a session</a>.</div>`}
+<div class="row" style="margin-bottom:16px">${[0, 1, 2].map((i) => `<a class="btn small ${i === w ? '' : 'ghost'}" href="?w=${i}">${i === 0 ? 'This week' : i === 1 ? 'Next week' : 'In 2 weeks'}</a>`).join('')}</div>
+${dayHtml || '<p class="muted">No open days this week.</p>'}` });
+}
+
+// ---------- Actions
+
+async function bookSlot(db, a, f) {
+  const date = String(f.get('date') || ''), hour = parseInt(f.get('hour'), 10);
+  const back = `/portal/athletes/${a.id}/book`;
+  const fail = (m) => redirect(`${back}?err=` + encodeURIComponent(m));
+  const today = nowLocal().date;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !hoursFor(date).includes(hour)) return fail('That time is not available.');
+  if (date > addDays(today, BOOK_DAYS_AHEAD) || hoursUntil(date, hour) <= 0) return fail('That time is not available.');
+  const closed = await closedSet(db, date, date);
+  if (isClosed(closed, date, hour)) return fail('We are closed at that time.');
+  if (await one(db, "SELECT id FROM bookings WHERE athlete_id = ? AND date = ? AND hour = ? AND status = 'booked'", a.id, date, hour)) return fail('Already booked for that time.');
+  const bal = await sessionBalance(db, a);
+  if (!bal.total) return fail('No sessions left to book.');
+  // Plan sessions count only inside the month they belong to
+  const source = bal.planLeft > 0 && periodOf(date) === currentPeriod() ? 'plan' : bal.singleLeft > 0 ? 'single' : null;
+  if (!source) return fail('Your plan sessions are for this month. Choose a date this month.');
+  const counts = await slotCounts(db, date, date);
+  if ((counts[`${date}|${hour}`] || 0) >= CAPACITY) return fail('Sorry, that hour just filled up.');
+  await run(db, 'INSERT INTO bookings (athlete_id, date, hour, source, period) VALUES (?, ?, ?, ?, ?)', a.id, date, hour, source, periodOf(date));
+  // Re-check capacity in case two people booked at once
+  const after = await slotCounts(db, date, date);
+  if ((after[`${date}|${hour}`] || 0) > CAPACITY) {
+    await run(db, "DELETE FROM bookings WHERE id = (SELECT MAX(id) FROM bookings WHERE athlete_id = ? AND date = ? AND hour = ?)", a.id, date, hour);
+    return fail('Sorry, that hour just filled up.');
+  }
+  if (source === 'single') await run(db, 'UPDATE athletes SET single_credits = single_credits - 1 WHERE id = ?', a.id);
+  return redirect(`/portal/athletes/${a.id}?msg=` + encodeURIComponent(`Booked: ${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })} at ${formatHour(hour)}.`));
+}
+
+export async function cancelBooking(db, b, back, byCoach = false) {
+  const late = !byCoach && hoursUntil(b.date, b.hour) < CANCEL_HOURS;
+  await run(db, "UPDATE bookings SET status = ?, cancelled_at = datetime('now') WHERE id = ?", late ? 'late_cancel' : 'cancelled', b.id);
+  if (!late && b.source === 'single') await run(db, 'UPDATE athletes SET single_credits = single_credits + 1 WHERE id = ?', b.athlete_id);
+  return redirect(`${back}?msg=` + encodeURIComponent(late ? 'Cancelled. Because it was less than 12 hours away, the session still counts.' : 'Cancelled. The session is back in your balance.'));
+}
+
+async function ensureCustomer(env, user) {
+  if (user.stripe_customer_id) return user.stripe_customer_id;
+  const c = await stripe(env, 'POST', 'customers', { email: user.email, name: user.name, phone: user.phone || undefined, metadata: { user_id: user.id } });
+  await run(env.DB, 'UPDATE users SET stripe_customer_id = ? WHERE id = ?', c.id, user.id);
+  return c.id;
+}
+
+async function startPlanCheckout(env, url, user, a, plan) {
+  const rate = PLANS[plan];
+  if (!rate) throw new Error('Choose a 4, 8 or 12-session plan.');
+  if (a.status === 'Active Member') throw new Error(`${a.name} already has a plan.`);
+  const customer = await ensureCustomer(env, user);
+  const origin = env.SITE_URL || url.origin;
+  const session = await stripe(env, 'POST', 'checkout/sessions', {
+    mode: 'subscription',
+    customer,
+    line_items: { 0: { quantity: 1, price_data: { currency: 'usd', unit_amount: plan * rate * 100, recurring: { interval: 'month' }, product_data: { name: `${plan}-Session Monthly Plan` } } } },
+    subscription_data: { billing_cycle_anchor: nextFirstUnix(), proration_behavior: 'create_prorations', description: `${a.name} — ${plan}-session plan`, metadata: { athlete_id: a.id, plan } },
+    metadata: { athlete_id: a.id, kind: 'plan', plan },
+    success_url: `${origin}/portal/athletes/${a.id}?msg=` + encodeURIComponent('Payment received! Your plan is active. It can take a few seconds to show.'),
+    cancel_url: `${origin}/portal/athletes/${a.id}`,
+  });
+  return redirect(session.url);
+}
+
+async function startOneTimeCheckout(env, url, user, a, kind) {
+  let amount, name;
+  if (kind === 'extra') {
+    if (a.status !== 'Active Member') throw new Error('Extra sessions are for members. Buy a single session instead.');
+    amount = a.plan_rate; name = 'Extra session (member rate)';
+  } else {
+    amount = SINGLE_PRICE; name = 'Single session';
+  }
+  const customer = await ensureCustomer(env, user);
+  const origin = env.SITE_URL || url.origin;
+  const session = await stripe(env, 'POST', 'checkout/sessions', {
+    mode: 'payment',
+    customer,
+    line_items: { 0: { quantity: 1, price_data: { currency: 'usd', unit_amount: amount * 100, product_data: { name: `${name} — ${a.name}` } } } },
+    payment_intent_data: { metadata: { athlete_id: a.id, kind } },
+    metadata: { athlete_id: a.id, kind, period: currentPeriod() },
+    success_url: `${origin}/portal/athletes/${a.id}/book?msg=` + encodeURIComponent('Payment received! Pick a time below.'),
+    cancel_url: `${origin}/portal/athletes/${a.id}`,
+  });
+  return redirect(session.url);
+}
+
+async function cancelPlan(env, a) {
+  if (!a.stripe_subscription_id) throw new Error('No active plan to cancel.');
+  const n = nowLocal();
+  const endsAt = nextFirstUnix(new Date(), n.day <= 25 ? 1 : 2);
+  await stripe(env, 'POST', `subscriptions/${a.stripe_subscription_id}`, { cancel_at: endsAt, proration_behavior: 'none' });
+  const endDate = new Date(endsAt * 1000).toISOString().slice(0, 10);
+  await run(env.DB, 'UPDATE athletes SET cancel_at = ? WHERE id = ?', formatDate(endDate, { month: 'long', day: 'numeric', year: 'numeric' }), a.id);
+  return redirect(`/portal/athletes/${a.id}?msg=` + encodeURIComponent(n.day <= 25 ? 'Your plan is cancelled and won\'t renew. You can use your sessions until the end of the month.' : 'Cancelled after the 25th, so next month is still charged. Your plan ends after next month.'));
+}
+
+// First-month sessions are prorated for the days left in the month
+export function proratedSessions(plan) {
+  const n = nowLocal();
+  const dim = daysInMonth(n.year, n.month);
+  const left = dim - n.day + 1;
+  return Math.max(1, Math.round((plan * left) / dim));
+}

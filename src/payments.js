@@ -1,0 +1,60 @@
+// Stripe webhook: keeps athlete status and sessions in sync with payments automatically
+import { one, run } from './db.js';
+import { verifyWebhook } from './stripe.js';
+import { PLANS, currentPeriod } from './schedule.js';
+import { proratedSessions } from './parent.js';
+
+export async function handleWebhook(request, env) {
+  const payload = await request.text();
+  if (!(await verifyWebhook(env, payload, request.headers.get('Stripe-Signature')))) return new Response('bad signature', { status: 400 });
+  const event = JSON.parse(payload);
+  const db = env.DB;
+  const obj = event.data.object;
+
+  // Record each payment once (Stripe may send the same event twice)
+  const already = async (id) => !!(await one(db, 'SELECT id FROM payments WHERE stripe_id = ?', id));
+
+  if (event.type === 'checkout.session.completed' && obj.payment_status === 'paid') {
+    const athleteId = +obj.metadata?.athlete_id;
+    const kind = obj.metadata?.kind;
+    const athlete = athleteId && (await one(db, 'SELECT * FROM athletes WHERE id = ?', athleteId));
+    if (!athlete || (await already(obj.id))) return ok();
+    await run(db, 'INSERT INTO payments (athlete_id, kind, amount, stripe_id) VALUES (?, ?, ?, ?)', athleteId, kind, obj.amount_total || 0, obj.id);
+
+    if (kind === 'plan') {
+      const plan = +obj.metadata.plan;
+      await run(db, "UPDATE athletes SET status = 'Active Member', plan = ?, plan_rate = ?, period = ?, sessions_allowed = ?, extra_credits = 0, stripe_subscription_id = ?, cancel_at = NULL WHERE id = ?",
+        plan, PLANS[plan], currentPeriod(), proratedSessions(plan), obj.subscription, athleteId);
+    } else if (kind === 'extra') {
+      if (athlete.period === currentPeriod()) await run(db, 'UPDATE athletes SET extra_credits = extra_credits + 1 WHERE id = ?', athleteId);
+      else await run(db, 'UPDATE athletes SET single_credits = single_credits + 1 WHERE id = ?', athleteId);
+    } else if (kind === 'single') {
+      await run(db, "UPDATE athletes SET single_credits = single_credits + 1, status = CASE WHEN status = 'Active Member' THEN status ELSE 'Session by Session' END WHERE id = ?", athleteId);
+    }
+    return ok();
+  }
+
+  // Monthly renewal on the 1st: new month, full sessions again
+  if (event.type === 'invoice.paid' && obj.billing_reason === 'subscription_cycle') {
+    const subId = obj.subscription || obj.parent?.subscription_details?.subscription;
+    const athlete = subId && (await one(db, 'SELECT * FROM athletes WHERE stripe_subscription_id = ?', subId));
+    if (!athlete || (await already(obj.id))) return ok();
+    await run(db, 'INSERT INTO payments (athlete_id, kind, amount, stripe_id) VALUES (?, ?, ?, ?)', athlete.id, 'renewal', obj.amount_paid || 0, obj.id);
+    await run(db, "UPDATE athletes SET status = 'Active Member', period = ?, sessions_allowed = plan, extra_credits = 0 WHERE id = ?", currentPeriod(), athlete.id);
+    return ok();
+  }
+
+  // Plan ended or payment failed for good → Inactive
+  if (event.type === 'customer.subscription.deleted') {
+    const athlete = await one(db, 'SELECT * FROM athletes WHERE stripe_subscription_id = ?', obj.id);
+    if (athlete) {
+      const next = athlete.single_credits > 0 ? 'Session by Session' : 'Inactive';
+      await run(db, 'UPDATE athletes SET status = ?, plan = NULL, plan_rate = NULL, stripe_subscription_id = NULL, cancel_at = NULL, sessions_allowed = 0, extra_credits = 0 WHERE id = ?', next, athlete.id);
+    }
+    return ok();
+  }
+
+  return ok();
+}
+
+const ok = () => new Response('ok');

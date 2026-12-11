@@ -5,6 +5,7 @@ import { page, esc, statusPill, redirect } from './html.js';
 import { stripe } from './stripe.js';
 import { parentCashBox, parentCashRequest } from './cash.js';
 import { parentBlueprint, AREAS, GRADE, METRICS } from './coaching.js';
+import { bookedAlert, cancelAlert, bookingForParent, confirmationBody, bookingIcs, CONFIRM_SHEET } from './notify.js';
 import { UI_CSS, UI_JS, shareBtn, ring, bigNumber, monthBars, spark, track, trendChart, videoTiles, tabsShell } from './parentui.js';
 import { PERF_START, hasReport, hasPerf, reportUpsell, perfUpsell, addonStatus, addonAction, checkoutParams } from './addons.js';
 import { logsSection } from './online.js';
@@ -128,6 +129,17 @@ export async function handleParent(request, env, url, user) {
       return redirect(`/portal/athletes/${athlete.id}?err=` + encodeURIComponent(e.message));
     }
   }
+
+  m = path.match(/^\/portal\/booked\/(\d+)$/);
+  if (m) {
+    const b = await bookingForParent(db, user, +m[1]);
+    if (!b) return redirect('/portal');
+    const ath = await one(db, 'SELECT * FROM athletes WHERE id = ?', b.athlete_id);
+    const left = b.status === 'booked' ? (await sessionBalance(db, ath)).total : 0;
+    return page({ title: 'Booked', user, tabs: TABS, active: '/portal/schedule', body: confirmationBody(b, left) });
+  }
+  m = path.match(/^\/portal\/bookings\/(\d+)\.ics$/);
+  if (m) { const b = await bookingForParent(db, user, +m[1]); return b ? bookingIcs(b) : redirect('/portal'); }
 
   m = path.match(/^\/portal\/bookings\/(\d+)\/cancel$/);
   if (m && method === 'POST') {
@@ -404,7 +416,8 @@ async function schedulePage(db, user, athleteId, w, flash, error) {
       else if (left <= 0) { cls = 'full'; label = 'Full'; disabled = true; }
       else if (!bal.total) { cls = 'view'; disabled = true; }
       if (mine[key] && !thisAthlete.has(key)) label += ` · ${esc(mine[key].join(', '))}`;
-      return `<form method="post" action="/portal/athletes/${a.id}/book"><input type="hidden" name="date" value="${d}"><input type="hidden" name="hour" value="${h}"><input type="hidden" name="w" value="${w}"><button class="slot ${cls}" ${disabled ? 'disabled' : ''}><b>${formatHour(h)}</b><small>${label}</small></button></form>`;
+      const uses = bal.planLeft > 0 && periodOf(d) === currentPeriod() ? `Uses 1 of ${bal.planLeft} plan session${bal.planLeft === 1 ? '' : 's'} left this month.` : `Uses 1 of ${bal.singleLeft} session${bal.singleLeft === 1 ? '' : 's'} you've paid for.`;
+      return `<form method="post" action="/portal/athletes/${a.id}/book" data-book data-name="${esc(a.name)}" data-when="${esc(formatDate(d, { weekday: 'long', month: 'short', day: 'numeric' }) + ' · ' + formatHour(h))}" data-uses="${esc(uses)}"><input type="hidden" name="date" value="${d}"><input type="hidden" name="hour" value="${h}"><input type="hidden" name="w" value="${w}"><button class="slot ${cls}" ${disabled ? 'disabled' : ''}><b>${formatHour(h)}</b><small>${label}</small></button></form>`;
     }).join('');
     return `<div class="card"><h3>${formatDate(d, { weekday: 'long', month: 'short', day: 'numeric' })}</h3><div class="slots">${slots}</div></div>`;
   }).join('');
@@ -421,7 +434,7 @@ ${await upcomingCard(db, user, 50, false)}
 ${picker}${info}
 <p class="muted" style="font-size:14px">Mon–Fri 1–10 PM · Sat 9 AM–2 PM · Up to ${CAPACITY} athletes per hour · Cancel or move up to ${CANCEL_HOURS} hours before.</p>
 <div class="row" style="margin-bottom:16px">${[0, 1, 2].map((i) => `<a class="btn small ${i === w ? '' : 'ghost'}" href="?a=${a.id}&w=${i}">${i === 0 ? 'This week' : i === 1 ? 'Next week' : 'In 2 weeks'}</a>`).join('')}</div>
-${dayHtml || '<p class="muted">No open days this week.</p>'}` });
+${dayHtml || '<p class="muted">No open days this week.</p>'}${CONFIRM_SHEET}` });
 }
 
 // ---------- Actions
@@ -451,13 +464,16 @@ async function bookSlot(db, a, f) {
     return fail('Sorry, that hour just filled up.');
   }
   if (source === 'single') await run(db, 'UPDATE athletes SET single_credits = single_credits - 1 WHERE id = ?', a.id);
-  return redirect(`${back}&msg=` + encodeURIComponent(`Booked ${a.name}: ${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })} at ${formatHour(hour)}.`));
+  const made = await one(db, "SELECT MAX(id) AS id FROM bookings WHERE athlete_id = ? AND date = ? AND hour = ? AND status = 'booked'", a.id, date, hour);
+  await bookedAlert(db, a, date, hour);
+  return redirect(`/portal/booked/${made.id}`);
 }
 
 export async function cancelBooking(db, b, back, byCoach = false) {
   const late = !byCoach && hoursUntil(b.date, b.hour) < CANCEL_HOURS;
   await run(db, "UPDATE bookings SET status = ?, cancelled_at = datetime('now') WHERE id = ?", late ? 'late_cancel' : 'cancelled', b.id);
   if (!late && b.source === 'single') await run(db, 'UPDATE athletes SET single_credits = single_credits + 1 WHERE id = ?', b.athlete_id);
+  if (!byCoach) { const ath = await one(db, 'SELECT name FROM athletes WHERE id = ?', b.athlete_id); await cancelAlert(db, ath ? ath.name : 'Athlete', b.date, b.hour, late); }
   return redirect(`${back}?msg=` + encodeURIComponent(late ? 'Cancelled. Because it was less than 12 hours away, the session still counts.' : 'Cancelled. The session is back in your balance.'));
 }
 

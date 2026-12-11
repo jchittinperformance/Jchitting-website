@@ -2,6 +2,7 @@
 import { one, all, run, getSetting, setSetting } from './db.js';
 import { randomToken, setPassword } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
+import { bookingAlertsCard, markBookingsSeen, newBookingCount, phoneAlertsCard, alertsAction } from './notify.js';
 import { cancelBooking } from './parent.js';
 import { businessPage, athletePayments } from './business.js';
 import { recordAndApply, pendingList, requestAction } from './cash.js';
@@ -25,9 +26,10 @@ export async function handleCoach(request, env, url, user) {
   const owners = String(env.COACH_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
   const isOwner = owners.includes(String(user.email || '').toLowerCase());
   const flash = q.get('msg'), error = q.get('err');
-  const P = (opts) => page({ user, tabs: isOwner ? OWNER_TABS : COACH_TABS, flash, error, ...opts });
+  const fresh = await newBookingCount(db, user);
+  const P = (opts) => page({ user, tabs: (isOwner ? OWNER_TABS : COACH_TABS).map(([h, l]) => [h, h === '/coach' && fresh ? `${l} · ${fresh}` : l]), flash, error, ...opts });
 
-  if (path === '/coach') return overview(db, P, isOwner);
+  if (path === '/coach') return overview(db, P, isOwner, user);
   if (path === '/coach/business') return isOwner ? businessPage(db, P, q) : redirect('/coach');
   if (path === '/coach/athletes') return athleteList(db, P, q, isOwner);
   if (path === '/coach/online' && method === 'GET') return coachOnlinePage(db, P);
@@ -46,6 +48,8 @@ export async function handleCoach(request, env, url, user) {
       const back = String(f.get('back') || '');
       return recordAndApply(db, f, /^\/coach\/(business|athletes\/\d+)$/.test(back) ? back : '/coach/business');
     }
+    if (path === '/coach/bookings-seen') { await markBookingsSeen(db, user); return redirect('/coach'); }
+    if (path === '/coach/settings/alerts') { if (!isOwner) return redirect('/coach?err=' + encodeURIComponent('Only JC can do that.')); const m2 = await alertsAction(db, f); return redirect('/coach/settings?msg=' + encodeURIComponent(m2 || 'Done.')); }
     const reqd = await requestAction(db, path, f);
     if (reqd) return reqd;
     if (path === '/coach/quick') return saveQuickNote(db, user, f);
@@ -132,7 +136,7 @@ export async function handleCoach(request, env, url, user) {
   return redirect('/coach');
 }
 
-async function overview(db, P, isOwner) {
+async function overview(db, P, isOwner, user) {
   const today = nowLocal().date;
   const rows = await all(db, "SELECT b.*, a.name, a.level, a.online FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", today);
   const byHour = {};
@@ -154,7 +158,7 @@ ${list.map((b) => `<div class="row" style="justify-content:space-between;border-
 <p class="muted">${formatDate(today, { weekday: 'long', month: 'long', day: 'numeric' })} · ${rows.length} athlete${rows.length === 1 ? '' : 's'} booked</p>
 <div class="row" style="margin-bottom:16px"><a class="btn small ghost" href="/coach/tests">Test day</a><a class="btn small ghost" href="/coach/grades">Grade the month</a></div>
 ${oc.review || oc.messages ? `<div class="alert"><a href="/coach/online">Online: ${oc.review} video${oc.review === 1 ? '' : 's'} to review · ${oc.messages} new message${oc.messages === 1 ? '' : 's'}</a></div>` : ''}
-${isOwner ? await pendingList(db, 'today') : ''}${await todayLists(db, isOwner)}
+${await bookingAlertsCard(db, user)}${isOwner ? await pendingList(db, 'today') : ''}${await todayLists(db, isOwner)}
 ${fresh.length ? `<div class="card"><h2>New sign-ups</h2><div class="scroll"><table><thead><tr><th>Athlete</th><th>Parent</th><th>Status</th></tr></thead><tbody>${fresh.map((a) => `<tr><td><a href="/coach/athletes/${a.id}">${esc(a.name)}</a>${a.age ? ` <span class="muted">(${a.age})</span>` : ''}</td><td>${esc(a.parent)}<br><span class="muted">${esc(a.phone || '')}</span></td><td>${statusPill(a.status)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
 ${hrs.length ? hourHtml : '<p class="muted">Closed today.</p>'}
 <p class="muted" style="font-size:14px">Tap ✓ Done after each session: a few taps and the note goes to the family. <a href="/coach/schedule">Other days →</a></p>` });
@@ -260,7 +264,7 @@ ${isOwner ? `<div class="card"><h2>Coaches</h2><p class="muted" style="font-size
 <div style="display:flex;flex-direction:column;gap:8px;margin:12px 0">${coaches.map((c) => `<div class="row" style="justify-content:space-between;align-items:center;border-bottom:1px solid #1e242b;padding:8px 0"><span>${esc(c.name)} · <span class="muted">${esc(c.email)}</span>${owners.includes(c.email) ? ' <span class="muted">(owner)</span>' : ''}</span>${isOwner && !owners.includes(c.email) ? `<form method="post" action="/coach/settings/remove-coach" onsubmit="return confirm('Remove coach access for ${esc(c.email)}?')"><input type="hidden" name="email" value="${esc(c.email)}"><button class="btn small ghost">Remove</button></form>` : ''}</div>`).join('')}</div>
 ${isOwner ? `<h3>Add a coach</h3><form method="post" action="/coach/settings/coach"><div class="row"><input name="name" placeholder="Coach name" style="flex:1;min-width:160px"><input name="email" type="email" placeholder="coach@email.com" style="flex:1;min-width:200px" required><button class="btn small">Add coach</button></div></form>
 <p class="muted" style="font-size:14px">You'll get a temporary password to send them. They log in at jchitting.com/portal/coach.</p>` : ''}</div>
-${await quickSettingsCard(db)}
+${isOwner ? await phoneAlertsCard(db) : ''}${await quickSettingsCard(db)}
 <div class="card"><h2>Reset a password</h2><form method="post" action="/coach/settings/reset" class="row"><input name="email" type="email" placeholder="parent@email.com" style="flex:1;min-width:200px" required><button class="btn small">Reset</button></form></div>` : ''}` });
 }
 

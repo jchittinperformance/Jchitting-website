@@ -83,6 +83,15 @@ iframe[title^="Map"]{min-height:220px!important;height:220px!important}
 .cmp td:first-child{padding-right:8px!important}.cmp{padding:16px 14px!important}.cmp>div:first-child{font-size:18px!important;margin-bottom:6px!important}
 }
 .t-short{display:none}@media (max-width:760px){.t-full{display:none}.t-short{display:inline}.cmp th:not(:first-child),.cmp td:not(:first-child){width:24%}}
+@media (max-width:760px){
+.tabbar.six{grid-template-columns:repeat(3,1fr)}
+.m-swipe{align-items:flex-start}
+#pricing [style*="background: #60C9E7; color: #000"][style*="padding: 8px 14px"],#pricing [style*="background: #fff; color: #000"][style*="padding: 8px 14px"]{font-size:15px!important;padding:6px 10px!important}
+section[style*="padding: 88px 24px 24px"]{padding-bottom:8px!important}
+footer img[alt="JC Hitting Performance logo"]{height:90px!important}
+footer{padding:36px 24px 24px!important;gap:22px!important}
+}
+@media (max-width:760px){[data-count],section[style*="background: #07090b"] [style*="clamp(30px, 7vw, 48px)"]{font-size:30px!important;white-space:nowrap}}
 </style>
 </head>
 <body>
@@ -146,9 +155,9 @@ iframe[title^="Map"]{min-height:220px!important;height:220px!important}
 <section style="border-top: 1px solid #1e242b; border-bottom: 1px solid #1e242b; background: #07090b">
 <div style="max-width: 1240px; margin: 0 auto; padding: 36px 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 24px 16px; text-align: center">
 <div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: clamp(30px, 7vw, 48px); color: #60C9E7; line-height: 1.1" data-count="500" data-suffix="+">500+</div><div style="font-size: 14px; color: #a8b3bd; text-transform: uppercase; letter-spacing: 1px; margin-top: 4px">Athletes trained</div></div>
-<div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: clamp(30px, 7vw, 48px); color: #60C9E7; line-height: 1.1" data-count="11" data-suffix="+">11+</div><div style="font-size: 14px; color: #a8b3bd; text-transform: uppercase; letter-spacing: 1px; margin-top: 4px">Years of pro playing experience on staff</div></div>
+<div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: clamp(30px, 7vw, 48px); color: #60C9E7; line-height: 1.1" data-count="11" data-suffix="+">11+</div><div style="font-size: 14px; color: #a8b3bd; text-transform: uppercase; letter-spacing: 1px; margin-top: 4px"><span class="t-full">Years of pro playing experience on staff</span><span class="t-short">Years pro experience</span></div></div>
 <div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: clamp(30px, 7vw, 48px); color: #60C9E7; line-height: 1.1">Since 2021</div><div style="font-size: 14px; color: #a8b3bd; text-transform: uppercase; letter-spacing: 1px; margin-top: 4px">Helping athletes</div></div>
-<div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: clamp(30px, 7vw, 48px); color: #60C9E7; line-height: 1.1">Youth → Pro</div><div style="font-size: 14px; color: #a8b3bd; text-transform: uppercase; letter-spacing: 1px; margin-top: 4px">From first swings to the big leagues</div></div>
+<div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: clamp(30px, 7vw, 48px); color: #60C9E7; line-height: 1.1">Youth → Pro</div><div style="font-size: 14px; color: #a8b3bd; text-transform: uppercase; letter-spacing: 1px; margin-top: 4px"><span class="t-full">From first swings to the big leagues</span><span class="t-short">Every level</span></div></div>
 </div>
 </section>
 
@@ -200,7 +209,7 @@ iframe[title^="Map"]{min-height:220px!important;height:220px!important}
 <p style="margin: 0; color: #fff; font-weight: 600">Within that individual approach, six principles guide every session.</p>
 </div>
 </div>
-<div class="m-swipe" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px">
+<div class="m-tabs" data-tabs="Timing|Hands|Trust it|Confidence|Adjust|Learn" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px">
 <div style="background: #0d1014; border: 1px solid #1e242b; border-radius: 12px; padding: 26px; display: flex; flex-direction: column; gap: 10px">
 <div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 40px; line-height: 1; color: #60C9E7">01</div>
 <h3 style="margin: 0; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 26px; line-height: 1.1; text-transform: uppercase">On time to attack</h3>
@@ -370,7 +379,7 @@ iframe[title^="Map"]{min-height:220px!important;height:220px!important}
 </div>
 </div>
 <details style="background: #0d1014; border: 1px solid #1e242b; border-radius: 12px; padding: 20px 24px">
-<summary style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 22px; letter-spacing: 1px; text-transform: uppercase">Membership policies <span style="color: #60C9E7">+</span></summary>
+<summary style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 22px; letter-spacing: 1px; text-transform: uppercase; display: flex; justify-content: space-between; align-items: center; gap: 12px; cursor: pointer">Membership policies <span style="color: #60C9E7">+</span></summary>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 28px 40px; margin-top: 20px"><div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; border-bottom: 2px solid #2a323b; padding-bottom: 8px; margin-bottom: 12px">Payment</div><ul style="margin: 0; padding-left: 20px; color: #c9d2da; font-size: 15px"><li style="margin: 0 0 8px">Memberships are prepaid by card on the 1st of each month.</li><li style="margin: 0 0 8px">Cash or Zelle is accepted if paid before the month's first session. Zelle: (786) 580-8385.</li><li style="margin: 0 0 8px">If a card is declined, payment by another card, Zelle or cash is required before the next session.</li><li style="margin: 0 0 8px">Joining mid-month: pay only the sessions left that month, at your plan's per-session price.</li><li style="margin: 0 0 8px">No refunds or transfers.</li></ul></div><div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; border-bottom: 2px solid #2a323b; padding-bottom: 8px; margin-bottom: 12px">Plans</div><ul style="margin: 0; padding-left: 20px; color: #c9d2da; font-size: 15px"><li style="margin: 0 0 8px">Plans can be changed at any time; that month you pay only the extra sessions.</li><li style="margin: 0 0 8px">Each athlete has their own plan and sessions. Siblings receive 10% off each additional athlete.</li><li style="margin: 0 0 8px">The report card ($29.99/month) adds progress, goals and analysis to the monthly plan.</li></ul></div><div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; border-bottom: 2px solid #2a323b; padding-bottom: 8px; margin-bottom: 12px">Your spot &amp; sessions</div><ul style="margin: 0; padding-left: 20px; color: #c9d2da; font-size: 15px"><li style="margin: 0 0 8px"><b>Every member has a home spot</b> (day and time) that stays theirs for as long as they are a member.</li><li style="margin: 0 0 8px">Home spots can be updated each month between the 20th and the 25th. Regulars (athletes who trained every week the month before) choose first.</li><li style="margin: 0 0 8px">Need a different day? Move a session to any open time that same week, up to 12 hours before, and keep your home spot.</li><li style="margin: 0 0 8px">Join the waitlist to get a text the moment a spot opens.</li><li style="margin: 0 0 8px">Cancellations require 12 hours' notice. Late cancellations and no-shows count as a used session.</li><li style="margin: 0 0 8px">If the facility cancels, the session is returned.</li></ul></div><div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; border-bottom: 2px solid #2a323b; padding-bottom: 8px; margin-bottom: 12px">Carry-over, pause &amp; cancel</div><ul style="margin: 0; padding-left: 20px; color: #c9d2da; font-size: 15px"><li style="margin: 0 0 8px">Unused sessions do not roll over.</li><li style="margin: 0 0 8px">Exception: sessions cancelled in advance for a valid reason (such as a game) move to next month (one month only). Next month you pay only what completes your plan.</li><li style="margin: 0 0 8px">Memberships may be paused; athletes resume where they left off.</li><li style="margin: 0 0 8px">Cancel any month by the 25th to avoid the next charge on the 1st.</li></ul></div></div>
 <p style="margin: 20px 0 0"><a href="/policies">Read the full policies, waiver and privacy page →</a></p>
 </details>
@@ -408,7 +417,7 @@ iframe[title^="Map"]{min-height:220px!important;height:220px!important}
 <a href="/portal/signup" style="text-align: center; background: #60C9E7; color: #000; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 17px; letter-spacing: 1px; text-transform: uppercase; padding: 12px 18px; border-radius: 6px; margin-top: 8px">Join Online Pro</a></div></div>
 <p style="margin: 0; color: #a8b3bd; font-size: 15px">Create an account, then choose your online plan in the athlete portal. Questions? <a href="sms:+17865808385">Text us</a>.</p>
 </div>
-<div style="flex: 1 1 400px; min-width: 0; background: #0d1014; border: 1px solid #1e242b; border-radius: 14px; padding: 28px; display: flex; flex-direction: column; gap: 6px">
+<div class="m-sample" style="flex: 1 1 400px; min-width: 0; background: #0d1014; border: 1px solid #1e242b; border-radius: 14px; padding: 28px; display: flex; flex-direction: column; gap: 6px">
 <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 2px solid #60C9E7">
 <div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 26px; text-transform: uppercase">Daily plan</div><div style="color: #a8b3bd; font-size: 14px">Sample plan</div></div>
 <img src="logo.png" alt="" style="height: 52px; width: auto">
@@ -486,7 +495,7 @@ iframe[title^="Map"]{min-height:220px!important;height:220px!important}
 <div style="background: #0d1014; border: 1px solid #1e242b; border-radius: 12px; padding: 22px 24px; display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 20px; line-height: 1.5; color: #fff; font-weight: 500">"My mission is to help every athlete <span style="color: #60C9E7; font-weight: 600">reach their full potential</span>: getting the most out of their abilities while building the strong character and mental toughness to trust themselves when it matters most."</p><div style="font-family: 'Oswald', sans-serif; font-weight: 600; font-size: 15px; letter-spacing: 2px; text-transform: uppercase; color: #a8b3bd">— JC</div></div>
 </div>
 </div>
-<div class="m-swipe" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px">
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px">
 <div style="background: #0d1014; border: 1px solid #1e242b; border-radius: 12px; padding: 20px; display: flex; gap: 18px; align-items: center"><div style="width: 72px; height: 72px; flex-shrink: 0; border-radius: 50%; background: #151a20; border: 2px solid #60C9E7; display: flex; align-items: center; justify-content: center; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 30px; color: #60C9E7">L</div><div><h3 style="margin: 0; font-family: 'Oswald', sans-serif; font-size: 28px; text-transform: uppercase">Coach Lucas</h3><p style="margin: 0; color: #a8b3bd; font-size: 16px">Hitting coach</p></div></div>
 <div style="background: #0d1014; border: 1px solid #1e242b; border-radius: 12px; padding: 20px; display: flex; gap: 18px; align-items: center"><div style="width: 72px; height: 72px; flex-shrink: 0; border-radius: 50%; background: #151a20; border: 2px solid #60C9E7; display: flex; align-items: center; justify-content: center; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 30px; color: #60C9E7">C</div><div><h3 style="margin: 0; font-family: 'Oswald', sans-serif; font-size: 28px; text-transform: uppercase">Coach Cleo</h3><div style="color: #60C9E7; font-weight: 600; font-size: 15px; margin-bottom: 4px">Cleulius Rondon · Hitting coach</div><p style="margin: 0; color: #a8b3bd; font-size: 16px">8 years of professional baseball in the minor leagues with the Boston Red Sox, Chicago White Sox, Atlanta Braves and Miami Marlins organizations.</p></div></div>
 </div>
@@ -576,7 +585,7 @@ iframe[title^="Map"]{min-height:220px!important;height:220px!important}
 <div>2469 W 80th Street, Hialeah, FL</div>
 <div><a href="tel:+17865808385" style="text-decoration: none">(786) 580-8385</a> · <a href="mailto:jc@jchitting.com" style="text-decoration: none">jc@jchitting.com</a></div>
 </div>
-<div style="display: flex; flex-direction: column; gap: 8px">
+<div class="m-hide" style="display: flex; flex-direction: column; gap: 8px">
 <div style="color: #fff; font-weight: 600">Hours</div>
 <div>Mon–Fri: 1:00 PM – 10:00 PM</div>
 <div>Saturday: 9:00 AM – 2:00 PM</div>
@@ -631,7 +640,7 @@ document.querySelectorAll('.m-sample').forEach(function(card){
 var mq=window.matchMedia('(max-width: 760px)');
 function label(card,i,names){var num=('0'+(i+1)).slice(-2);if(names&&names[i])return '<b>'+num+'</b>'+names[i];var h=card.querySelector('h3');var t=h?h.textContent.trim():'';t=t.replace(/^step\s*\d+\s*/i,'');if(t.length>14)t=t.split(/[ \/]/)[0];return '<b>'+num+'</b>'+t;}
 document.querySelectorAll('.m-tabs').forEach(function(box){
-  var names=(box.getAttribute('data-tabs')||'').split('|').filter(Boolean),cards=[].slice.call(box.children),bar=document.createElement('div');bar.className='tabbar';bar.setAttribute('role','tablist');
+  var names=(box.getAttribute('data-tabs')||'').split('|').filter(Boolean),cards=[].slice.call(box.children),bar=document.createElement('div');bar.className='tabbar';bar.setAttribute('role','tablist');if(cards.length>4)bar.classList.add('six');
   cards.forEach(function(c,i){var b=document.createElement('button');b.type='button';b.setAttribute('role','tab');b.innerHTML=label(c,i,names);b.addEventListener('click',function(){show(i)});bar.appendChild(b);});
   function show(i){cards.forEach(function(c,j){c.classList.toggle('active',j===i)});[].forEach.call(bar.children,function(b,j){b.setAttribute('aria-selected',j===i?'true':'false')});}
   function apply(){if(mq.matches){if(!bar.parentNode)box.parentNode.insertBefore(bar,box);box.classList.add('on');show(0);}else{if(bar.parentNode)bar.remove();box.classList.remove('on');cards.forEach(function(c){c.classList.remove('active')});}}

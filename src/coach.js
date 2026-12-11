@@ -280,13 +280,54 @@ async function schedule(db, P, date, isOwner, user) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) date = nowLocal().date;
   const seen = await seenAt(db, user);
   const today = nowLocal().date;
-  const mon = mondayOf(date);
-  const week = [...Array(7)].map((_, i) => addDays(mon, i));
-  const wk = {};
-  for (const r of await all(db, "SELECT date, COUNT(*) AS n, SUM(created_at > ?) AS fresh FROM bookings WHERE date BETWEEN ? AND ? AND status IN ('booked','attended','no_show') GROUP BY date", seen, mon, week[6])) wk[r.date] = r;
-  const strip = `<style>.wk{display:grid;grid-template-columns:auto repeat(7,1fr) auto;gap:4px;align-items:stretch;margin:0 0 8px}.wk a{display:flex;flex-direction:column;align-items:center;justify-content:center;text-decoration:none;color:#fff;background:#0d1014;border:1px solid #1e242b;border-radius:10px;padding:8px 2px;position:relative;min-width:0}.wk a small{font-size:11px;color:#a8b3bd;text-transform:uppercase}.wk a b{font:700 19px Oswald,sans-serif;line-height:1.1}.wk a i{font-style:normal;font-size:11px;color:#60C9E7}.wk a.on{background:#60C9E7;border-color:#60C9E7;color:#000}.wk a.on small,.wk a.on i{color:#000}.wk a.td{border-color:#60C9E7}.wk a.off{opacity:.45}.wk a .nd{position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%;background:#aab4ff}.wk .ar{padding:8px 6px;color:#60C9E7;font-size:20px}</style>
-<div class="wk"><a class="ar" href="?date=${addDays(mon, -7)}" aria-label="Previous week">‹</a>${week.map((d) => { const r = wk[d]; const closed = !hoursFor(d).length; return `<a href="?date=${d}" class="${d === date ? 'on' : ''}${d === today ? ' td' : ''}${closed ? ' off' : ''}"${d === date ? ' aria-current="date"' : ''}><small>${formatDate(d, { weekday: 'short' })}</small><b>${+d.slice(8)}</b><i>${closed ? '—' : r ? r.n : '0'}</i>${r && r.fresh ? '<span class="nd" title="New bookings"></span>' : ''}</a>`; }).join('')}<a class="ar" href="?date=${addDays(mon, 7)}" aria-label="Next week">›</a></div>
-<div class="row" style="justify-content:space-between;margin-bottom:12px"><span class="muted" style="font-size:14px">Week of ${formatDate(mon, { month: 'long', day: 'numeric' })} · ${week.reduce((n, d) => n + (wk[d] ? wk[d].n : 0), 0)} sessions</span>${mondayOf(today) !== mon ? `<a class="btn small ghost" href="?date=${today}">This week</a>` : ''}</div>`;
+  // Month calendar: Monday-first squares with each hour's x/4 and the athletes' names
+  const first = date.slice(0, 8) + '01';
+  const [yy, mm] = date.split('-').map(Number);
+  const dim = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  const gridStart = mondayOf(first);
+  const gridEnd = addDays(mondayOf(addDays(first, dim - 1)), 6);
+  const cells = [];
+  for (let d = gridStart; d <= gridEnd; d = addDays(d, 1)) cells.push(d);
+  const monthRows = await all(db, "SELECT b.date, b.hour, b.created_at, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date BETWEEN ? AND ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", gridStart, gridEnd);
+  const monthClosed = await all(db, 'SELECT date, hour FROM closures WHERE date BETWEEN ? AND ?', gridStart, gridEnd);
+  const byDay = {};
+  for (const r of monthRows) ((byDay[r.date] ||= {})[r.hour] ||= []).push(r);
+  const prevMonth = mm === 1 ? `${yy - 1}-12-01` : `${yy}-${String(mm - 1).padStart(2, '0')}-01`;
+  const nextMonth = mm === 12 ? `${yy + 1}-01-01` : `${yy}-${String(mm + 1).padStart(2, '0')}-01`;
+  const fillCls = (n) => (n >= CAPACITY ? 'f4' : n >= CAPACITY - 1 ? 'f3' : 'f1');
+  const firstName = (n) => String(n).split(' ')[0];
+  const monthTotal = monthRows.filter((r) => r.date.slice(0, 7) === date.slice(0, 7)).length;
+  const strip = `<style>
+.calh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:0 0 10px}.calh h2{margin:0}.calh .ar{font-size:22px;padding:6px 14px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-bottom:6px}
+.cal .wd{text-align:center;font-size:11px;color:#a8b3bd;text-transform:uppercase;letter-spacing:1px;padding:2px 0}
+.cal a.d{display:flex;flex-direction:column;min-height:64px;background:#0d1014;border:1px solid #1e242b;border-radius:10px;padding:5px;color:#fff;text-decoration:none;position:relative;overflow:hidden;min-width:0}
+.cal a.d.out{opacity:.35}.cal a.d.closed{background:#070809}.cal a.d.on{border-color:#60C9E7;box-shadow:0 0 0 2px #60C9E7 inset}.cal a.d.td .n{background:#60C9E7;color:#000;border-radius:6px;padding:0 5px}
+.cal .n{font:700 16px Oswald,sans-serif;align-self:flex-start;line-height:1.3}
+.cal .tot{font-size:11px;color:#a8b3bd;margin-top:auto}
+.cal .bars{display:flex;gap:2px;margin-top:4px}.cal .bars i{flex:1;height:5px;border-radius:2px;background:#1e242b}.cal .bars i.f1{background:#2b8fae}.cal .bars i.f3{background:#e0a03a}.cal .bars i.f4{background:#e07a7a}
+.cal .hl{display:none}.cal .nd{position:absolute;top:6px;right:6px;width:8px;height:8px;border-radius:50%;background:#aab4ff}
+.cal .cl{font-size:10px;color:#a8b3bd;margin-top:auto}
+@media (min-width:700px){.cal{gap:6px}.cal a.d{min-height:118px;padding:7px}.cal .bars,.cal .tot{display:none}.cal .hl{display:block;margin-top:4px}
+.cal .hl div{font-size:12.5px;line-height:1.3;margin:0 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.cal .hl b{font-weight:700}.cal .hl .c{font-weight:700;padding:0 4px;border-radius:4px;margin-left:3px}
+.cal .hl .c.f1{background:#0f2a33;color:#60C9E7}.cal .hl .c.f3{background:#2a2410;color:#f0d27a}.cal .hl .c.f4{background:#3a1416;color:#ffb4b4}.cal .hl span.nm{display:block;color:#c9d2da;overflow:hidden;text-overflow:ellipsis}}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:#a8b3bd;margin:0 0 14px}.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+</style>
+<div class="calh"><a class="btn small ghost ar" href="?date=${prevMonth}" aria-label="Previous month">‹</a><h2>${formatDate(first, { month: 'long', year: 'numeric' })}</h2><a class="btn small ghost ar" href="?date=${nextMonth}" aria-label="Next month">›</a></div>
+<div class="cal">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((w) => `<div class="wd">${w}</div>`).join('')}
+${cells.map((d) => {
+    const hrsD = hoursFor(d), day = byDay[d] || {};
+    const closedAll = !hrsD.length || monthClosed.some((c) => c.date === d && c.hour == null);
+    const total = Object.values(day).reduce((n, l) => n + l.length, 0);
+    const fresh = Object.values(day).some((l) => l.some((r) => seen && r.created_at > seen));
+    const hoursWith = Object.keys(day).map(Number).sort((x, y) => x - y);
+    const cls = ['d', d.slice(0, 7) !== date.slice(0, 7) ? 'out' : '', d === date ? 'on' : '', d === today ? 'td' : '', closedAll ? 'closed' : ''].filter(Boolean).join(' ');
+    return `<a class="${cls}" href="?date=${d}"${d === date ? ' aria-current="date"' : ''} aria-label="${esc(formatDate(d, { weekday: 'long', month: 'long', day: 'numeric' }))}: ${total} session${total === 1 ? '' : 's'}"><span class="n">${+d.slice(8)}</span>${fresh ? '<span class="nd"></span>' : ''}
+${closedAll ? `<span class="cl">${hrsD.length ? 'Closed' : ''}</span>` : `<div class="bars">${hrsD.map((h) => `<i class="${day[h] ? fillCls(day[h].length) : ''}"></i>`).join('')}</div>${total ? `<span class="tot"><b style="color:#fff;font-size:13px">${total}</b></span>` : ''}
+<div class="hl">${hoursWith.map((h) => `<div><b>${formatHour(h).replace(':00', '').replace(' ', '')}</b><span class="c ${fillCls(day[h].length)}">${day[h].length}/${CAPACITY}</span><span class="nm">${esc(day[h].map((r) => firstName(r.name)).join(', '))}</span></div>`).join('')}</div>`}</a>`;
+  }).join('')}</div>
+<div class="legend"><span><i style="background:#2b8fae"></i>Open spots</span><span><i style="background:#e0a03a"></i>${CAPACITY - 1}/${CAPACITY}</span><span><i style="background:#e07a7a"></i>Full</span><span><i style="background:#aab4ff;border-radius:50%"></i>New booking</span><span>${monthTotal} sessions this month</span></div>
+${date.slice(0, 7) !== today.slice(0, 7) || date !== today ? `<p style="margin:0 0 10px"><a href="?date=${today}">Go to today</a></p>` : ''}`;
   const rows = await all(db, "SELECT b.*, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", date);
   const closures = await all(db, 'SELECT * FROM closures WHERE date = ?', date);
   const allDay = closures.find((c) => c.hour == null);
@@ -303,7 +344,7 @@ ${list.map((b) => `<div class="row" style="justify-content:space-between;border-
   return P({ title: 'Schedule', active: '/coach/schedule', body: `
 <h1>Schedule</h1>
 ${strip}
-<h2>${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
+<h2 id="day" style="scroll-margin-top:10px">${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</h2><script>if(innerWidth<700&&/[?&]date=/.test(location.search))document.getElementById('day').scrollIntoView()</script>
 ${hrs.length ? hourHtml : '<p class="muted">Closed this day.</p>'}
 <form method="get" class="row" style="margin:4px 0 16px"><span class="muted" style="font-size:14px">Jump to a date</span><input type="date" name="date" value="${date}" onchange="this.form.submit()" style="max-width:200px"></form>
 ${closures.length ? `<div class="card"><h3>Closed times</h3>${closures.map((c) => `<div class="row" style="justify-content:space-between"><span>${c.hour == null ? 'All day' : formatHour(c.hour)}${c.reason ? ` · ${esc(c.reason)}` : ''}</span>${isOwner ? `<form class="inline" method="post" action="/coach/closures/${c.id}/delete"><button class="btn small ghost">Reopen</button></form>` : ''}</div>`).join('')}</div>` : ''}

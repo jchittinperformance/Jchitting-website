@@ -136,9 +136,9 @@ export function videoTiles(list, fmt) {
 }
 
 // Tabs: [{id, label, html, dot}]
-export function tabsShell(key, tabs, def) {
+export function tabsShell(key, tabs, def, force = def === 'plan') {
   const list = tabs.filter((t) => t.html);
-  return `<div class="ptabs" role="tablist" data-key="${esc(key)}" data-default="${esc(def)}">${list.map((t) => `<button type="button" role="tab" data-tab="${t.id}">${esc(t.label)}${t.dot ? '<span class="dot"></span>' : ''}</button>`).join('')}</div>
+  return `<div class="ptabs" role="tablist" data-key="${esc(key)}" data-default="${esc(def)}" data-force="${force ? 1 : 0}">${list.map((t) => `<button type="button" role="tab" data-tab="${t.id}">${esc(t.label)}${t.dot ? '<span class="dot"></span>' : ''}</button>`).join('')}</div>
 ${list.map((t) => `<section class="pp" role="tabpanel" data-panel="${t.id}">${t.html}</section>`).join('')}`;
 }
 
@@ -156,7 +156,7 @@ function count(root){root.querySelectorAll('[data-count]').forEach(function(el){
 if(bar){bar.addEventListener('click',function(e){var b=e.target.closest('[data-tab]');if(b)show(b.dataset.tab,true)});
 document.addEventListener('click',function(e){var j=e.target.closest('[data-go]');if(j){e.preventDefault();show(j.dataset.go,true)}});
 var st=null;try{st=sessionStorage.getItem('tab:'+bar.dataset.key)}catch(e){}
-var h=location.hash.slice(1);var force=bar.dataset.default==='plan';
+var h=location.hash.slice(1);var force=bar.dataset.force==='1';
 show((h&&bar.querySelector('[data-tab="'+h+'"]'))?h:(!force&&st&&bar.querySelector('[data-tab="'+st+'"]'))?st:bar.dataset.default);}
 var pc=document.querySelector('.pc');if(pc){pc.classList.add('on-show');count(pc)}
 

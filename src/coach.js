@@ -7,7 +7,9 @@ import { SW_JS, MANIFEST, saveSubscription, removeSubscription, sendPush } from 
 import { cancelBooking } from './parent.js';
 import { businessPage, athletePayments } from './business.js';
 import { recordAndApply, pendingList, requestAction } from './cash.js';
-import { coachTools, coachToolsAction, todayLists } from './coaching.js';
+import { coachToolsAction, todayLists } from './coaching.js';
+import { coachSections, COACH_UI_CSS } from './coachui.js';
+import { UI_CSS, UI_JS, tabsShell } from './parentui.js';
 import { coachAddonPills } from './addons.js';
 import { quickNotePage, saveQuickNote, testDayPage, saveTestDay, gradesPage, saveGrades, quickSettingsCard, saveQuickSettings, templatePicker } from './quick.js';
 import { coachOnlineCard, coachOnlineAction, coachOnlinePage, onlineCounts, onlinePill } from './online.js';
@@ -213,41 +215,65 @@ async function athleteDetail(db, P, id, isOwner, openPay = false) {
   const a = await one(db, 'SELECT a.*, u.name AS parent, u.phone, u.email, u.heard_from FROM athletes a JOIN users u ON u.id = a.parent_id WHERE a.id = ?', id);
   if (!a) return redirect('/coach/athletes');
   const bal = await sessionBalance(db, a);
-  const today = nowLocal().date;
+  const today = nowLocal().date, period = currentPeriod();
   const bookings = await all(db, 'SELECT * FROM bookings WHERE athlete_id = ? ORDER BY date DESC, hour DESC LIMIT 30', id);
   const todays = bookings.find((b) => b.date === today && b.status === 'booked');
+  const next = [...bookings].reverse().find((b) => b.status === 'booked' && b.date >= today);
   const notes = await all(db, 'SELECT * FROM notes WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 30', id);
-  return P({ title: a.name, active: '/coach/athletes', body: `
-<p><a href="/coach/athletes">← Athletes</a></p>
-<div class="row" style="justify-content:space-between"><h1 style="margin:0">${esc(a.name)}</h1><span>${statusPill(a.status, a.reviewed)}${onlinePill(a)}${coachAddonPills(a)}</span></div>
-<p class="muted">${[a.age ? `Age ${a.age}` : '', a.dob ? `Born ${esc(a.dob)}` : '', a.grad_year ? `Class of ${a.grad_year}` : '', a.bats ? `Bats ${a.bats === 'R' ? 'right' : a.bats === 'L' ? 'left' : 'switch'}` : '', esc(a.level || '')].filter(Boolean).join(' · ')}</p>
-<p>${a.media_consent ? '<span class="pill active">✓ Photo/video OK to post</span>' : '<span class="pill inactive">No photo/video consent</span>'}${a.heard_from ? ` <span class="muted">· Heard about us: ${esc(a.heard_from)}</span>` : ''}</p>
-${isOwner ? `<div class="grid">
-<div class="card"><h3>Parent</h3><p>${esc(a.parent)}<br><a href="tel:${esc(a.phone || '')}">${esc(a.phone || '')}</a><br><a href="mailto:${esc(a.email)}">${esc(a.email)}</a></p></div>
-<div class="card"><h3>Plan</h3><p>${a.plan ? `${a.plan} sessions / month${a.cancel_at ? ` · ends ${esc(a.cancel_at)}` : ''}` : 'No plan'}</p><p class="muted">${bal.total} session${bal.total === 1 ? '' : 's'} left to book</p>
-<form method="post" action="/coach/athletes/${a.id}/credit" onsubmit="return confirm('Add 1 single session (paid in cash)?')"><button class="btn small ghost">+1 session (paid in person)</button></form></div>
-<div class="card"><h3>Status</h3><form method="post" action="/coach/athletes/${a.id}/status" class="row"><select name="status" style="flex:1">${STATUSES.map((s) => `<option ${s === a.status ? 'selected' : ''}>${s}</option>`).join('')}</select><button class="btn small">Save</button></form>
-<p class="muted" style="font-size:14px">Status updates automatically with payments. Change it here only for special cases.</p>
-${a.reviewed ? '' : `<form method="post" action="/coach/athletes/${a.id}/reviewed"><button class="btn small">Mark as reviewed</button></form>`}</div>
-</div>
-` + await athletePayments(db, { ...a, _openPay: openPay }) : `<div class="card"><h3>Sessions</h3><p>${a.plan ? `${a.plan}-session plan` : a.status === 'Session by Session' ? 'Pay as you go' : 'No plan'} · ${bal.total} left to book</p></div>`}
-<p><a class="btn" href="/coach/quick?a=${a.id}">Quick session note</a></p>
-<details class="card"><summary style="cursor:pointer;font-weight:600">${a.online ? 'Full note or video review' : 'Full session note'}</summary>
-<form method="post" action="/coach/athletes/${a.id}/note">
-${todays ? `<input type="hidden" name="booking_id" value="${todays.id}">` : ''}
+  const doneMonth = bookings.filter((b) => b.period === period && b.status === 'attended').length;
+  const doneAll = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND status = 'attended'", id)).n;
+  const S = await coachSections(db, a, isOwner);
+  const noteHref = todays ? `/coach/quick?b=${todays.id}` : `/coach/quick?a=${a.id}`;
+  const meta = [a.age ? `Age ${a.age}` : '', a.grad_year ? `Class of ${a.grad_year}` : '', a.bats ? `Bats ${a.bats === 'R' ? 'R' : a.bats === 'L' ? 'L' : 'S'}` : '', esc(a.level || '')].filter(Boolean).join(' · ');
+
+  const header = `<p style="margin:0 0 10px"><a href="/coach/athletes">← Athletes</a></p><div class="pc"><div class="pc-top"><div><h1>${esc(a.name)}</h1><div style="margin-top:6px">${statusPill(a.status, a.reviewed)}${onlinePill(a)}${coachAddonPills(a)}</div></div></div>
+<p class="muted" style="margin:10px 0 0;position:relative;font-size:14px">${meta}${meta ? ' · ' : ''}${a.media_consent ? '✓ OK to post' : 'No photo/video consent'}</p>
+<p class="pc-next" style="margin:8px 0 0;position:relative">${todays ? `<b>Today ${formatHour(todays.hour)}</b>` : next ? `Next: <b>${formatDate(next.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(next.hour)}</b>` : 'No session booked'} · ${doneMonth} done this month · ${bal.total} left to book</p>
+<div class="qa"><a class="p" href="${noteHref}"><i>✓</i>Session note</a><button type="button" data-go="report"><i>★</i>Grade</button><button type="button" data-go="data"><i>⚡</i>Test</button><button type="button" data-go="plan"><i>☰</i>Plan</button></div></div>`;
+
+  const notesList = notes.length ? `<div class="nl">${notes.map((n, i) => `<details${i === 0 ? ' open' : ''}><summary><div><b>${formatDate(n.date, { weekday: 'short', month: 'short', day: 'numeric' })}</b>${n.coach ? ` <span class="muted" style="font-size:14px">· ${esc(n.coach)}</span>` : ''}<small>${esc(n.worked_on || n.cues || '')}</small></div></summary><div class="nb">
+${n.worked_on ? `<p><b>Worked on:</b> ${esc(n.worked_on)}</p>` : ''}${n.cues ? `<p><b>Cue:</b> ${esc(n.cues)}</p>` : ''}${n.homework ? `<p><b>Homework:</b> ${esc(n.homework)}</p>` : ''}${n.video_url ? `<p><a href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch video</a></p>` : ''}</div></details>`).join('')}</div>` : '<p class="muted" style="margin:0">No notes yet.</p>';
+
+  const todo = [S.needsBlueprint && a.status === 'Active Member' ? ['plan', 'Write the swing blueprint', 'Takes a minute with the tap suggestions'] : null, S.needsGrades ? ['report', `Grade ${formatDate(period + '-01', { month: 'long' })}`, 'Pre-filled from last month'] : null].filter(Boolean);
+  const overview = `${todo.map(([t, h, s]) => `<button class="jump" data-go="${t}" style="border-color:#5a4b1c;background:#17140a"><div><b>${h}</b><br><span>${s}</span></div></button>`).join('')}
+<div class="card" style="margin-top:${todo.length ? '8px' : '0'}"><div class="mini"><div><b data-count="${doneMonth}">${doneMonth}</b><span>Done this month</span></div><div><b data-count="${bal.total}">${bal.total}</b><span>Left to book</span></div><div><b data-count="${doneAll}">${doneAll}</b><span>Total sessions</span></div></div></div>
+${S.snapshot}
+${notes[0] ? `<button class="jump" data-go="notes"><div><b>Last note · ${formatDate(notes[0].date, { month: 'short', day: 'numeric' })}</b><br><span>${esc((notes[0].worked_on || notes[0].cues || '').slice(0, 90))}</span></div></button>` : ''}
+<div style="margin-top:14px">${S.flagsHtml}</div>`;
+
+  const notesTab = `<a class="btn" style="width:100%;text-align:center;margin-bottom:12px" href="${noteHref}">✓ Quick session note</a>
+<details class="card"><summary style="cursor:pointer;font-weight:600">${a.online ? 'Full note or video review' : 'Write a full note instead'}</summary>
+<form method="post" action="/coach/athletes/${a.id}/note">${todays ? `<input type="hidden" name="booking_id" value="${todays.id}">` : ''}
 <label for="date">Date</label><input id="date" name="date" type="date" value="${today}">
 <label for="worked_on">What we worked on</label><textarea id="worked_on" name="worked_on"></textarea>
 <label for="cues">Cues</label><input id="cues" name="cues">
 <label for="homework">Homework drills</label><input id="homework" name="homework">
 <label for="video_url">Video link (optional)${a.status === 'Active Member' || a.online ? '' : ' <span class="muted" style="font-weight:400">· pay-as-you-go families don\'t see videos</span>'}</label><input id="video_url" name="video_url" type="url" placeholder="https://">
 <div style="margin-top:16px"><button class="btn">Save note</button></div></form></details>
-${await coachTools(db, a, isOwner)}
-<div id="online" style="scroll-margin-top:90px">${isOwner || a.online ? await coachOnlineCard(db, a, isOwner) : ''}</div>
-${a.online ? '' : `<div class="card"><h2>Training plan</h2><p class="muted" style="font-size:14px">The athlete's individual plan: focus, drills and reps. The family sees it on their portal.${a.status === 'Active Member' ? '' : ' Pay-as-you-go athletes don\'t see it.'}</p>
-<form method="post" action="/coach/athletes/${a.id}/routine">${await templatePicker(db)}<label>Plan</label><textarea name="routine" rows="8" placeholder="This month's focus, drills, reps…">${esc(a.routine || '')}</textarea><div style="margin-top:10px"><button class="btn small">Save training plan</button></div></form>${a.routine_updated ? `<p class="muted" style="font-size:13px">Updated ${formatDate(a.routine_updated)}</p>` : ''}</div>`}
+<div class="card"><h2>Notes</h2>${notesList}</div>
+<details class="card"><summary style="cursor:pointer;font-weight:600">Session history (${bookings.length})</summary><div class="scroll"><table><tbody>${bookings.map((b) => `<tr><td>${formatDate(b.date)}</td><td>${formatHour(b.hour)}</td><td>${esc(b.status.replace('_', ' '))}</td><td class="muted">${esc(b.source)}</td></tr>`).join('') || '<tr><td class="muted">No sessions yet.</td></tr>'}</tbody></table></div></details>`;
 
-<div class="card"><h2>Notes</h2>${notes.map((n) => `<div class="note"><b>${formatDate(n.date)}</b> <span class="muted">· ${esc(n.coach || '')}</span>${n.worked_on ? `<p>${esc(n.worked_on)}</p>` : ''}${n.cues ? `<p class="muted">Cues: ${esc(n.cues)}</p>` : ''}${n.homework ? `<p class="muted">Homework: ${esc(n.homework)}</p>` : ''}${n.video_url ? `<a href="${esc(n.video_url)}" target="_blank" rel="noopener">Video</a>` : ''}</div>`).join('') || '<p class="muted">No notes yet.</p>'}</div>
-<div class="card scroll"><h2>Sessions</h2><table><tbody>${bookings.map((b) => `<tr><td>${formatDate(b.date)}</td><td>${formatHour(b.hour)}</td><td>${esc(b.status.replace('_', ' '))}</td><td class="muted">${esc(b.source)}</td></tr>`).join('') || '<tr><td class="muted">No sessions yet.</td></tr>'}</tbody></table></div>` });
+  const planTab = `${a.online ? '' : `<div class="card"><h2>Training plan</h2><p class="muted" style="font-size:14px">Pick a template, adjust, save. The family sees it on their portal.${a.status === 'Active Member' ? '' : ' Pay-as-you-go athletes don\'t see it.'}</p>
+<form method="post" action="/coach/athletes/${a.id}/routine">${await templatePicker(db)}<label>Plan</label><textarea name="routine" rows="8" placeholder="This month's focus, drills, reps…">${esc(a.routine || '')}</textarea><div style="margin-top:10px"><button class="btn small">Save training plan</button></div></form>${a.routine_updated ? `<p class="muted" style="font-size:13px;margin-bottom:0">Updated ${formatDate(a.routine_updated)}</p>` : ''}</div>`}${S.bpHtml}`;
+
+  const account = isOwner ? `<div class="card"><h2>Parent</h2><div class="sumrow"><b>${esc(a.parent)}</b><span><a href="sms:${esc(a.phone || '')}">Text</a> · <a href="tel:${esc(a.phone || '')}">Call</a></span></div><div class="sumrow"><span class="muted">${esc(a.phone || '')}</span><a href="mailto:${esc(a.email)}">${esc(a.email)}</a></div>${a.heard_from ? `<p class="muted" style="font-size:13px;margin:8px 0 0">Heard about us: ${esc(a.heard_from)}${a.dob ? ` · Born ${esc(a.dob)}` : ''}</p>` : ''}</div>
+<div class="card"><h2>Plan &amp; status</h2><div class="sumrow"><span>${a.plan ? `${a.plan} sessions / month${a.cancel_at ? ` · ends ${esc(a.cancel_at)}` : ''}` : 'No plan'}</span><span class="muted">${bal.total} left to book</span></div>
+<form method="post" action="/coach/athletes/${a.id}/credit" onsubmit="return confirm('Add 1 single session (paid in cash)?')" style="margin:10px 0"><button class="btn small ghost">+1 session (paid in person)</button></form>
+<form method="post" action="/coach/athletes/${a.id}/status" class="row"><select name="status" style="flex:1">${STATUSES.map((s) => `<option ${s === a.status ? 'selected' : ''}>${s}</option>`).join('')}</select><button class="btn small">Save</button></form>
+<p class="muted" style="font-size:13px">Status updates automatically with payments. Change it only for special cases.</p>
+${a.reviewed ? '' : `<form method="post" action="/coach/athletes/${a.id}/reviewed"><button class="btn small">Mark as reviewed</button></form>`}</div>
+${await athletePayments(db, { ...a, _openPay: openPay })}` : '';
+  const onlineTab = isOwner || a.online ? `<div id="online">${await coachOnlineCard(db, a, isOwner)}</div>` : '';
+
+  return P({ title: a.name, active: '/coach/athletes', body: UI_CSS + COACH_UI_CSS + header + tabsShell(`c${a.id}`, [
+    { id: 'overview', label: 'Overview', html: overview, dot: S.flagCount > 0 },
+    { id: 'notes', label: 'Notes', html: notesTab },
+    { id: 'report', label: 'Goals & grades', html: S.reportHtml, dot: S.needsGrades },
+    { id: 'data', label: 'Data', html: S.dataHtml },
+    { id: 'plan', label: 'Plan', html: planTab, dot: S.needsBlueprint && a.status === 'Active Member' },
+    { id: 'online', label: 'Online', html: a.online ? onlineTab : '' },
+    { id: 'account', label: 'Account', html: account + (a.online ? '' : onlineTab), dot: !a.reviewed },
+  ], openPay ? 'account' : 'overview', openPay) + UI_JS });
 }
 
 async function schedule(db, P, date, isOwner, user) {

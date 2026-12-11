@@ -4,6 +4,7 @@ import { esc, redirect } from './html.js';
 import { nowLocal, formatDate, formatHour, currentPeriod } from './schedule.js';
 import { METRICS, AREAS, GRADE } from './coaching.js';
 import { hasReport } from './addons.js';
+import { gradeTaps, ideas, COMMENT_IDEAS, COACH_UI_CSS } from './coachui.js';
 
 // Drill library from JC's Daily Plan app (stations → drills)
 export const DEFAULT_DRILLS = {
@@ -50,24 +51,48 @@ export async function quickNotePage(db, P, q) {
   const a = b ? { id: b.athlete_id, name: b.name, level: b.level, status: b.status, online: b.online } : (q.get('a') ? await one(db, 'SELECT * FROM athletes WHERE id = ?', +q.get('a')) : null);
   if (!a) return redirect('/coach');
   const L = await getLists(db);
-  const routine = await one(db, 'SELECT routine FROM athletes WHERE id = ?', a.id);
+  const routine = (await one(db, 'SELECT routine FROM athletes WHERE id = ?', a.id))?.routine || '';
+  const bp = await one(db, 'SELECT focus FROM blueprints WHERE athlete_id = ? ORDER BY id DESC LIMIT 1', a.id);
+  const goals = await all(db, 'SELECT text FROM goals WHERE athlete_id = ? AND period = ? AND done = 0 ORDER BY id', a.id, currentPeriod());
+  const lastNote = await one(db, 'SELECT * FROM notes WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 1', a.id);
   const showsVideo = a.status === 'Active Member' || a.online;
-  return P({ title: 'Session note', active: '/coach', body: `${CHIP_CSS}
-<p><a href="/coach">← Today</a></p>
+  const low = routine.toLowerCase();
+  // Drills from this athlete's plan go to the top
+  const fromPlan = [];
+  for (const [st, list] of Object.entries(L.drills)) for (const d of list) if (d.length > 3 && low.includes(d.toLowerCase())) fromPlan.push(`${st}: ${d}`);
+  // What was checked last time, to repeat it in one tap
+  const lastVals = [];
+  if (lastNote) {
+    for (const part of String(lastNote.worked_on || '').split(' · ')) { const i = part.indexOf(':'); if (i > 0) { const st = part.slice(0, i).trim(); for (const d of part.slice(i + 1).split(' / ')) lastVals.push(`${st}: ${d.trim().replace(/\.$/, '')}`); } }
+    if (lastNote.cues) lastVals.push(lastNote.cues);
+    for (const h of String(lastNote.homework || '').split(', ')) if (h) lastVals.push(h);
+  }
+  const focus = [bp?.focus, ...goals.map((g) => g.text)].filter(Boolean);
+  return P({ title: 'Session note', active: '/coach', body: `${CHIP_CSS}<style>.st summary{display:flex;justify-content:space-between;cursor:pointer;font-weight:600;padding:8px 0;list-style:none}.st summary::-webkit-details-marker{display:none}.st summary i{font-style:normal;color:#60C9E7;font-size:13px}
+.qbar{position:sticky;bottom:0;z-index:5;background:linear-gradient(transparent,#000 30%);padding:18px 0 calc(10px + env(safe-area-inset-bottom));margin-top:12px}.qbar .row{flex-wrap:nowrap}.qcount{font-size:13px;color:#a8b3bd;margin-bottom:6px}</style>
+<p><a href="/coach">← Today</a> · <a href="/coach/athletes/${a.id}">${esc(a.name.split(' ')[0])}'s page</a></p>
 <h1 style="margin-bottom:4px">${esc(a.name)}</h1>
-<p class="muted">${b ? `${formatDate(b.date, { weekday: 'long', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}` : 'Session note'}${a.level ? ` · ${esc(a.level)}` : ''}</p>
-${routine?.routine ? `<details class="card" style="padding:14px 18px"><summary style="cursor:pointer;font-weight:600">Training plan</summary><p style="margin-bottom:0">${esc(routine.routine).replace(/\n/g, '<br>')}</p></details>` : ''}
-<form method="post" action="/coach/quick" class="card">
+<p class="muted" style="margin-top:0">${b ? `${formatDate(b.date, { weekday: 'long', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}` : 'Session note'}${a.level ? ` · ${esc(a.level)}` : ''}</p>
+${focus.length ? `<div class="card" style="padding:12px 16px;border-left:4px solid #60C9E7"><div class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:1px">Working on</div>${focus.map((t) => `<div>• ${esc(t)}</div>`).join('')}</div>` : ''}
+<form method="post" action="/coach/quick" class="card" id="qn">
 <input type="hidden" name="athlete_id" value="${a.id}">${b ? `<input type="hidden" name="booking_id" value="${b.id}">` : ''}
-<h3 style="margin-top:0">Worked on</h3><p class="muted" style="font-size:14px;margin:0 0 6px">Tap a station to see its drills.</p>
-${Object.entries(L.drills).map(([st, list]) => `<details style="border-bottom:1px solid #1e242b;padding:6px 0"><summary style="cursor:pointer;font-weight:600;padding:6px 0">${esc(st)}</summary>${chips('worked', list.map((d) => `${st}: ${d}`))}</details>`).join('')}
+${lastVals.length ? `<button type="button" class="btn small ghost" id="repeat" data-vals="${esc(JSON.stringify(lastVals))}" style="width:100%;margin-bottom:12px">↻ Same as last session (${formatDate(lastNote.date, { month: 'short', day: 'numeric' })})</button>` : ''}
+<h3 style="margin-top:0">Worked on</h3>
+${fromPlan.length ? `<div class="muted" style="font-size:13px">From ${esc(a.name.split(' ')[0])}'s plan</div>${chips('worked', fromPlan)}` : ''}
+${Object.entries(L.drills).map(([st, list]) => `<details class="st" style="border-bottom:1px solid #1e242b"><summary>${esc(st)}<i data-n></i></summary>${chips('worked', list.map((d) => `${st}: ${d}`).filter((v) => !fromPlan.includes(v)))}</details>`).join('')}
 <h3>Cue</h3>${chips('cue', L.cues, 'radio')}<input name="cue_text" placeholder="Or type a cue" style="margin-top:6px">
 <h3>Homework</h3>${chips('homework', L.homework)}
 <details style="margin-top:14px"><summary style="cursor:pointer;color:#60C9E7;font-weight:600">+ Add a line or a video</summary>
 <label>Extra note</label><input name="extra" maxlength="300" placeholder="Anything else (optional)">
 <label>Video link${showsVideo ? '' : ' <span class="muted" style="font-weight:400">· pay-as-you-go families don\'t see videos</span>'}</label><input name="video_url" type="url" placeholder="https://"></details>
-<div class="row" style="margin-top:18px"><button class="btn" style="flex:1">Save${b ? ' · mark attended' : ''}</button>${b ? '<button class="btn ghost" name="skip" value="1">Attended, no note</button>' : ''}</div>
-</form>` });
+<div class="qbar"><div class="qcount" id="qc">Tap what you did. Nothing selected yet.</div><div class="row"><button class="btn" style="flex:1">Save${b ? ' · mark attended' : ''}</button>${b ? '<button class="btn ghost" name="skip" value="1">No note</button>' : ''}</div></div>
+</form>
+<script>(function(){var f=document.getElementById('qn');function upd(){var w=f.querySelectorAll('input[name=worked]:checked').length,c=f.querySelector('input[name=cue]:checked')||f.cue_text.value.trim(),h=f.querySelectorAll('input[name=homework]:checked').length;
+document.getElementById('qc').textContent=(w||c||h)?w+' drill'+(w===1?'':'s')+' · '+(c?'1 cue':'no cue')+' · '+h+' homework':'Tap what you did. Nothing selected yet.';
+f.querySelectorAll('details.st').forEach(function(d){var n=d.querySelectorAll('input:checked').length;d.querySelector('[data-n]').textContent=n?n+' ✓':''})}
+f.addEventListener('change',upd);f.cue_text.addEventListener('input',upd);
+var same={};f.querySelectorAll('input[name=worked]').forEach(function(i){(same[i.value]=same[i.value]||[]).push(i)});f.addEventListener('change',function(e){var i=e.target;if(i.name==='worked'&&same[i.value])same[i.value].forEach(function(x){x.checked=i.checked})});
+var r=document.getElementById('repeat');if(r)r.onclick=function(){var v=JSON.parse(r.dataset.vals);f.querySelectorAll('input[name=worked],input[name=cue],input[name=homework]').forEach(function(i){if(v.indexOf(i.value)>=0){i.checked=true;var d=i.closest('details');if(d)d.open=true}});upd();r.textContent='✓ Loaded last session. Adjust and save.'};upd()})();</script>` });
 }
 
 export async function saveQuickNote(db, user, f) {
@@ -114,13 +139,14 @@ export async function testDayPage(db, P, q) {
   return P({ title: 'Test day', active: '/coach', body: `
 <p><a href="/coach">← Today</a></p>
 <h1>Test day</h1>
-<p class="muted">Enter each athlete's numbers from the Rapsodo and Blast apps, then save everything at once. Leave blank anything you didn't measure.</p>
+<p class="muted">The 4 key numbers for each athlete, from the Rapsodo and Blast apps. Tap <b>More numbers</b> only if you measured them. Save everything at once.</p>
 <form method="get" class="row" style="margin-bottom:12px"><input type="date" name="date" value="${date}" onchange="this.form.submit()" style="max-width:200px"></form>
 <form method="get" class="row" style="margin-bottom:16px"><input type="hidden" name="date" value="${date}"><input type="hidden" name="add" value="${extra.join(',')}"><select name="pick" style="flex:1;min-width:200px" onchange="this.form.add.value=(this.form.add.value?this.form.add.value+',':'')+this.value;this.form.submit()"><option value="">+ Add an athlete who isn't booked today</option>${everyone.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></form>
 ${list.length ? `<form method="post" action="/coach/tests"><input type="hidden" name="date" value="${date}"><input type="hidden" name="ids" value="${list.map((x) => x.id).join(',')}">
-<div class="card scroll" style="padding:10px"><table><thead><tr><th style="position:sticky;left:0;background:#0d1014">Athlete</th>${METRICS.map((m) => `<th style="white-space:nowrap">${m[1]}<br><span class="muted" style="font-weight:400">${m[2]} · ${m[6]}</span></th>`).join('')}<th>Pull %</th><th>Mid %</th><th>Oppo %</th></tr></thead><tbody>
-${list.map((x) => `<tr><td style="position:sticky;left:0;background:#0d1014;white-space:nowrap"><b>${esc(x.name)}</b>${x.perf_until && x.perf_until >= today ? '' : '<br><span class="muted" style="font-size:12px">no add-on</span>'}</td>${METRICS.map((m) => cell(x.id, m[0])).join('')}${['pull', 'middle', 'oppo'].map((k) => cell(x.id, k)).join('')}</tr>`).join('')}
-</tbody></table></div>
+${COACH_UI_CSS}${list.map((x) => { const inp = (k, l, u) => `<div><label>${l}${u ? ` <span class="muted" style="font-weight:400">(${u})</span>` : ''}</label><input name="${k}_${x.id}" inputmode="decimal"></div>`; const KEYS = ['exit_velo', 'avg_ev', 'bat_speed', 'ttc'];
+  return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(x.name)}</h3>${x.perf_until && x.perf_until >= today ? '' : '<span class="pill inactive">no add-on</span>'}</div>
+<div class="kf" style="margin-top:10px">${METRICS.filter((m) => KEYS.includes(m[0])).map((m) => inp(m[0], m[1], m[2])).join('')}</div>
+<details class="edit"><summary>+ More numbers</summary><div class="kf" style="margin-top:8px">${METRICS.filter((m) => !KEYS.includes(m[0])).map((m) => inp(m[0], m[1], m[2])).join('')}${inp('pull', 'Pull %')}${inp('middle', 'Middle %')}${inp('oppo', 'Oppo %')}</div></details></div>`; }).join('')}
 <button class="btn" style="width:100%">Save all tests</button></form>` : '<p class="muted">No athletes booked on this day. Add one above.</p>'}` });
 }
 
@@ -159,16 +185,20 @@ export async function gradesPage(db, P) {
     await carryGoals(db, a.id, period);
     const goals = await all(db, 'SELECT * FROM goals WHERE athlete_id = ? AND period = ? ORDER BY id', a.id, period);
     const g = await one(db, 'SELECT * FROM grades WHERE athlete_id = ? AND period = ?', a.id, period);
+    const [py, pm] = period.split('-').map(Number);
+    const last = await one(db, 'SELECT * FROM grades WHERE athlete_id = ? AND period = ?', a.id, pm === 1 ? `${py - 1}-12` : `${py}-${String(pm - 1).padStart(2, '0')}`);
+    const pre = g || last;
     rows.push(`<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0"><a href="/coach/athletes/${a.id}">${esc(a.name)}</a></h3>${g ? '<span class="pill active">Graded</span>' : '<span class="pill single">To grade</span>'}</div>
 ${goals.length ? `<div style="margin:10px 0">${goals.map((x) => `<label style="display:flex;gap:10px;align-items:center;font-weight:400;margin:6px 0"><input type="checkbox" name="done_${x.id}" value="1" ${x.done ? 'checked' : ''} style="width:22px;height:22px">${esc(x.text)}</label>`).join('')}</div>` : '<p class="muted" style="margin:8px 0">No goals yet.</p>'}
 <input name="newgoal_${a.id}" placeholder="+ New goal (optional)" maxlength="200">
-<div class="row" style="margin-top:8px">${AREAS.map(([k, l]) => `<div style="flex:1;min-width:130px"><label>${l}</label><select name="${k}_${a.id}"><option value="">—</option>${GRADE.slice(1).map((t, i) => `<option value="${i + 1}" ${g?.[k] === i + 1 ? 'selected' : ''}>${i + 1} · ${t}</option>`).join('')}</select></div>`).join('')}</div>
-<input name="comment_${a.id}" placeholder="One-line comment for the family" value="${esc(g?.comment || '')}" maxlength="400" style="margin-top:8px"></div>`);
+${!g && last ? '<p class="muted" style="font-size:13px;margin:10px 0 0">Pre-filled from last month. Change only what moved.</p>' : ''}
+<div style="margin-top:8px">${AREAS.map(([k, l]) => `<div class="gr"><div class="t">${l}${last && last[k] ? `<span>Last: ${GRADE[last[k]]}</span>` : ''}</div>${gradeTaps(`${k}_${a.id}`, pre?.[k])}</div>`).join('')}</div>
+<input id="cm-${a.id}" name="comment_${a.id}" placeholder="One-line comment for the family" value="${esc(g?.comment || '')}" maxlength="400" style="margin-top:4px">${ideas(COMMENT_IDEAS.slice(0, 5), `cm-${a.id}`, 'append')}</div>`);
   }
-  return P({ title: 'Grade the month', active: '/coach', body: `
+  return P({ title: 'Grade the month', active: '/coach', body: `${COACH_UI_CSS}
 <p><a href="/coach">← Today</a></p>
 <h1>Grade the month</h1>
-<p class="muted">${formatDate(period + '-01', { month: 'long', year: 'numeric' })} · athletes with the report card. Check off achieved goals, pick the 4 grades, add one line, then save everything at once. Unfinished goals carry over from last month.</p>
+<p class="muted">${formatDate(period + '-01', { month: 'long', year: 'numeric' })} · athletes with the report card. Check off achieved goals, tap the 4 grades (pre-filled from last month), add one line, then save everything at once. Unfinished goals carry over from last month.</p>
 ${rows.length ? `<form method="post" action="/coach/grades"><input type="hidden" name="ids" value="${athletes.map((a) => a.id).join(',')}">${rows.join('')}<button class="btn" style="width:100%">Save all grades</button></form>` : '<p class="muted">No athletes with the report card yet.</p>'}` });
 }
 

@@ -8,8 +8,8 @@ export const SINGLE_PRICE = 60;
 export const CANCEL_HOURS = 12;
 export const BOOK_DAYS_AHEAD = 21;
 
-// Opening hours by weekday (0 = Sunday). Each number is a session start hour.
-const HOURS = {
+// Opening hours by weekday (0 = Sunday). Each number is a session start hour. JC can change these in Settings.
+export const DEFAULT_HOURS = {
   0: [],
   1: [13, 14, 15, 16, 17, 18, 19, 20, 21],
   2: [13, 14, 15, 16, 17, 18, 19, 20, 21],
@@ -18,6 +18,29 @@ const HOURS = {
   5: [13, 14, 15, 16, 17, 18, 19, 20, 21],
   6: [9, 10, 11, 12, 13],
 };
+let HOURS = DEFAULT_HOURS;
+export const getHours = () => HOURS;
+export async function loadHours(db) {
+  try {
+    const row = await one(db, "SELECT value FROM settings WHERE key = 'hours'");
+    HOURS = row && row.value ? { ...DEFAULT_HOURS, ...JSON.parse(row.value) } : DEFAULT_HOURS;
+  } catch { HOURS = DEFAULT_HOURS; }
+}
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const hourShort = (h) => `${h % 12 || 12}${h < 12 ? ' AM' : ' PM'}`;
+// "Mon–Fri 1–10 PM · Sat 9 AM–2 PM" (closing time = last start + 1 hour)
+export function hoursSummary(H = HOURS) {
+  const label = (d) => { const l = H[d] || []; return l.length ? `${hourShort(l[0])}–${hourShort(l[l.length - 1] + 1)}` : ''; };
+  const order = [1, 2, 3, 4, 5, 6, 0], out = [];
+  for (let i = 0; i < order.length;) {
+    const lab = label(order[i]);
+    let j = i;
+    while (j + 1 < order.length && label(order[j + 1]) === lab) j++;
+    if (lab) out.push(`${DAY_NAMES[order[i]]}${j > i ? '–' + DAY_NAMES[order[j]] : ''} ${lab.replace(/ (AM|PM)–(\d+) \1$/, '–$2 $1')}`);
+    i = j + 1;
+  }
+  return out.join(' · ') || 'Closed';
+}
 
 // Current date/time parts in Miami
 export function nowLocal(now = new Date()) {
@@ -38,6 +61,7 @@ export function addDays(date, n) {
 }
 export const weekday = (date) => new Date(date + 'T12:00:00Z').getUTCDay();
 export const hoursFor = (date) => HOURS[weekday(date)] || [];
+export const mondayOf = (date) => addDays(date, -((weekday(date) + 6) % 7));
 
 export function daysInMonth(year, month) {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();

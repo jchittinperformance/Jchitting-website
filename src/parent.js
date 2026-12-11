@@ -12,7 +12,7 @@ import { logsSection } from './online.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
 import {
   PLANS, SINGLE_PRICE, CAPACITY, CANCEL_HOURS, BOOK_DAYS_AHEAD, nowLocal, currentPeriod, addDays, hoursFor,
-  hoursUntil, nextFirstUnix, formatHour, formatDate, sessionBalance, slotCounts, closedSet, isClosed, daysInMonth, periodOf,
+  hoursUntil, nextFirstUnix, formatHour, formatDate, sessionBalance, mondayOf, hoursSummary, slotCounts, closedSet, isClosed, daysInMonth, periodOf,
 } from './schedule.js';
 
 const TABS = [['/portal', 'My athletes'], ['/portal/schedule', 'Schedule'], ['/portal/athletes/new', 'Add athlete']];
@@ -387,7 +387,10 @@ ${items || '<p class="muted" style="margin:12px 0 0">No sessions booked yet.</p>
 }
 
 async function schedulePage(db, user, athleteId, w, flash, error) {
-  w = Math.max(0, Math.min(2, w || 0));
+  const lastDay = addDays(nowLocal().date, BOOK_DAYS_AHEAD);
+  const weeks = [];
+  for (let m = mondayOf(nowLocal().date); m <= lastDay; m = addDays(m, 7)) weeks.push(m);
+  w = Math.max(0, Math.min(weeks.length - 1, w || 0));
   const athletes = await all(db, 'SELECT * FROM athletes WHERE parent_id = ? ORDER BY id', user.id);
   if (!athletes.length) return redirect('/portal/athletes/new');
   const bals = {};
@@ -395,8 +398,8 @@ async function schedulePage(db, user, athleteId, w, flash, error) {
   const a = athletes.find((x) => x.id === athleteId) || athletes.find((x) => bals[x.id].total) || athletes[0];
   const bal = bals[a.id];
   const today = nowLocal().date;
-  const start = addDays(today, w * 7);
-  const days = [...Array(7)].map((_, i) => addDays(start, i)).filter((d) => d <= addDays(today, BOOK_DAYS_AHEAD));
+  const start = weeks[w];
+  const days = [...Array(7)].map((_, i) => addDays(start, i)).filter((d) => d >= today && d <= lastDay);
   const end = days[days.length - 1] || start;
   const counts = await slotCounts(db, start, end);
   const closed = await closedSet(db, start, end);
@@ -432,8 +435,8 @@ async function schedulePage(db, user, athleteId, w, flash, error) {
 ${await upcomingCard(db, user, 50, false)}
 <h2 style="margin-top:28px">Open times</h2>
 ${picker}${info}
-<p class="muted" style="font-size:14px">Mon–Fri 1–10 PM · Sat 9 AM–2 PM · Up to ${CAPACITY} athletes per hour · Cancel or move up to ${CANCEL_HOURS} hours before.</p>
-<div class="row" style="margin-bottom:16px">${[0, 1, 2].map((i) => `<a class="btn small ${i === w ? '' : 'ghost'}" href="?a=${a.id}&w=${i}">${i === 0 ? 'This week' : i === 1 ? 'Next week' : 'In 2 weeks'}</a>`).join('')}</div>
+<p class="muted" style="font-size:14px">${hoursSummary()} · Up to ${CAPACITY} athletes per hour · Cancel or move up to ${CANCEL_HOURS} hours before.</p>
+<div class="row" style="margin-bottom:16px">${weeks.map((m, i) => `<a class="btn small ${i === w ? '' : 'ghost'}" href="?a=${a.id}&w=${i}">${i === 0 ? 'This week' : i === 1 ? 'Next week' : 'Week of ' + formatDate(m, { month: 'short', day: 'numeric' })}</a>`).join('')}</div>
 ${dayHtml || '<p class="muted">No open days this week.</p>'}${CONFIRM_SHEET}` });
 }
 
@@ -441,7 +444,7 @@ ${dayHtml || '<p class="muted">No open days this week.</p>'}${CONFIRM_SHEET}` })
 
 async function bookSlot(db, a, f) {
   const date = String(f.get('date') || ''), hour = parseInt(f.get('hour'), 10);
-  const back = `/portal/schedule?a=${a.id}&w=${Math.max(0, Math.min(2, +(f.get('w') || 0)))}`;
+  const back = `/portal/schedule?a=${a.id}&w=${Math.max(0, Math.min(4, +(f.get('w') || 0)))}`;
   const fail = (m) => redirect(`${back}&err=` + encodeURIComponent(m));
   const today = nowLocal().date;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !hoursFor(date).includes(hour)) return fail('That time is not available.');

@@ -1,8 +1,8 @@
 // Booking confirmations: alerts for the owner (in the app + optional phone push) and the parent's confirmation page
 import { one, all, getSetting, setSetting } from './db.js';
 import { esc } from './html.js';
-import { randomToken } from './auth.js';
-import { formatDate, formatHour, TZ, hoursUntil, CANCEL_HOURS } from './schedule.js';
+import { sendPush, vapidKeys, deviceCount } from './webpush.js';
+import { formatDate, formatHour, TZ, hoursUntil, CANCEL_HOURS, getHours, hoursSummary } from './schedule.js';
 
 const ADDRESS = '2469 W 80th Street, Hialeah, FL';
 const MAPS = 'https://maps.apple.com/?q=' + encodeURIComponent('JC Hitting Performance, ' + ADDRESS);
@@ -10,13 +10,9 @@ const SMS = 'sms:+17865808385';
 const shortName = (n) => { const p = String(n || '').trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[p.length - 1][0]}.` : p[0]; };
 const when = (date, hour) => `${formatDate(date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(hour)}`;
 
-// Phone push through the free ntfy app. Only a first name, last initial and the time are sent.
+// Notifications on coaches' own devices (web push from jchitting.com, no other app)
 export async function pushOwner(db, title, text) {
-  const topic = await getSetting(db, 'ntfy_topic');
-  if (!topic) return;
-  try {
-    await fetch(`https://ntfy.sh/${topic}`, { method: 'POST', body: text, headers: { Title: title, Tags: 'baseball', Click: 'https://jchitting.com/coach' } });
-  } catch { /* alerts are best-effort */ }
+  try { await sendPush(db, { title, body: text, url: '/coach', tag: 'booking-' + Date.now() }); } catch { /* best effort */ }
 }
 
 export const bookedAlert = (db, a, date, hour) => pushOwner(db, 'New booking', `${shortName(a.name)} booked ${when(date, hour)}`);
@@ -48,25 +44,57 @@ export async function newBookingCount(db, user) {
   return (await one(db, 'SELECT COUNT(*) AS n FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.created_at > ? OR (b.cancelled_at IS NOT NULL AND b.cancelled_at > ?)', seen, seen)).n;
 }
 
-// ---- Owner settings: phone alerts
-export async function phoneAlertsCard(db) {
-  const topic = await getSetting(db, 'ntfy_topic');
-  if (!topic) return `<div class="card"><h2>Phone alerts</h2><p class="muted">Get a notification on your phone every time a parent books or cancels. Free, using the ntfy app.</p>
-<form method="post" action="/coach/settings/alerts"><input type="hidden" name="do" value="on"><button class="btn">Turn on phone alerts</button></form></div>`;
-  return `<div class="card"><h2>Phone alerts · On</h2>
-<ol style="padding-left:20px;margin:0 0 12px"><li>Install <b>ntfy</b> from the App Store.</li><li>Open it, tap <b>+</b>, and type this exact name:</li></ol>
-<div style="background:#07090b;border:1px solid #2a323b;border-radius:8px;padding:12px;font:600 17px ui-monospace,monospace;word-break:break-all;user-select:all">${esc(topic)}</div>
-<ol start="3" style="padding-left:20px;margin:12px 0"><li>Tap <b>Subscribe</b> and allow notifications.</li></ol>
-<p class="muted" style="font-size:14px">Keep this name private: anyone with it can see the alerts. Alerts only include the athlete's first name, last initial and the time.</p>
-<div class="row"><form class="inline" method="post" action="/coach/settings/alerts"><input type="hidden" name="do" value="test"><button class="btn small">Send a test alert</button></form>
-<form class="inline" method="post" action="/coach/settings/alerts"><input type="hidden" name="do" value="off"><button class="btn small ghost">Turn off</button></form></div></div>`;
+export async function seenAt(db, user) {
+  return (await getSetting(db, `seen_bookings_${user.id}`)) || '';
 }
-export async function alertsAction(db, f) {
-  const d = String(f.get('do') || '');
-  if (d === 'on') { await setSetting(db, 'ntfy_topic', 'jch-' + randomToken(12)); return 'Phone alerts are on. Follow the steps to connect your phone.'; }
-  if (d === 'off') { await setSetting(db, 'ntfy_topic', ''); return 'Phone alerts are off.'; }
-  if (d === 'test') { await pushOwner(db, 'Test alert', 'Phone alerts are working ✓'); return 'Test alert sent. It should show on your phone in a few seconds.'; }
-  return null;
+
+// ---- Settings: notifications on this device (any coach)
+export async function notificationsCard(db, user) {
+  const keys = await vapidKeys(db);
+  const n = await deviceCount(db, user);
+  return `<div class="card" id="alerts"><h2>Booking alerts</h2>
+<p class="muted">Get a notification on this phone, iPad or computer the moment a parent books or cancels. It comes from jchitting.com, no other app needed.</p>
+<div id="np-status" class="alert" style="display:none"></div>
+<div id="np-ios" class="alert" style="display:none"><b>On iPhone or iPad, one step first:</b><ol style="margin:8px 0 0;padding-left:20px"><li>In Safari, tap the <b>Share</b> button, then <b>Add to Home Screen</b>.</li><li>Open <b>JC Coach</b> from your Home Screen and log in.</li><li>Come back to Settings and tap <b>Turn on alerts</b>.</li></ol></div>
+<div class="row"><button type="button" class="btn" id="np-on">Turn on alerts on this device</button><button type="button" class="btn small ghost" id="np-test" style="display:none">Send a test</button><button type="button" class="btn small ghost" id="np-off" style="display:none">Turn off on this device</button></div>
+<p class="muted" style="font-size:13px;margin:10px 0 0">${n ? `On for ${n} device${n === 1 ? '' : 's'} of yours.` : 'Not on for any of your devices yet.'} Turn it on separately on each device you use.</p></div>
+<script>(function(){var KEY='${keys.pub}';var st=document.getElementById('np-status'),on=document.getElementById('np-on'),off=document.getElementById('np-off'),te=document.getElementById('np-test');
+function say(t,err){st.style.display='';st.className='alert'+(err?' err':'');st.textContent=t}
+function key(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),function(c){return c.charCodeAt(0)})}
+function b64(buf){return btoa(String.fromCharCode.apply(null,new Uint8Array(buf))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'')}
+function post(url,data){var f=new FormData();for(var k in data)f.append(k,data[k]);return fetch(url,{method:'POST',body:f,credentials:'same-origin'})}
+var ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);var standalone=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+var ok='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+if(!ok){on.style.display='none';if(ios&&!standalone)document.getElementById('np-ios').style.display='';else say('This browser can\\'t show notifications. Try Safari (iPhone/iPad, from the Home Screen) or Chrome.',true);return}
+function show(sub){on.style.display=sub?'none':'';off.style.display=sub?'':'none';te.style.display=sub?'':'none';if(sub)say('Alerts are on for this device ✓')}
+navigator.serviceWorker.register('/coach/sw.js',{scope:'/coach/'}).then(function(r){return r.pushManager.getSubscription()}).then(show).catch(function(){});
+on.onclick=function(){on.disabled=true;Notification.requestPermission().then(function(p){if(p!=='granted')throw new Error('denied');return navigator.serviceWorker.ready}).then(function(r){return r.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key(KEY)})}).then(function(sub){var j=sub.toJSON();return post('/coach/push/subscribe',{endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth}).then(function(){show(sub);return post('/coach/push/test',{})})}).catch(function(e){say(e.message==='denied'?'Notifications are blocked. Allow them for jchitting.com in your device settings, then try again.':'Could not turn on alerts. Try again.',true)}).then(function(){on.disabled=false})};
+te.onclick=function(){post('/coach/push/test',{}).then(function(){say('Test sent. It should show in a few seconds.')})};
+off.onclick=function(){navigator.serviceWorker.ready.then(function(r){return r.pushManager.getSubscription()}).then(function(sub){if(!sub)return;return post('/coach/push/unsubscribe',{endpoint:sub.endpoint}).then(function(){return sub.unsubscribe()})}).then(function(){show(null);say('Alerts are off for this device.')})};
+})();</script>`;
+}
+
+// ---- Settings: weekly hours (owner)
+const HOUR_OPTS = [...Array(17)].map((_, i) => i + 6); // 6 AM .. 10 PM
+const hlabel = (h) => `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`;
+export function hoursCard() {
+  const H = getHours();
+  const days = [[1, 'Monday'], [2, 'Tuesday'], [3, 'Wednesday'], [4, 'Thursday'], [5, 'Friday'], [6, 'Saturday'], [0, 'Sunday']];
+  const sel = (name, v, last, day) => `<select name="${name}" aria-label="${day} ${last ? 'closes' : 'opens'}" style="padding:9px 6px;font-size:15px">${HOUR_OPTS.map((h) => `<option value="${last ? h - 1 : h}"${(last ? h - 1 : h) === v ? ' selected' : ''}>${hlabel(h).replace(':00', '')}</option>`).join('')}</select>`;
+  return `<style>.hr{display:grid;grid-template-columns:minmax(88px,1.1fr) 1fr 1fr;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #1e242b}.hr label{margin:0;display:flex;gap:8px;align-items:center;font-size:15px}.hr input{width:20px;height:20px;flex:none}.hr.off select{opacity:.35}</style>
+<div class="card" id="hours"><h2>Open hours</h2><p class="muted">Sessions are 1 hour. Parents can only book inside these hours. Now: <b style="color:#fff">${hoursSummary()}</b></p>
+<form method="post" action="/coach/settings/hours"><div class="hr muted" style="border:0;font-size:13px;padding-bottom:0"><span>Open?</span><span>Opens</span><span>Closes</span></div>${days.map(([d, name]) => { const l = H[d] || []; return `<div class="hr${l.length ? '' : ' off'}"><label><input type="checkbox" name="open${d}" value="1"${l.length ? ' checked' : ''} onchange="this.closest('.hr').classList.toggle('off',!this.checked)"> ${name.slice(0, 3)}</label>${sel('from' + d, l.length ? l[0] : 13, false, name)}${sel('to' + d, l.length ? l[l.length - 1] : 21, true, name)}</div>`; }).join('')}
+<button class="btn" style="margin-top:10px">Save hours</button></form>
+<p class="muted" style="font-size:13px;margin:10px 0 0">For a one-time change (holiday, camp, tournament), close times on the Schedule page instead. Bookings already made stay as they are.</p></div>`;
+}
+export async function saveHours(db, f) {
+  const out = {};
+  for (const d of [0, 1, 2, 3, 4, 5, 6]) {
+    const from = +f.get('from' + d), to = +f.get('to' + d);
+    out[d] = f.get('open' + d) && from >= 5 && to >= from && to <= 22 ? [...Array(to - from + 1)].map((_, i) => from + i) : [];
+  }
+  await setSetting(db, 'hours', JSON.stringify(out));
+  return out;
 }
 
 // ---- Parent: confirmation page and calendar file

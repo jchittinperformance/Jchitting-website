@@ -56,16 +56,16 @@ form.inline{display:inline}
 @media (max-width:640px){h1{font-size:30px}.brand b{display:none}.top{position:static}.top-in{flex-wrap:wrap;padding:10px 16px;gap:8px}.brand img{height:38px}.tabs{order:3;width:100%;flex-wrap:nowrap;overflow-x:auto;gap:4px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}.tabs a{white-space:nowrap;padding:8px 10px;font-size:14px}.tabs form{margin-left:auto}:root{--tb:0px}main{padding-top:18px}}
 `;
 
-export function page({ title, user, tabs = [], active = '', body, flash, error }) {
+export function page({ title, user, tabs = [], active = '', body, flash, error, head = '', foot = '' }) {
   const tabHtml = tabs.map(([href, label]) => `<a href="${href}" class="${href === active ? 'on' : ''}">${esc(label)}</a>`).join('');
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · JC Hitting Performance</title><meta name="robots" content="noindex">
 <link rel="icon" href="/logo.png"><link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<style>${CSS}</style></head><body>
+<style>${CSS}</style>${head}</head><body>
 <div class="top"><div class="top-in"><a class="brand" href="/"><img src="/logo.png" alt="JC Hitting Performance"><b>JC Hitting<br><span>Performance</span></b></a>
 <nav class="tabs">${tabHtml}${user ? `<form class="inline" method="post" action="/portal/logout"><button class="btn ghost small">Log out</button></form>` : ''}</nav></div></div>
-<main>${flash ? `<div class="alert">${esc(flash)}</div>` : ''}${error ? `<div class="alert err">${esc(error)}</div>` : ''}${body}</main><script>document.querySelectorAll('input[type=password]').forEach(function(i){var w=document.createElement('div');w.className='pw';i.parentNode.insertBefore(w,i);w.appendChild(i);var b=document.createElement('button');b.type='button';b.className='pw-btn';b.textContent='Show';b.setAttribute('aria-label','Show password');b.onclick=function(){var s=i.type==='password';i.type=s?'text':'password';b.textContent=s?'Hide':'Show';b.setAttribute('aria-label',s?'Hide password':'Show password');};w.appendChild(b);});</script></body></html>`, {
+<main>${flash ? `<div class="alert">${esc(flash)}</div>` : ''}${error ? `<div class="alert err">${esc(error)}</div>` : ''}${body}</main><script>document.querySelectorAll('input[type=password]').forEach(function(i){var w=document.createElement('div');w.className='pw';i.parentNode.insertBefore(w,i);w.appendChild(i);var b=document.createElement('button');b.type='button';b.className='pw-btn';b.textContent='Show';b.setAttribute('aria-label','Show password');b.onclick=function(){var s=i.type==='password';i.type=s?'text':'password';b.textContent=s?'Hide':'Show';b.setAttribute('aria-label',s?'Hide password':'Show password');};w.appendChild(b);});</script>${foot}</body></html>`, {
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
   });
 }

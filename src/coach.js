@@ -2,7 +2,8 @@
 import { one, all, run, getSetting, setSetting } from './db.js';
 import { randomToken, setPassword } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
-import { bookingAlertsCard, markBookingsSeen, newBookingCount, phoneAlertsCard, alertsAction } from './notify.js';
+import { bookingAlertsCard, markBookingsSeen, newBookingCount, notificationsCard, hoursCard, saveHours, seenAt } from './notify.js';
+import { SW_JS, MANIFEST, saveSubscription, removeSubscription, sendPush } from './webpush.js';
 import { cancelBooking } from './parent.js';
 import { businessPage, athletePayments } from './business.js';
 import { recordAndApply, pendingList, requestAction } from './cash.js';
@@ -10,14 +11,26 @@ import { coachTools, coachToolsAction, todayLists } from './coaching.js';
 import { coachAddonPills } from './addons.js';
 import { quickNotePage, saveQuickNote, testDayPage, saveTestDay, gradesPage, saveGrades, quickSettingsCard, saveQuickSettings, templatePicker } from './quick.js';
 import { coachOnlineCard, coachOnlineAction, coachOnlinePage, onlineCounts, onlinePill } from './online.js';
-import { nowLocal, currentPeriod, addDays, hoursFor, formatHour, formatDate, sessionBalance, CAPACITY, TZ } from './schedule.js';
+import { nowLocal, currentPeriod, addDays, hoursFor, formatHour, formatDate, sessionBalance, CAPACITY, TZ, mondayOf, hoursSummary } from './schedule.js';
 
 const COACH_TABS = [['/coach', 'Today'], ['/coach/schedule', 'Schedule'], ['/coach/athletes', 'Athletes'], ['/coach/online', 'Online'], ['/coach/settings', 'Settings']];
 const OWNER_TABS = [['/coach/business', 'Business'], ...COACH_TABS];
 const STATUSES = ['Active Member', 'Session by Session', 'Inactive'];
 
+const COACH_HEAD = '<link rel="manifest" href="/coach/manifest.json"><link rel="apple-touch-icon" href="/img/app-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="JC Coach"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="theme-color" content="#000000">';
+const COACH_LIVE = `<style>.lt{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:60;width:calc(100% - 24px);max-width:460px;background:#0f2a33;border:1px solid #60C9E7;border-radius:14px;padding:14px 16px;box-shadow:0 10px 40px rgba(0,0,0,.6);animation:ltin .3s ease-out}@keyframes ltin{from{transform:translate(-50%,-30px);opacity:0}}.lt b{display:block;font-family:Oswald,sans-serif;text-transform:uppercase;letter-spacing:.5px;color:#60C9E7}.lt .row{margin-top:10px}</style>
+<script>(function(){if('serviceWorker' in navigator)navigator.serviceWorker.register('/coach/sw.js',{scope:'/coach/'}).catch(function(){});
+var K='jch-last';function toast(items){var old=document.querySelector('.lt');if(old)old.remove();var t=document.createElement('div');t.className='lt';t.setAttribute('role','status');
+var h='<b>'+(items.length>1?items.length+' new updates':'New update')+'</b>';items.slice(0,3).forEach(function(i){h+='<div></div>'});h+='<div class="row"><a class="btn small" href="/coach">See it</a><button class="btn small ghost" type="button">Close</button></div>';t.innerHTML=h;
+var ds=t.querySelectorAll('div:not(.row)');items.slice(0,3).forEach(function(i,k){ds[k].textContent=i.text});t.querySelector('button').onclick=function(){t.remove()};document.body.appendChild(t);if(navigator.vibrate)navigator.vibrate(200);setTimeout(function(){t.remove()},12000)}
+function poll(){if(document.hidden)return;fetch('/coach/api/alerts',{credentials:'same-origin'}).then(function(r){return r.json()}).then(function(d){var tab=document.querySelector('.tabs a[href="/coach"]');if(tab)tab.textContent='Today'+(d.n?' · '+d.n:'');
+var last=null;try{last=sessionStorage.getItem(K)}catch(e){}if(last!==null&&d.latest&&d.latest>last){toast(d.items.filter(function(i){return i.t>last}))}try{if(d.latest)sessionStorage.setItem(K,d.latest);else if(last===null)sessionStorage.setItem(K,'')}catch(e){}}).catch(function(){})}
+poll();setInterval(poll,20000);document.addEventListener('visibilitychange',poll)})();</script>`;
+
 export async function handleCoach(request, env, url, user) {
   const db = env.DB;
+  if (url.pathname === '/coach/sw.js') return new Response(SW_JS, { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/coach/' } });
+  if (url.pathname === '/coach/manifest.json') return new Response(MANIFEST, { headers: { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' } });
   if (!user) return redirect('/portal?msg=' + encodeURIComponent('Log in with your coach account.'));
   if (!user.is_coach) return redirect('/portal');
   const path = url.pathname.replace(/\/+$/, '');
@@ -27,7 +40,13 @@ export async function handleCoach(request, env, url, user) {
   const isOwner = owners.includes(String(user.email || '').toLowerCase());
   const flash = q.get('msg'), error = q.get('err');
   const fresh = await newBookingCount(db, user);
-  const P = (opts) => page({ user, tabs: (isOwner ? OWNER_TABS : COACH_TABS).map(([h, l]) => [h, h === '/coach' && fresh ? `${l} · ${fresh}` : l]), flash, error, ...opts });
+  const P = (opts) => page({ user, tabs: (isOwner ? OWNER_TABS : COACH_TABS).map(([h, l]) => [h, h === '/coach' && fresh ? `${l} · ${fresh}` : l]), flash, error, head: COACH_HEAD, foot: COACH_LIVE, ...opts });
+  if (path === '/coach/api/alerts') {
+    const seen = await seenAt(db, user);
+    const rows = await all(db, `SELECT b.date, b.hour, b.status, b.created_at, b.cancelled_at, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id ORDER BY COALESCE(b.cancelled_at, b.created_at) DESC LIMIT 5`);
+    const items = rows.map((r) => ({ t: r.cancelled_at || r.created_at, text: `${r.name} ${r.cancelled_at ? (r.status === 'late_cancel' ? 'late-cancelled' : 'cancelled') : 'booked'} ${formatDate(r.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(r.hour)}` }));
+    return new Response(JSON.stringify({ n: fresh, latest: items[0] ? items[0].t : '', items, seen }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  }
 
   if (path === '/coach') return overview(db, P, isOwner, user);
   if (path === '/coach/business') return isOwner ? businessPage(db, P, q) : redirect('/coach');
@@ -36,7 +55,7 @@ export async function handleCoach(request, env, url, user) {
   if (path === '/coach/quick' && method === 'GET') return quickNotePage(db, P, q);
   if (path === '/coach/tests' && method === 'GET') return testDayPage(db, P, q);
   if (path === '/coach/grades' && method === 'GET') return gradesPage(db, P);
-  if (path === '/coach/schedule' && method === 'GET') return schedule(db, P, q.get('date') || nowLocal().date, isOwner);
+  if (path === '/coach/schedule' && method === 'GET') return schedule(db, P, q.get('date') || nowLocal().date, isOwner, user);
   if (path === '/coach/settings' && method === 'GET') return settings(db, P, url, user, isOwner, owners);
 
   if (method === 'POST') {
@@ -49,7 +68,10 @@ export async function handleCoach(request, env, url, user) {
       return recordAndApply(db, f, /^\/coach\/(business|athletes\/\d+)$/.test(back) ? back : '/coach/business');
     }
     if (path === '/coach/bookings-seen') { await markBookingsSeen(db, user); return redirect('/coach'); }
-    if (path === '/coach/settings/alerts') { if (!isOwner) return redirect('/coach?err=' + encodeURIComponent('Only JC can do that.')); const m2 = await alertsAction(db, f); return redirect('/coach/settings?msg=' + encodeURIComponent(m2 || 'Done.')); }
+    if (path === '/coach/push/subscribe') { const ok = await saveSubscription(db, user, f); return new Response(JSON.stringify({ ok }), { headers: { 'Content-Type': 'application/json' } }); }
+    if (path === '/coach/push/unsubscribe') { await removeSubscription(db, user, f.get('endpoint')); return new Response('{"ok":true}', { headers: { 'Content-Type': 'application/json' } }); }
+    if (path === '/coach/push/test') { const n = await sendPush(db, { title: 'JC Hitting', body: 'Booking alerts are on for this device ✓', tag: 'test' }, user.id); return new Response(JSON.stringify({ sent: n }), { headers: { 'Content-Type': 'application/json' } }); }
+    if (path === '/coach/settings/hours') { if (!isOwner) return redirect('/coach?err=' + encodeURIComponent('Only JC can do that.')); await saveHours(db, f); return redirect('/coach/settings?msg=' + encodeURIComponent('Hours saved. Parents see the new times right away.') + '#hours'); }
     const reqd = await requestAction(db, path, f);
     if (reqd) return reqd;
     if (path === '/coach/quick') return saveQuickNote(db, user, f);
@@ -138,6 +160,7 @@ export async function handleCoach(request, env, url, user) {
 
 async function overview(db, P, isOwner, user) {
   const today = nowLocal().date;
+  const seen = await seenAt(db, user);
   const rows = await all(db, "SELECT b.*, a.name, a.level, a.online FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", today);
   const byHour = {};
   for (const r of rows) (byHour[r.hour] ||= []).push(r);
@@ -150,7 +173,7 @@ async function overview(db, P, isOwner, user) {
     const list = byHour[h] || [];
     const closed = allDay || closures.find((c) => c.hour === h);
     return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${formatHour(h)}</h3><span class="muted">${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>
-${list.map((b) => `<div class="row" style="justify-content:space-between;border-top:1px solid #1e242b;padding-top:10px;margin-top:10px"><span><a href="/coach/athletes/${b.athlete_id}">${esc(b.name)}</a>${b.level ? ` <span class="muted">· ${esc(b.level)}</span>` : ''}</span>
+${list.map((b) => `<div class="row" style="justify-content:space-between;border-top:1px solid #1e242b;padding-top:10px;margin-top:10px"><span><a href="/coach/athletes/${b.athlete_id}">${esc(b.name)}</a>${seen && b.created_at > seen ? ' <span class="pill new">New</span>' : ''}${b.level ? ` <span class="muted">· ${esc(b.level)}</span>` : ''}</span>
 <div class="row">${b.status === 'booked' ? `<a class="btn small" href="/coach/quick?b=${b.id}">✓ Done</a><form class="inline" method="post" action="/coach/bookings/${b.id}/no_show"><input type="hidden" name="back" value="today"><button class="btn small ghost">No-show</button></form>` : `<span class="muted">${esc(b.status.replace('_', ' '))}</span>`}</div></div>`).join('') || (closed ? '' : '<p class="muted" style="margin:10px 0 0">Open</p>')}</div>`;
   }).join('');
   return P({ title: 'Today', active: '/coach', body: `
@@ -227,8 +250,17 @@ ${a.online ? '' : `<div class="card"><h2>Training plan</h2><p class="muted" styl
 <div class="card scroll"><h2>Sessions</h2><table><tbody>${bookings.map((b) => `<tr><td>${formatDate(b.date)}</td><td>${formatHour(b.hour)}</td><td>${esc(b.status.replace('_', ' '))}</td><td class="muted">${esc(b.source)}</td></tr>`).join('') || '<tr><td class="muted">No sessions yet.</td></tr>'}</tbody></table></div>` });
 }
 
-async function schedule(db, P, date, isOwner) {
+async function schedule(db, P, date, isOwner, user) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) date = nowLocal().date;
+  const seen = await seenAt(db, user);
+  const today = nowLocal().date;
+  const mon = mondayOf(date);
+  const week = [...Array(7)].map((_, i) => addDays(mon, i));
+  const wk = {};
+  for (const r of await all(db, "SELECT date, COUNT(*) AS n, SUM(created_at > ?) AS fresh FROM bookings WHERE date BETWEEN ? AND ? AND status IN ('booked','attended','no_show') GROUP BY date", seen, mon, week[6])) wk[r.date] = r;
+  const strip = `<style>.wk{display:grid;grid-template-columns:auto repeat(7,1fr) auto;gap:4px;align-items:stretch;margin:0 0 8px}.wk a{display:flex;flex-direction:column;align-items:center;justify-content:center;text-decoration:none;color:#fff;background:#0d1014;border:1px solid #1e242b;border-radius:10px;padding:8px 2px;position:relative;min-width:0}.wk a small{font-size:11px;color:#a8b3bd;text-transform:uppercase}.wk a b{font:700 19px Oswald,sans-serif;line-height:1.1}.wk a i{font-style:normal;font-size:11px;color:#60C9E7}.wk a.on{background:#60C9E7;border-color:#60C9E7;color:#000}.wk a.on small,.wk a.on i{color:#000}.wk a.td{border-color:#60C9E7}.wk a.off{opacity:.45}.wk a .nd{position:absolute;top:4px;right:4px;width:8px;height:8px;border-radius:50%;background:#aab4ff}.wk .ar{padding:8px 6px;color:#60C9E7;font-size:20px}</style>
+<div class="wk"><a class="ar" href="?date=${addDays(mon, -7)}" aria-label="Previous week">‹</a>${week.map((d) => { const r = wk[d]; const closed = !hoursFor(d).length; return `<a href="?date=${d}" class="${d === date ? 'on' : ''}${d === today ? ' td' : ''}${closed ? ' off' : ''}"${d === date ? ' aria-current="date"' : ''}><small>${formatDate(d, { weekday: 'short' })}</small><b>${+d.slice(8)}</b><i>${closed ? '—' : r ? r.n : '0'}</i>${r && r.fresh ? '<span class="nd" title="New bookings"></span>' : ''}</a>`; }).join('')}<a class="ar" href="?date=${addDays(mon, 7)}" aria-label="Next week">›</a></div>
+<div class="row" style="justify-content:space-between;margin-bottom:12px"><span class="muted" style="font-size:14px">Week of ${formatDate(mon, { month: 'long', day: 'numeric' })} · ${week.reduce((n, d) => n + (wk[d] ? wk[d].n : 0), 0)} sessions</span>${mondayOf(today) !== mon ? `<a class="btn small ghost" href="?date=${today}">This week</a>` : ''}</div>`;
   const rows = await all(db, "SELECT b.*, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", date);
   const closures = await all(db, 'SELECT * FROM closures WHERE date = ?', date);
   const allDay = closures.find((c) => c.hour == null);
@@ -239,14 +271,15 @@ async function schedule(db, P, date, isOwner) {
     const list = byHour[h] || [];
     const closed = allDay || closures.find((c) => c.hour === h);
     return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${formatHour(h)}</h3><span class="muted">${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>
-${list.map((b) => `<div class="row" style="justify-content:space-between;border-top:1px solid #1e242b;padding-top:10px;margin-top:10px"><a href="/coach/athletes/${b.athlete_id}">${esc(b.name)}</a>
+${list.map((b) => `<div class="row" style="justify-content:space-between;border-top:1px solid #1e242b;padding-top:10px;margin-top:10px"><a href="/coach/athletes/${b.athlete_id}">${esc(b.name)}</a>${seen && b.created_at > seen ? ' <span class="pill new">New</span>' : ''}
 <div class="row">${b.status === 'booked' ? `<a class="btn small" href="/coach/quick?b=${b.id}">✓ Done</a><form class="inline" method="post" action="/coach/bookings/${b.id}/no_show"><button class="btn small ghost">No-show</button></form>${isOwner ? `<form class="inline" method="post" action="/coach/bookings/${b.id}/cancel" onsubmit="return confirm('Cancel and give the session back?')"><button class="btn small ghost">Cancel</button></form>` : ''}` : `<span class="muted">${esc(b.status.replace('_', ' '))}</span>`}</div></div>`).join('')}</div>`;
   }).join('');
   return P({ title: 'Schedule', active: '/coach/schedule', body: `
 <h1>Schedule</h1>
-<div class="row" style="margin-bottom:16px"><a class="btn small ghost" href="?date=${addDays(date, -1)}">← Prev</a><form method="get" class="row"><input type="date" name="date" value="${date}" onchange="this.form.submit()"></form><a class="btn small ghost" href="?date=${addDays(date, 1)}">Next →</a></div>
+${strip}
 <h2>${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
-${hrs.length ? hourHtml : '<p class="muted">Closed on Sundays.</p>'}
+${hrs.length ? hourHtml : '<p class="muted">Closed this day.</p>'}
+<form method="get" class="row" style="margin:4px 0 16px"><span class="muted" style="font-size:14px">Jump to a date</span><input type="date" name="date" value="${date}" onchange="this.form.submit()" style="max-width:200px"></form>
 ${closures.length ? `<div class="card"><h3>Closed times</h3>${closures.map((c) => `<div class="row" style="justify-content:space-between"><span>${c.hour == null ? 'All day' : formatHour(c.hour)}${c.reason ? ` · ${esc(c.reason)}` : ''}</span>${isOwner ? `<form class="inline" method="post" action="/coach/closures/${c.id}/delete"><button class="btn small ghost">Reopen</button></form>` : ''}</div>`).join('')}</div>` : ''}
 ${hrs.length && isOwner ? `<div class="card"><h3>Close a time</h3><form method="post" action="/coach/closures" class="row"><input type="hidden" name="date" value="${date}"><select name="hour" style="max-width:180px"><option value="all">All day</option>${hrs.map((h) => `<option value="${h}">${formatHour(h)}</option>`).join('')}</select><input name="reason" placeholder="Reason (camp, holiday…)" style="flex:1;min-width:160px"><button class="btn small">Close</button></form></div>` : ''}` });
 }
@@ -260,11 +293,12 @@ async function settings(db, P, url, user, isOwner, owners) {
 <h1>Settings</h1>
 <div class="card"><h2>Apple Calendar</h2><p class="muted">Add every booking to your iPad calendar automatically. Tap the button, then <b>Subscribe</b>.</p>
 <p><a class="btn" href="${esc(feed.replace(/^https?:/, 'webcal:'))}">Subscribe in Calendar</a></p><p class="muted" style="font-size:13px;word-break:break-all">${esc(feed)}</p></div>
+${await notificationsCard(db, user)}
 ${isOwner ? `<div class="card"><h2>Coaches</h2><p class="muted" style="font-size:14px">Only coaches on this list can open the coach page.${isOwner ? ' Only you can add or remove coaches.' : ''}</p>
 <div style="display:flex;flex-direction:column;gap:8px;margin:12px 0">${coaches.map((c) => `<div class="row" style="justify-content:space-between;align-items:center;border-bottom:1px solid #1e242b;padding:8px 0"><span>${esc(c.name)} · <span class="muted">${esc(c.email)}</span>${owners.includes(c.email) ? ' <span class="muted">(owner)</span>' : ''}</span>${isOwner && !owners.includes(c.email) ? `<form method="post" action="/coach/settings/remove-coach" onsubmit="return confirm('Remove coach access for ${esc(c.email)}?')"><input type="hidden" name="email" value="${esc(c.email)}"><button class="btn small ghost">Remove</button></form>` : ''}</div>`).join('')}</div>
 ${isOwner ? `<h3>Add a coach</h3><form method="post" action="/coach/settings/coach"><div class="row"><input name="name" placeholder="Coach name" style="flex:1;min-width:160px"><input name="email" type="email" placeholder="coach@email.com" style="flex:1;min-width:200px" required><button class="btn small">Add coach</button></div></form>
 <p class="muted" style="font-size:14px">You'll get a temporary password to send them. They log in at jchitting.com/portal/coach.</p>` : ''}</div>
-${isOwner ? await phoneAlertsCard(db) : ''}${await quickSettingsCard(db)}
+${hoursCard()}${await quickSettingsCard(db)}
 <div class="card"><h2>Reset a password</h2><form method="post" action="/coach/settings/reset" class="row"><input name="email" type="email" placeholder="parent@email.com" style="flex:1;min-width:200px" required><button class="btn small">Reset</button></form></div>` : ''}` });
 }
 

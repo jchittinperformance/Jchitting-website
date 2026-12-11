@@ -43,6 +43,17 @@ section{scroll-margin-top:96px}
 .hero-photo::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.92) 0%,rgba(0,0,0,.78) 40%,rgba(0,0,0,.25) 75%,rgba(0,0,0,.1) 100%),linear-gradient(0deg,rgba(0,0,0,.6) 0%,rgba(0,0,0,0) 35%)}
 @media (max-width:760px){.hero-photo{background-image:url('img/facility-900.jpg');background-position:70% center}.hero-photo::before{background:linear-gradient(0deg,rgba(0,0,0,.92) 0%,rgba(0,0,0,.7) 55%,rgba(0,0,0,.45) 100%)}.hero-photo>div{padding-top:72px!important;padding-bottom:64px!important}}
 .price-grid{grid-template-columns:repeat(4,1fr)}@media (max-width:1100px){.price-grid{grid-template-columns:repeat(2,1fr)}}@media (max-width:560px){.price-grid{grid-template-columns:1fr}}
+.rc-switch .sw{position:relative;width:52px;height:30px;border-radius:999px;background:#2a323b;flex-shrink:0;transition:background .2s}
+.rc-switch .sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .2s}
+.rc-switch input:checked+.sw{background:#60C9E7}.rc-switch input:checked+.sw::after{transform:translateX(22px)}
+.rc-switch input:focus-visible+.sw{outline:2px solid #fff;outline-offset:2px}
+.price-pop{animation:pricePop .35s ease}@keyframes pricePop{0%{transform:scale(.92);opacity:.4}100%{transform:scale(1);opacity:1}}
+.js .reveal{opacity:0;transform:translateY(24px);transition:opacity .6s ease,transform .6s ease}.js .reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.js .reveal{opacity:1;transform:none;transition:none}.price-pop{animation:none}}
+.mbar{position:fixed;left:0;right:0;bottom:0;z-index:60;display:none;gap:10px;padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));background:rgba(0,0,0,.92);border-top:1px solid #1e242b;backdrop-filter:blur(8px);transform:translateY(110%);transition:transform .25s}
+.mbar.show{transform:none}.mbar a{flex:1;text-align:center;text-decoration:none;font-family:'Oswald',sans-serif;font-weight:700;font-size:17px;letter-spacing:1px;text-transform:uppercase;padding:13px;border-radius:8px}
+@media (max-width:760px){.mbar{display:flex}body{padding-bottom:76px}}
+.rc-inc{color:#60C9E7;font-size:14px;font-weight:600;margin-top:-2px}
 </style>
 </head>
 <body>
@@ -56,11 +67,10 @@ section{scroll-margin-top:96px}
 <div class="wordmark" style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 22px; letter-spacing: 1px; text-transform: uppercase; line-height: 1.05">JC Hitting<br><span style="color: #60C9E7">Performance</span></div>
 </a>
 <div class="nav-links" style="display: flex; gap: 14px; white-space: nowrap; font-family: 'Oswald', sans-serif; font-weight: 600; font-size: 14px; letter-spacing: 0.5px; text-transform: uppercase">
-<a href="#philosophy" style="color: #fff; text-decoration: none">Philosophy</a>
 <a href="#system" style="color: #fff; text-decoration: none">How it works</a>
-<a href="#pricing" style="color: #fff; text-decoration: none">Memberships</a>
-<a href="#online" style="color: #fff; text-decoration: none">Online</a>
-<a href="#programs" style="color: #fff; text-decoration: none">Programs</a>
+<a href="#pricing" style="color: #fff; text-decoration: none">Pricing</a>
+<a href="#report-card" style="color: #fff; text-decoration: none">Report card</a>
+<a href="#online" style="color: #fff; text-decoration: none">Online &amp; programs</a>
 <a href="#coaches" style="color: #fff; text-decoration: none">Coaches</a>
 <a href="#faq" style="color: #fff; text-decoration: none">FAQ</a>
 </div>
@@ -73,7 +83,8 @@ section{scroll-margin-top:96px}
 <a href="/portal" style="color: #60C9E7">Athlete portal · Log in</a>
 <a href="#philosophy">Philosophy</a>
 <a href="#system">How it works</a>
-<a href="#pricing">Memberships</a>
+<a href="#pricing">Pricing</a>
+<a href="#report-card">Report card</a>
 <a href="#online">Online training</a>
 <a href="#programs">Programs</a>
 <a href="#start">How to start</a>
@@ -105,8 +116,8 @@ section{scroll-margin-top:96px}
 <!-- STATS -->
 <section style="border-top: 1px solid #1e242b; border-bottom: 1px solid #1e242b; background: #07090b">
 <div style="max-width: 1240px; margin: 0 auto; padding: 36px 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 24px 16px; text-align: center">
-<div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: clamp(30px, 7vw, 48px); color: #60C9E7; line-height: 1.1">500+</div><div style="font-size: 14px; color: #a8b3bd; text-transform: uppercase; letter-spacing: 1px; margin-top: 4px">Athletes trained</div></div>
-<div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: clamp(30px, 7vw, 48px); color: #60C9E7; line-height: 1.1">11+</div><div style="font-size: 14px; color: #a8b3bd; text-transform: uppercase; letter-spacing: 1px; margin-top: 4px">Years of pro playing experience on staff</div></div>
+<div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: clamp(30px, 7vw, 48px); color: #60C9E7; line-height: 1.1" data-count="500" data-suffix="+">500+</div><div style="font-size: 14px; color: #a8b3bd; text-transform: uppercase; letter-spacing: 1px; margin-top: 4px">Athletes trained</div></div>
+<div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: clamp(30px, 7vw, 48px); color: #60C9E7; line-height: 1.1" data-count="11" data-suffix="+">11+</div><div style="font-size: 14px; color: #a8b3bd; text-transform: uppercase; letter-spacing: 1px; margin-top: 4px">Years of pro playing experience on staff</div></div>
 <div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: clamp(30px, 7vw, 48px); color: #60C9E7; line-height: 1.1">Since 2021</div><div style="font-size: 14px; color: #a8b3bd; text-transform: uppercase; letter-spacing: 1px; margin-top: 4px">Helping athletes</div></div>
 <div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: clamp(30px, 7vw, 48px); color: #60C9E7; line-height: 1.1">Youth → Pro</div><div style="font-size: 14px; color: #a8b3bd; text-transform: uppercase; letter-spacing: 1px; margin-top: 4px">From first swings to the big leagues</div></div>
 </div>
@@ -232,22 +243,28 @@ section{scroll-margin-top:96px}
 <p style="margin: 0; color: #c9d2da">Real progress comes from consistency. Our memberships give every athlete a set schedule, a monthly plan and tracked work, so they keep improving and see results.</p>
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 6px"><span style="background: #60C9E7; color: #000; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; padding: 8px 14px">Consistency</span><span style="color: #fff; font-size: 24px">→</span><span style="background: #60C9E7; color: #000; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; padding: 8px 14px">Progress</span><span style="color: #fff; font-size: 24px">→</span><span style="background: #fff; color: #000; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; padding: 8px 14px">Results</span></div>
 </div>
+<label class="rc-switch" style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap; background: #0d1014; border: 1px solid #1e242b; border-radius: 12px; padding: 14px 18px; cursor: pointer">
+<input type="checkbox" id="rcToggle" style="position: absolute; opacity: 0; width: 1px; height: 1px">
+<span class="sw" aria-hidden="true"></span>
+<span style="font-weight: 600">Show prices with the <a href="#report-card" style="color: #60C9E7">monthly report card</a> (+$29.99/mo)</span>
+<span style="background: #0f2a33; border: 1px solid #235563; color: #60C9E7; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 700">Recommended</span>
+</label>
 <div class="price-grid" style="display: grid; gap: 20px; padding-top: 10px"><div style="position: relative; background: #0d1014; border: 1px solid #2a323b; border-radius: 12px; padding: 30px 24px 24px; display: flex; flex-direction: column; gap: 8px">
 <div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 24px; text-transform: uppercase">4 sessions / month</div>
 <div style="color: #a8b3bd; font-size: 15px">1 a week</div>
-<div style="display: flex; align-items: baseline; gap: 6px; margin-top: 6px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 56px; line-height: 1">$240</span><span style="color: #a8b3bd">/month</span></div>
+<div style="display: flex; align-items: baseline; gap: 6px; margin-top: 6px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 56px; line-height: 1" data-price="240">$240</span><span style="color: #a8b3bd" data-unit>/month</span></div>
 <div style="font-weight: 600">$60 per session</div>
 <p style="margin: 0 0 8px; color: #a8b3bd; font-size: 16px">Individual monthly plan. A steady weekly foundation.</p>
 <a href="/portal/signup" style="margin-top: auto; text-align: center; background: transparent; color: #fff; border: 2px solid #fff; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; padding: 14px 20px; border-radius: 6px">Choose plan</a></div><div style="position: relative; background: #0f2a33; border: 2px solid #60C9E7; border-radius: 12px; padding: 30px 24px 24px; display: flex; flex-direction: column; gap: 8px"><span style="position: absolute; top: -14px; left: 24px; background: #60C9E7; color: #000; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; padding: 4px 10px; border-radius: 4px">Most popular</span>
 <div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 24px; text-transform: uppercase">8 sessions / month</div>
 <div style="color: #a8b3bd; font-size: 15px">2 a week</div>
-<div style="display: flex; align-items: baseline; gap: 6px; margin-top: 6px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 56px; line-height: 1">$440</span><span style="color: #a8b3bd">/month</span></div>
+<div style="display: flex; align-items: baseline; gap: 6px; margin-top: 6px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 56px; line-height: 1" data-price="440">$440</span><span style="color: #a8b3bd" data-unit>/month</span></div>
 <div style="font-weight: 600">$55 per session</div>
 <p style="margin: 0 0 8px; color: #a8b3bd; font-size: 16px">Individual monthly plan. Recommended for steady development.</p>
 <a href="/portal/signup" style="margin-top: auto; text-align: center; background: #60C9E7; color: #000; border: 0; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; padding: 14px 20px; border-radius: 6px">Choose plan</a></div><div style="position: relative; background: #0d1014; border: 1px solid #2a323b; border-radius: 12px; padding: 30px 24px 24px; display: flex; flex-direction: column; gap: 8px">
 <div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 24px; text-transform: uppercase">12 sessions / month</div>
 <div style="color: #a8b3bd; font-size: 15px">3 a week</div>
-<div style="display: flex; align-items: baseline; gap: 6px; margin-top: 6px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 56px; line-height: 1">$600</span><span style="color: #a8b3bd">/month</span></div>
+<div style="display: flex; align-items: baseline; gap: 6px; margin-top: 6px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 56px; line-height: 1" data-price="600">$600</span><span style="color: #a8b3bd" data-unit>/month</span></div>
 <div style="font-weight: 600">$50 per session</div>
 <p style="margin: 0 0 8px; color: #a8b3bd; font-size: 16px">Individual monthly plan. Our most complete development program.</p>
 <a href="/portal/signup" style="margin-top: auto; text-align: center; background: transparent; color: #fff; border: 2px solid #fff; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; padding: 14px 20px; border-radius: 6px">Choose plan</a></div><div style="position: relative; background: #07090b; border: 1px dashed #2a323b; border-radius: 12px; padding: 30px 24px 24px; display: flex; flex-direction: column; gap: 8px">
@@ -262,10 +279,10 @@ section{scroll-margin-top:96px}
 <span style="position: absolute; top: -14px; left: 28px; background: #60C9E7; color: #000; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; padding: 4px 12px; border-radius: 4px">Highly recommended</span>
 <div style="flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
 <div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 16px; letter-spacing: 3px; text-transform: uppercase; color: #60C9E7">Monthly report card</div>
-<h3 style="margin: 0; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 44px; line-height: 1.05; text-transform: uppercase">See the progress, every month</h3>
+<h3 style="margin: 0; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 44px; line-height: 1.05; text-transform: uppercase">Don't guess. Know.</h3>
 <p style="margin: 0; color: #c9d2da">Every month your coach sets goals, grades the swing and writes how it went. It all shows in the athlete portal, so you always know what your athlete is working on and how they're improving.</p>
 <div><div style="display: flex; gap: 10px; margin: 7px 0; color: #c9d2da"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>Monthly goals, checked off when achieved</span></div><div style="display: flex; gap: 10px; margin: 7px 0; color: #c9d2da"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>Grades: timing, hands, approach and confidence</span></div><div style="display: flex; gap: 10px; margin: 7px 0; color: #c9d2da"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>Your coach's written comment every month</span></div><div style="display: flex; gap: 10px; margin: 7px 0; color: #c9d2da"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>Progress month by month</span></div><div style="display: flex; gap: 10px; margin: 7px 0; color: #c9d2da"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>Game log, with replies from the coach</span></div></div>
-<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 18px; padding-top: 4px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 44px; line-height: 1">$29.99</span><span style="color: #a8b3bd">per month · optional, for members</span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 18px; padding-top: 4px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 44px; line-height: 1">$29.99</span><span style="color: #a8b3bd">per month · about $1 a day · optional, for members</span></div>
 </div>
 <div style="flex: 1 1 340px; min-width: 0; background: #000; border: 1px solid #1e242b; border-radius: 12px; padding: 22px">
 <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 2px solid #60C9E7"><div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; text-transform: uppercase">December report</div><div style="color: #a8b3bd; font-size: 13px">Sample report card</div></div><img src="logo.png" alt="" style="height: 40px; width: auto"></div>
@@ -276,6 +293,13 @@ section{scroll-margin-top:96px}
 <p style="margin: 12px 0 0; color: #a8b3bd; font-size: 13px">Example for illustration.</p>
 </div>
 </div>
+<div class="reveal" style="background: #0d1014; border: 1px solid #1e242b; border-radius: 16px; padding: 24px; overflow-x: auto">
+<div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 22px; text-transform: uppercase; margin-bottom: 12px">What's included</div>
+<table style="width: 100%; border-collapse: collapse; min-width: 420px; font-size: 16px">
+<thead><tr><th style="text-align: left; padding: 10px 8px; color: #a8b3bd; font-weight: 600; border-bottom: 1px solid #1e242b"></th><th style="padding: 10px 8px; font-family: 'Oswald', sans-serif; text-transform: uppercase; border-bottom: 1px solid #1e242b">Membership</th><th style="padding: 10px 8px; font-family: 'Oswald', sans-serif; text-transform: uppercase; color: #60C9E7; border-bottom: 2px solid #60C9E7">+ Report card</th></tr></thead>
+<tbody><tr><td style="padding: 10px 8px; border-bottom: 1px solid #1e242b">Swing blueprint</td><td style="text-align: center; border-bottom: 1px solid #1e242b"><span style="color: #60C9E7; font-weight: 700" aria-label="Included">✓</span></td><td style="text-align: center; border-bottom: 1px solid #1e242b; background: rgba(96,201,231,.05)"><span style="color: #60C9E7; font-weight: 700" aria-label="Included">✓</span></td></tr><tr><td style="padding: 10px 8px; border-bottom: 1px solid #1e242b">Individual training plan</td><td style="text-align: center; border-bottom: 1px solid #1e242b"><span style="color: #60C9E7; font-weight: 700" aria-label="Included">✓</span></td><td style="text-align: center; border-bottom: 1px solid #1e242b; background: rgba(96,201,231,.05)"><span style="color: #60C9E7; font-weight: 700" aria-label="Included">✓</span></td></tr><tr><td style="padding: 10px 8px; border-bottom: 1px solid #1e242b">Session notes &amp; videos</td><td style="text-align: center; border-bottom: 1px solid #1e242b"><span style="color: #60C9E7; font-weight: 700" aria-label="Included">✓</span></td><td style="text-align: center; border-bottom: 1px solid #1e242b; background: rgba(96,201,231,.05)"><span style="color: #60C9E7; font-weight: 700" aria-label="Included">✓</span></td></tr><tr><td style="padding: 10px 8px; border-bottom: 1px solid #1e242b">Booking &amp; home spot</td><td style="text-align: center; border-bottom: 1px solid #1e242b"><span style="color: #60C9E7; font-weight: 700" aria-label="Included">✓</span></td><td style="text-align: center; border-bottom: 1px solid #1e242b; background: rgba(96,201,231,.05)"><span style="color: #60C9E7; font-weight: 700" aria-label="Included">✓</span></td></tr><tr><td style="padding: 10px 8px; border-bottom: 1px solid #1e242b">Monthly goals</td><td style="text-align: center; border-bottom: 1px solid #1e242b"><span style="color: #4a555f" aria-label="Not included">—</span></td><td style="text-align: center; border-bottom: 1px solid #1e242b; background: rgba(96,201,231,.05)"><span style="color: #60C9E7; font-weight: 700" aria-label="Included">✓</span></td></tr><tr><td style="padding: 10px 8px; border-bottom: 1px solid #1e242b">Grades: timing, hands, approach, confidence</td><td style="text-align: center; border-bottom: 1px solid #1e242b"><span style="color: #4a555f" aria-label="Not included">—</span></td><td style="text-align: center; border-bottom: 1px solid #1e242b; background: rgba(96,201,231,.05)"><span style="color: #60C9E7; font-weight: 700" aria-label="Included">✓</span></td></tr><tr><td style="padding: 10px 8px; border-bottom: 1px solid #1e242b">Coach's written comment</td><td style="text-align: center; border-bottom: 1px solid #1e242b"><span style="color: #4a555f" aria-label="Not included">—</span></td><td style="text-align: center; border-bottom: 1px solid #1e242b; background: rgba(96,201,231,.05)"><span style="color: #60C9E7; font-weight: 700" aria-label="Included">✓</span></td></tr><tr><td style="padding: 10px 8px; border-bottom: 1px solid #1e242b">Progress month by month</td><td style="text-align: center; border-bottom: 1px solid #1e242b"><span style="color: #4a555f" aria-label="Not included">—</span></td><td style="text-align: center; border-bottom: 1px solid #1e242b; background: rgba(96,201,231,.05)"><span style="color: #60C9E7; font-weight: 700" aria-label="Included">✓</span></td></tr><tr><td style="padding: 10px 8px; border-bottom: 1px solid #1e242b">Game log with coach replies</td><td style="text-align: center; border-bottom: 1px solid #1e242b"><span style="color: #4a555f" aria-label="Not included">—</span></td><td style="text-align: center; border-bottom: 1px solid #1e242b; background: rgba(96,201,231,.05)"><span style="color: #60C9E7; font-weight: 700" aria-label="Included">✓</span></td></tr></tbody>
+<tfoot><tr><td style="padding: 12px 8px; color: #a8b3bd">8 sessions / month</td><td style="text-align: center; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px">$440</td><td style="text-align: center; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; color: #60C9E7">$469.99</td></tr></tfoot>
+</table></div>
 <div id="performance" style="scroll-margin-top: 96px; position: relative; background: linear-gradient(135deg, #0f2a33 0%, #0d1014 60%); border: 2px solid #60C9E7; border-radius: 16px; padding: 36px 32px; display: flex; flex-wrap: wrap; gap: 36px; align-items: flex-start">
 <span style="position: absolute; top: -14px; left: 28px; background: #60C9E7; color: #000; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; padding: 4px 12px; border-radius: 4px">New for 2027</span>
 <div style="flex: 2 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
@@ -308,7 +332,7 @@ section{scroll-margin-top:96px}
 <p style="margin: 0; color: #a8b3bd; font-size: 15px">How quick the swing is. Faster means more time to see the pitch.</p></div><div style="background: #07090b; border: 1px solid #1e242b; border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 6px">
 <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 18px; text-transform: uppercase">Connection</span><span style="color: #60C9E7; font-size: 13px; font-weight: 600; white-space: nowrap">°</span></div>
 <p style="margin: 0; color: #a8b3bd; font-size: 15px">How the body and bat work together, early in the swing and at contact.</p></div></div>
-<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 18px; padding-top: 6px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 44px; line-height: 1">$99</span><span style="color: #a8b3bd">per athlete, per year · optional, but highly recommended to measure real results · starting January 2027</span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 18px; padding-top: 6px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 44px; line-height: 1">$99</span><span style="color: #a8b3bd">per athlete, per year · about $8 a month · optional, but highly recommended · starting January 2027</span></div>
 </div>
 <div style="flex: 1 1 300px; min-width: 0; background: #000; border: 1px solid #1e242b; border-radius: 12px; padding: 22px; position: sticky; top: 100px">
 <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 2px solid #60C9E7"><div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; text-transform: uppercase">Monthly test</div><div style="color: #a8b3bd; font-size: 13px">Sample report · change since first test</div></div><img src="logo.png" alt="" style="height: 40px; width: auto"></div>
@@ -538,5 +562,25 @@ section{scroll-margin-top:96px}
 
 </div>
 <script>document.querySelectorAll(".mnav-panel a").forEach(function(a){a.addEventListener("click",function(){a.closest("details").removeAttribute("open")})});</script>
+<div class="mbar" id="mbar"><a href="sms:+17865808385" style="border:1px solid #60C9E7;color:#60C9E7">Text us</a><a href="/portal/signup" style="background:#60C9E7;color:#000">Start training</a></div>
+<script>
+(function(){
+document.documentElement.classList.add('js');
+// Pricing switch: add the report card to each plan
+var t=document.getElementById('rcToggle');
+if(t){t.addEventListener('change',function(){document.querySelectorAll('[data-price]').forEach(function(el){var b=+el.getAttribute('data-price');el.textContent='$'+(t.checked?(b+29.99).toFixed(2):b);el.classList.remove('price-pop');void el.offsetWidth;el.classList.add('price-pop');var row=el.parentNode,inc=row.nextElementSibling&&row.nextElementSibling.classList.contains('rc-inc')?row.nextElementSibling:null;if(t.checked&&!inc){inc=document.createElement('div');inc.className='rc-inc';inc.textContent='✓ Includes the monthly report card';row.parentNode.insertBefore(inc,row.nextSibling);}if(inc)inc.hidden=!t.checked;});});}
+// Reveal on scroll
+var targets=document.querySelectorAll('main section > div > div, section > div > div.reveal, .reveal, #path [style*="grid"] > div, #philosophy [style*="grid"] > div, #system [style*="grid"] > div, .price-grid > div, #report-card, #performance');
+var seen=new Set();targets.forEach(function(el){if(!seen.has(el)){seen.add(el);el.classList.add('reveal');}});
+if('IntersectionObserver' in window){var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}});},{rootMargin:'0px 0px -8% 0px'});seen.forEach(function(el){io.observe(el);});}else{seen.forEach(function(el){el.classList.add('in');});}
+// Count-up numbers
+var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+document.querySelectorAll('[data-count]').forEach(function(el){var end=+el.getAttribute('data-count'),suf=el.getAttribute('data-suffix')||'';if(reduce||!('IntersectionObserver' in window))return;
+  var o=new IntersectionObserver(function(es){if(!es[0].isIntersecting)return;o.disconnect();var st=null;function step(ts){if(!st)st=ts;var p=Math.min(1,(ts-st)/1200);el.textContent=Math.round(end*(1-Math.pow(1-p,3)))+suf;if(p<1)requestAnimationFrame(step);}requestAnimationFrame(step);});o.observe(el);});
+// Phone bar after the top section
+var bar=document.getElementById('mbar'),hero=document.getElementById('top');
+if(bar&&hero){var onS=function(){bar.classList.toggle('show',hero.getBoundingClientRect().bottom<0);};addEventListener('scroll',onS,{passive:true});onS();}
+})();
+</script>
 </body>
 </html>

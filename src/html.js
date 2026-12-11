@@ -53,7 +53,7 @@ th{font-size:13px;color:#a8b3bd;font-weight:600;text-transform:uppercase;letter-
 .note{border-left:0;border-top:1px solid #1e242b;padding-top:14px;margin-top:14px}
 .note:first-child{border-top:0;margin-top:0;padding-top:0}
 form.inline{display:inline}
-@media (max-width:640px){h1{font-size:30px}.brand b{display:none}}
+@media (max-width:640px){h1{font-size:30px}.brand b{display:none}.top{position:static}.top-in{flex-wrap:wrap;padding:10px 16px;gap:8px}.brand img{height:38px}.tabs{order:3;width:100%;flex-wrap:nowrap;overflow-x:auto;gap:4px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}.tabs a{white-space:nowrap;padding:8px 10px;font-size:14px}.tabs form{margin-left:auto}:root{--tb:0px}main{padding-top:18px}}
 `;
 
 export function page({ title, user, tabs = [], active = '', body, flash, error }) {

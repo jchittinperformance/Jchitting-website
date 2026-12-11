@@ -4,8 +4,9 @@ import { createUser, checkLogin, startSession, endSession } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
 import { stripe } from './stripe.js';
 import { parentCashBox, parentCashRequest } from './cash.js';
-import { parentBlueprint, parentReportExtras } from './coaching.js';
-import { hasReport, hasPerf, reportUpsell, perfUpsell, addonStatus, addonAction, checkoutParams } from './addons.js';
+import { parentBlueprint, AREAS, GRADE, METRICS } from './coaching.js';
+import { UI_CSS, UI_JS, shareBtn, ring, bigNumber, monthBars, spark, track, trendChart, videoTiles, tabsShell } from './parentui.js';
+import { PERF_START, hasReport, hasPerf, reportUpsell, perfUpsell, addonStatus, addonAction, checkoutParams } from './addons.js';
 import { logsSection } from './online.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
 import {
@@ -214,48 +215,127 @@ async function athleteView(db, a) {
   const bal = await sessionBalance(db, a);
   const today = nowLocal().date;
   const period = currentPeriod();
+  const first = a.name.split(' ')[0];
   const upcoming = (await all(db, "SELECT * FROM bookings WHERE athlete_id = ? AND status = 'booked' AND date >= ? ORDER BY date, hour", a.id, today)).filter((b) => hoursUntil(b.date, b.hour) > -1);
   const notes = await all(db, 'SELECT * FROM notes WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 50', a.id);
   const doneMonth = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND status = 'attended'", a.id, period)).n;
   const doneAll = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND status = 'attended'", a.id)).n;
   const months = await all(db, "SELECT period, SUM(status = 'attended') AS done, SUM(status IN ('no_show','late_cancel')) AS missed FROM bookings WHERE athlete_id = ? AND period < ? GROUP BY period ORDER BY period DESC LIMIT 6", a.id, period);
+  const rap = await all(db, 'SELECT * FROM rapsodo WHERE athlete_id = ? ORDER BY date, id', a.id);
+  const goals = await all(db, 'SELECT * FROM goals WHERE athlete_id = ? AND period = ? ORDER BY id', a.id, period);
+  const grades = await one(db, 'SELECT * FROM grades WHERE athlete_id = ? AND period = ?', a.id, period);
+  const pastGrades = await all(db, 'SELECT * FROM grades WHERE athlete_id = ? AND period < ? ORDER BY period DESC LIMIT 6', a.id, period);
   const videos = notes.filter((n) => n.video_url);
   const monthName = (p) => formatDate(p + '-01', { month: 'long', year: 'numeric' });
+  const shortMonth = (p) => formatDate(p + '-01', { month: 'short' });
+  const member = a.status === 'Active Member';
+  const showVideos = member || !!a.online;
+  const report = hasReport(a), perf = hasPerf(a);
+  const onlineOnly = a.online && a.status === 'Inactive' && !bal.total && !upcoming.length;
+  const planFirst = (!bal.total && !member && !a.online) || (member && !a.stripe_subscription_id && a.period !== currentPeriod());
+  const gradeRow = (g) => g && AREAS.some(([k]) => g[k]);
+  const avg = (g) => { const v = AREAS.map(([k]) => g[k]).filter(Boolean); return v.reduce((x, y) => x + y, 0) / v.length; };
+  const lastWith = (k) => [...rap].reverse().find((r) => r[k] != null);
+  const firstWith = (k) => rap.find((r) => r[k] != null);
+  const unit = (u) => (u === '°' || u === '%' ? u : ' ' + u);
+  const metricInfo = (m) => {
+    const [k, , , , , dec, , better] = m;
+    const l = lastWith(k); if (!l) return null;
+    const f0 = firstWith(k);
+    const diff = f0 && f0 !== l ? l[k] - f0[k] : null;
+    const good = better == null || !diff ? null : better === 'up' ? diff > 0 : diff < 0;
+    const dtxt = diff == null || Math.abs(diff) < 1e-9 ? '' : `${diff > 0 ? '▲' : '▼'} ${Math.abs(diff).toFixed(dec)} since ${formatDate(f0.date, { month: 'short', year: 'numeric' })}`;
+    return { m, v: (+l[k]).toFixed(dec), dtxt, good, hist: rap.map((r) => r[k]) };
+  };
+  const metrics = METRICS.map(metricInfo).filter(Boolean);
 
-  const stat = (n, label) => `<div style="background:#07090b;border:1px solid #1e242b;border-radius:10px;padding:14px"><div class="stat" style="margin:0">${n}</div><div class="muted" style="font-size:14px">${label}</div></div>`;
-  const overview = `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Sessions overview</h2><a class="btn small" href="/portal/schedule?a=${a.id}">${bal.total ? 'Book a session' : 'See schedule'}</a></div>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:14px">
-${stat(bal.total, 'Sessions to book')}${stat(upcoming.length, 'Upcoming')}${stat(doneMonth, 'Done this month')}${stat(doneAll, 'Total sessions')}</div>
-<h3 style="margin-top:20px">Upcoming</h3>
-${upcoming.length ? upcoming.map((b) => {
+  // ---- Player card
+  const allowed = (a.sessions_allowed || 0) + (a.extra_credits || 0);
+  const next = upcoming[0];
+  const keyMetric = metrics.find((x) => x.m[0] === 'exit_velo') || metrics[0];
+  const cardShare = { k: monthName(period), t: a.name, s: a.level ? `${a.level} · JC Hitting Performance` : 'JC Hitting Performance',
+    stats: [[String(doneMonth), 'Sessions this month'], [String(doneAll), 'Total sessions'], ...(keyMetric && perf ? [[keyMetric.v, keyMetric.m[1]]] : [])],
+    ...(report && gradeRow(grades) ? { bars: AREAS.filter(([k]) => grades[k]).map(([k, l]) => [l, grades[k], GRADE[grades[k]]]) } : {}) };
+  const hero = `<div class="pc"><div class="pc-top"><div><h1>${esc(a.name)}</h1><div style="margin-top:6px">${onlineOnly ? '' : statusPill(a.status)}${onlinePill(a)}</div></div>${shareBtn(cardShare)}</div>
+<div class="pc-body">${member && a.period === period ? ring(doneMonth, allowed, 'done') : bigNumber(bal.total, bal.total === 1 ? 'session to book' : 'sessions to book')}
+<div class="pc-side"><p class="pc-next">${next ? `Next: <b>${formatDate(next.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(next.hour)}</b>` : onlineOnly ? 'Online training' : 'No session booked yet'}</p>
+${member && a.period === period ? `<p class="pc-next" style="margin-top:-6px">${bal.planLeft} left to book this month</p>` : ''}
+${onlineOnly ? '' : `<a class="btn small" href="/portal/schedule?a=${a.id}">${bal.total ? 'Book a session' : 'See schedule'}</a>`}</div></div></div>`;
+
+  // ---- Home
+  const monthsChart = [...months].reverse().map((m) => ({ label: shortMonth(m.period), value: m.done || 0 })).concat([{ label: shortMonth(period), value: doneMonth, current: true }]);
+  const upcomingHtml = upcoming.length ? upcoming.map((b) => {
     const late = hoursUntil(b.date, b.hour) < CANCEL_HOURS;
     return `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><b>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</b>
 <form class="inline" method="post" action="/portal/bookings/${b.id}/cancel" onsubmit="return confirm('${late ? 'This is less than 12 hours away, so the session will still count. Cancel anyway?' : 'Cancel this session? It goes back to your balance.'}')"><button class="btn small ghost">Cancel</button></form></div>`;
-  }).join('') : '<p class="muted">No sessions booked.</p>'}
-<p class="muted" style="font-size:14px;margin-top:10px">Cancel at least ${CANCEL_HOURS} hours ahead or the session counts.</p></div>`;
+  }).join('') + `<p class="muted" style="font-size:13px;margin:10px 0 0">Cancel at least ${CANCEL_HOURS} hours ahead or the session counts.</p>` : '<p class="muted" style="margin:0">No sessions booked.</p>';
+  const lastNote = notes[0];
+  const goalsDone = goals.filter((g) => g.done).length;
+  const home = `${planFirst ? `<div class="alert err" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>${member ? "This month's payment isn't confirmed yet." : 'Choose a plan or a single session to start booking.'}</span><button class="btn small" data-go="plan">${member ? 'Pay now' : 'See options'}</button></div>` : ''}
+${onlineOnly ? '' : `<div class="card"><h2>Upcoming</h2>${upcomingHtml}</div>
+<div class="card"><div class="hd"><h2>Sessions</h2><span class="muted" style="font-size:14px">${doneAll} total</span></div>
+<div class="mini" style="margin-bottom:10px"><div><b data-count="${doneMonth}">${doneMonth}</b><span>Done this month</span></div><div><b data-count="${upcoming.length}">${upcoming.length}</b><span>Booked</span></div><div><b data-count="${bal.total}">${bal.total}</b><span>Left to book</span></div></div>
+${monthsChart.length > 1 ? monthBars(monthsChart) : ''}</div>`}
+${member || a.online ? `${report && (goals.length || gradeRow(grades)) ? `<button class="jump" data-go="report"><div><b>Report card</b><br><span>${goals.length ? `${goalsDone} of ${goals.length} goals achieved` : 'Grades are in for this month'}</span></div></button>` : ''}
+${perf && keyMetric ? `<button class="jump" data-go="data"><div><b>Performance data</b><br><span>${esc(keyMetric.m[1])}: ${keyMetric.v}${unit(keyMetric.m[2])}${keyMetric.dtxt ? ' · ' + esc(keyMetric.dtxt) : ''}</span></div></button>` : ''}` : ''}
+${lastNote ? `<button class="jump" data-go="notes"><div><b>Latest coach note · ${formatDate(lastNote.date, { month: 'short', day: 'numeric' })}</b><br><span>${esc((lastNote.worked_on || lastNote.cues || 'Session notes').slice(0, 90))}</span></div></button>` : ''}`;
 
+  // ---- Training
+  const routineCard = !a.online && member && a.routine ? `<div class="card"><h2>Training plan</h2><div>${esc(a.routine).replace(/\n/g, '<br>')}</div>${a.routine_updated ? `<p class="muted" style="font-size:14px;margin-bottom:0">Updated ${formatDate(a.routine_updated, { month: 'long', day: 'numeric' })}</p>` : ''}</div>` : '';
+  const training = member || a.online ? `${await parentOnline(db, a)}${routineCard}${await parentBlueprint(db, a)}${member && !a.online && report ? await logsSection(db, a) : ''}` : '';
+
+  // ---- Report
   const oc = a.online === 'pro' ? await onlineMonthCounts(db, a) : null;
   const onlineOnlyReport = a.online && a.status === 'Inactive';
-  const report = `<div class="card"><h2>Monthly report</h2>
-<h3 style="margin-top:4px">${monthName(period)}</h3>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px">${onlineOnlyReport ? '' : stat(doneMonth, 'Sessions completed')}${stat(notes.filter((n) => periodOf(n.date) === period).length, onlineOnlyReport ? 'Coach reviews' : 'Coach notes')}${onlineOnlyReport ? '' : stat(videos.filter((n) => periodOf(n.date) === period).length, 'Videos')}${oc ? stat(oc.videos, 'Swing videos sent') + stat(oc.hitting, 'Hitting sessions logged') + stat(oc.games, 'Games logged') : ''}</div>
-${months.length ? `<h3 style="margin-top:20px">Past months</h3>${months.map((m) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:8px 0"><span>${monthName(m.period)}</span><span class="muted">${m.done} completed${m.missed ? ` · ${m.missed} missed` : ''}</span></div>`).join('')}` : ''}
-${await parentReportExtras(db, a, { report: hasReport(a), perf: hasPerf(a) })}</div>`;
+  const notesMonth = notes.filter((n) => periodOf(n.date) === period).length;
+  const vidsMonth = videos.filter((n) => periodOf(n.date) === period).length;
+  const stats = [...(onlineOnlyReport ? [] : [[doneMonth, 'Sessions']]), [notesMonth, onlineOnlyReport ? 'Coach reviews' : 'Coach notes'], ...(onlineOnlyReport ? [] : [[vidsMonth, 'Videos']]), ...(oc ? [[oc.videos, 'Swing videos'], [oc.hitting, 'Hitting logs'], [oc.games, 'Games']] : [])];
+  let reportBody = `<div class="mini" style="grid-template-columns:repeat(${Math.min(3, stats.length)},1fr)">${stats.map(([n, l]) => `<div><b data-count="${n}">${n}</b><span>${l}</span></div>`).join('')}</div>`;
+  if (report) {
+    if (goals.length) reportBody += `<h3 style="margin-top:20px">Goals</h3><div class="goalbar">${track(goalsDone / goals.length)}<b style="white-space:nowrap">${goalsDone}/${goals.length}</b></div>${goals.map((g) => `<div class="gl"><i class="${g.done ? 'ok' : ''}">${g.done ? '✓' : ''}</i><span>${esc(g.text)}</span></div>`).join('')}`;
+    if (gradeRow(grades)) reportBody += `<h3 style="margin-top:20px">Grades</h3><div class="gb">${AREAS.filter(([k]) => grades[k]).map(([k, l]) => `<div><div class="t"><b>${l}</b><span>${GRADE[grades[k]]}</span></div>${track(grades[k] / 5)}</div>`).join('')}</div>
+${grades.comment ? `<div class="quote">${esc(grades.comment).replace(/\n/g, '<br>')}<div class="muted" style="font-size:13px;margin-top:4px">${esc(grades.coach || 'Coach')}</div></div>` : ''}`;
+    const rows = [grades, ...pastGrades].filter(gradeRow);
+    if (rows.length > 1) reportBody += `<h3 style="margin-top:20px">Progress</h3><p class="muted" style="margin:-6px 0 6px;font-size:14px">Average grade, month by month</p>${trendChart([...rows].reverse().map((g) => ({ label: shortMonth(g.period), avg: avg(g) })))}
+<details style="margin-top:8px"><summary style="cursor:pointer;color:#60C9E7;font-weight:600">See all grades</summary><div class="scroll"><table><thead><tr><th>Month</th>${AREAS.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${rows.map((g) => `<tr><td style="white-space:nowrap">${formatDate(g.period + '-01', { month: 'short', year: 'numeric' })}</td>${AREAS.map(([k]) => `<td>${g[k] ? `${g[k]} · ${GRADE[g[k]]}` : '—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+    if (!goals.length && !gradeRow(grades)) reportBody += `<p class="muted" style="margin:16px 0 0">Goals and grades for ${monthName(period)} show up here as your coach adds them.</p>`;
+  }
+  if (months.length) reportBody += `<details style="margin-top:16px"><summary style="cursor:pointer;color:#60C9E7;font-weight:600">Past months</summary>${months.map((m) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:8px 0"><span>${monthName(m.period)}</span><span class="muted">${m.done} completed${m.missed ? ` · ${m.missed} missed` : ''}</span></div>`).join('')}</details>`;
+  const reportShare = { k: `Report card · ${monthName(period)}`, t: a.name, s: 'JC Hitting Performance',
+    stats: stats.slice(0, 3).map(([n, l]) => [String(n), l]),
+    ...(report && gradeRow(grades) ? { bars: AREAS.filter(([k]) => grades[k]).map(([k, l]) => [l, grades[k], GRADE[grades[k]]]) } : {}),
+    ...(report && goals.length ? { goals: goals.map((g) => [g.text, g.done ? 1 : 0]) } : {}),
+    ...(report && grades && grades.comment ? { q: grades.comment.slice(0, 240), by: grades.coach || 'Coach' } : {}) };
+  const reportTab = member || a.online === 'pro' ? `<div class="card"><div class="hd"><div><h2>Monthly report</h2><div class="muted" style="font-size:14px">${monthName(period)}</div></div>${report ? shareBtn(reportShare) : ''}</div>${reportBody}</div>${member && !report ? reportUpsell(a) : ''}` : '';
 
-  const showVideos = a.status === 'Active Member' || !!a.online;
-  const videoHtml = showVideos && videos.length ? `<div class="card"><h2>Videos</h2>${videos.slice(0, 12).map((n) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><span><b>${formatDate(n.date, { month: 'short', day: 'numeric' })}</b> <span class="muted">${esc(n.worked_on || 'Session video')}</span></span><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch</a></div>`).join('')}</div>` : '';
+  // ---- Data
+  let dataTab = '';
+  if (perf) {
+    const grp = (g, title) => { const list = metrics.filter((x) => x.m[6] === g); return list.length ? `<div class="grp">${title}</div><div class="mt">${list.map((x) => `<div><div class="v"><span data-count="${x.v}" data-dec="${x.m[5]}">${x.v}</span><small>${esc(x.m[2])}</small></div><div class="l">${esc(x.m[1])}</div>${x.dtxt ? `<div class="d" style="color:${x.good === false ? '#e07a7a' : x.good ? '#60C9E7' : '#a8b3bd'}">${esc(x.dtxt)}</div>` : ''}${spark(x.hist, x.good === false ? '#e07a7a' : '#60C9E7')}</div>`).join('')}</div>` : ''; };
+    const sprayRow = lastWith('spray');
+    const pick = ['exit_velo', 'bat_speed', 'avg_ev', 'distance', 'hard_hit', 'ttc'].map((k) => metrics.find((x) => x.m[0] === k)).filter(Boolean).sort((x, y) => (y.hist.filter((v) => v != null).length > 1) - (x.hist.filter((v) => v != null).length > 1)).slice(0, 4);
+    const dataShare = { k: `Performance data · ${rap.length ? formatDate(rap[rap.length - 1].date, { month: 'long', year: 'numeric' }) : ''}`, t: a.name, s: 'Rapsodo + Blast Motion · JC Hitting Performance',
+      metrics: pick.map((x) => [x.v, x.m[2], x.m[1], x.dtxt, x.good == null ? null : x.good ? 1 : 0, x.hist.filter((v) => v != null).slice(-8)]) };
+    dataTab = rap.length ? `<div class="card"><div class="hd"><div><h2>Performance data</h2><div class="muted" style="font-size:14px">Last test ${formatDate(rap[rap.length - 1].date, { month: 'long', day: 'numeric' })}${rap.length > 1 ? ` · ${rap.length} tests` : ''}</div></div>${shareBtn(dataShare)}</div>
+${grp('Rapsodo', 'Ball flight · Rapsodo')}${sprayRow ? `<p style="margin:10px 0 0"><b>Spray:</b> ${esc(sprayRow.spray)}</p>` : ''}${grp('Blast', 'Swing · Blast Motion')}</div>`
+      : `<div class="card"><h2>Performance data</h2><p class="muted" style="margin:0">${today < PERF_START ? 'Testing starts in January 2027.' : 'Results from the first test day show up here.'} Every test adds a point to the charts so you can watch ${esc(first)} improve.</p></div>`;
+  } else if (member) dataTab = perfUpsell(a);
 
-  const notesHtml = notes.length ? notes.map((n) => `<div class="note"><div class="row" style="justify-content:space-between"><b>${formatDate(n.date, { weekday: 'long', month: 'long', day: 'numeric' })}</b><span class="muted">${esc(n.coach || '')}</span></div>
+  // ---- Videos & notes
+  const videosTab = showVideos && videos.length ? `<div class="card"><h2>Videos</h2>${videoTiles(videos.slice(0, 20), (d) => formatDate(d, { month: 'short', day: 'numeric' }))}</div>` : '';
+  const notesTab = `<div class="card"><h2>${a.online ? 'Coach reviews &amp; notes' : 'Coach notes'}</h2>${notes.length ? `<div class="nl">${notes.map((n, i) => `<details${i === 0 ? ' open' : ''}><summary><div><b>${formatDate(n.date, { weekday: 'short', month: 'short', day: 'numeric' })}</b>${n.coach ? ` <span class="muted" style="font-size:14px">· ${esc(n.coach)}</span>` : ''}<small>${esc(n.worked_on || n.cues || '')}</small></div></summary><div class="nb">
 ${n.worked_on ? `<p><b>Worked on:</b> ${esc(n.worked_on)}</p>` : ''}${n.cues ? `<p><b>Cues:</b> ${esc(n.cues)}</p>` : ''}${n.homework ? `<p><b>Homework:</b> ${esc(n.homework)}</p>` : ''}
-${showVideos && n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch video</a></p>` : ''}</div>`).join('') : `<p class="muted">${a.online ? 'Your coach\'s video reviews and notes will show up here.' : 'Notes from each session will show up here.'}</p>`;
+${showVideos && n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch video</a></p>` : ''}</div></details>`).join('')}</div>` : `<p class="muted" style="margin:0">${a.online ? 'Your coach\'s video reviews and notes will show up here.' : 'Notes from each session will show up here.'}</p>`}</div>`;
 
+  // ---- Plan & payments
   let planHtml;
-  if (a.status === 'Active Member') {
+  if (member) {
     const cashMember = !a.stripe_subscription_id;
     const unpaid = cashMember && a.period !== currentPeriod();
     planHtml = `<p><b>${a.plan}-session monthly plan</b> · $${a.plan * a.plan_rate}/month, ${cashMember ? 'paid by cash or Zelle before your first session of the month' : 'charged on the 1st'}.</p>
 ${unpaid ? `<div class="alert err">This month's payment hasn't been confirmed yet. Pay by cash or Zelle and let us know below. You can book as soon as it's confirmed.</div>` : ''}
-<p class="muted">${bal.planLeft} of ${a.sessions_allowed + a.extra_credits} sessions left this month.${a.cancel_at ? ` Your plan ends on ${esc(a.cancel_at)}.` : ''}</p>
+${unpaid ? '' : `<div class="goalbar">${track(allowed ? (allowed - bal.planLeft) / allowed : 0)}<span class="muted" style="white-space:nowrap;font-size:14px">${bal.planLeft} of ${allowed} left</span></div>`}
+${a.cancel_at ? `<p class="muted">Your plan ends on ${esc(a.cancel_at)}.</p>` : ''}
 <div class="row"><form class="inline" method="post" action="/portal/athletes/${a.id}/extra"><button class="btn ghost">Add extra session · $${a.plan_rate}</button></form>
 ${a.cancel_at || cashMember ? '' : `<form class="inline" method="post" action="/portal/athletes/${a.id}/cancel-plan" onsubmit="return confirm('Cancel the monthly plan? Cancel by the 25th to avoid the next charge on the 1st.')"><button class="btn small danger">Cancel plan</button></form>`}</div>`;
   } else {
@@ -265,22 +345,21 @@ ${a.cancel_at || cashMember ? '' : `<form class="inline" method="post" action="/
 <p class="muted" style="font-size:14px">Joining mid-month? Your first charge and sessions are prorated for the rest of the month.</p>`;
   }
   planHtml += onlineOptions(a) + await parentCashBox(db, a);
-
-  const payGo = a.status !== 'Active Member' && !a.online ? `<div class="card" style="border-left:4px solid #60C9E7"><h2 style="margin-top:0">Pay as you go</h2>
-<p>${esc(a.name.split(' ')[0])} pays one session at a time and gets coach notes after each session.</p>
+  const payGo = !member && !a.online ? `<div class="card" style="border-left:4px solid #60C9E7"><h2 style="margin-top:0">Pay as you go</h2>
+<p>${esc(first)} pays one session at a time and gets coach notes after each session.</p>
 <p><b>Pay-as-you-go athletes don't get an individual training plan.</b> A plan needs a set schedule: we build it around the days your athlete trains, follow it week by week and adjust it as they progress. Without knowing when your athlete will come, we can't build or track one.</p>
 <p class="muted" style="margin-bottom:0">Members get the swing blueprint, an individual monthly plan, session videos, a reserved weekly spot and a lower price per session.</p></div>` : '';
-  const planCard = `<div class="card"><h2>${a.status === 'Active Member' ? 'Plan' : a.online ? 'Train in person' : 'Choose a plan'}</h2>${planHtml}</div>`;
-  const onlineOnly = a.online && a.status === 'Inactive' && !bal.total && !upcoming.length;
-  const planFirst = (!bal.total && a.status !== 'Active Member' && !a.online) || (a.status === 'Active Member' && !a.stripe_subscription_id && a.period !== currentPeriod());
-  return `<div class="row" style="justify-content:space-between;align-items:center"><h1 style="margin:0">${esc(a.name)}</h1><span>${onlineOnly ? '' : statusPill(a.status)}${onlinePill(a)}</span></div>
-<div style="margin-top:16px">${planFirst ? planCard : ''}${await parentOnline(db, a)}${!a.online && a.status === 'Active Member' && a.routine ? `<div class="card"><h2>Training plan</h2><div>${esc(a.routine).replace(/\n/g, '<br>')}</div>${a.routine_updated ? `<p class="muted" style="font-size:14px;margin-bottom:0">Updated ${formatDate(a.routine_updated, { month: 'long', day: 'numeric' })}</p>` : ''}</div>` : ''}${await parentBlueprint(db, a)}${onlineOnly ? '' : overview}</div>
-${a.status === 'Active Member' || a.online === 'pro' ? report : payGo}
-${a.status === 'Active Member' && !hasReport(a) ? reportUpsell(a) : ''}${a.status === 'Active Member' && !a.online && hasReport(a) ? await logsSection(db, a) : ''}
-${a.status === 'Active Member' && !hasPerf(a) ? perfUpsell(a) : ''}
-${videoHtml}
-<div class="card"><h2>${a.online ? 'Coach reviews &amp; notes' : 'Coach notes'}</h2>${notesHtml}</div>
-${addonStatus(a)}${planFirst ? '' : planCard}`;
+  const planTab = `<div class="card"><h2>${member ? 'Plan' : a.online ? 'Train in person' : 'Choose a plan'}</h2>${planHtml}</div>${addonStatus(a)}${payGo}`;
+
+  return UI_CSS + hero + tabsShell(`a${a.id}`, [
+    { id: 'home', label: 'Home', html: home.trim() || '<div class="card"><p class="muted" style="margin:0">Nothing here yet.</p></div>' },
+    { id: 'training', label: a.online ? 'Online' : 'Training', html: training },
+    { id: 'report', label: 'Report', html: reportTab },
+    { id: 'data', label: 'Data', html: dataTab },
+    { id: 'videos', label: 'Videos', html: videosTab },
+    { id: 'notes', label: 'Notes', html: notesTab },
+    { id: 'plan', label: 'Plan', html: planTab, dot: planFirst },
+  ], planFirst ? 'plan' : 'home') + UI_JS;
 }
 
 async function upcomingCard(db, user, limit = 50, button = true) {

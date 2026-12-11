@@ -7,7 +7,7 @@ import { nowLocal, currentPeriod, formatDate, formatHour } from './schedule.js';
 import { track, spark } from './parentui.js';
 
 const SHORT = ['', 'Work', 'Dev', 'Solid', 'Strong', 'Elite'];
-const KEY = ['exit_velo', 'avg_ev', 'bat_speed', 'ttc'];
+const KEY = ['exit_velo', 'avg_ev', 'hard_hit', 'bat_speed', 'hand_speed', 'ttc'];
 const prevPeriod = (p) => { const [y, m] = p.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
 const monthName = (p) => formatDate(p + '-01', { month: 'long' });
 const para = (t) => esc(t).replace(/\n/g, '<br>');
@@ -28,7 +28,7 @@ export const COACH_UI_CSS = `<style>
 .qa a.p{background:#60C9E7;border-color:#60C9E7;color:#000}.qa i{font-style:normal;font-size:20px;line-height:1}
 .sumrow{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #1e242b}.sumrow:last-child{border-bottom:0}
 .edit{margin-top:10px}.edit>summary{cursor:pointer;color:#60C9E7;font-weight:600;list-style:none}.edit>summary::-webkit-details-marker{display:none}
-.kf{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.kf label{margin:0 0 4px;font-size:13px}.kf input{padding:11px 12px}
+.kf{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;align-items:end}.kf label{margin:0 0 4px;font-size:13px}.kf input{padding:11px 12px}
 </style>
 <script>document.addEventListener('click',function(e){var b=e.target.closest('[data-fill]');if(!b)return;e.preventDefault();var t=document.getElementById(b.dataset.target);if(!t)return;var v=b.dataset.fill;
 if(b.dataset.mode==='append'){t.value=(t.value.trim()?t.value.trim()+' ':'')+v}else{t.value=v}t.focus()});</script>`;
@@ -78,17 +78,14 @@ ${goals.length < 5 ? `<form method="post" action="/coach/athletes/${a.id}/goal" 
 
   // ---- Data: 4 key numbers, the rest folded
   const field = ([k, l, u]) => { const lv = lastVal(k); return `<div><label>${l} <span class="muted" style="font-weight:400">(${u})</span></label><input name="${k}" inputmode="decimal" placeholder="${lv != null ? 'Last ' + lv : ''}"></div>`; };
-  const keyM = METRICS.filter((m) => KEY.includes(m[0])), restR = METRICS.filter((m) => !KEY.includes(m[0]) && m[6] === 'Rapsodo'), restB = METRICS.filter((m) => !KEY.includes(m[0]) && m[6] === 'Blast');
-  const history = rap.length ? `<div class="mt" style="margin-bottom:14px">${METRICS.filter((m) => KEY.includes(m[0]) && lastVal(m[0]) != null).map((m) => `<div><div class="v">${(+lastVal(m[0])).toFixed(m[5])}<small>${esc(m[2])}</small></div><div class="l">${esc(m[1])}</div>${spark(rap.map((r) => r[m[0]]))}</div>`).join('')}</div>
+    const history = rap.length ? `<div class="mt" style="margin-bottom:14px">${METRICS.filter((m) => KEY.includes(m[0]) && lastVal(m[0]) != null).map((m) => `<div><div class="v">${(+lastVal(m[0])).toFixed(m[5])}<small>${esc(m[2])}</small></div><div class="l">${esc(m[1])}</div>${spark(rap.map((r) => r[m[0]]))}</div>`).join('')}</div>
 <details class="edit" style="margin-bottom:12px"><summary>All tests (${rap.length})</summary><div class="scroll"><table><thead><tr><th>Date</th>${METRICS.map((m) => `<th style="white-space:nowrap">${m[1]}</th>`).join('')}</tr></thead><tbody>${[...rap].reverse().map((r) => `<tr><td style="white-space:nowrap">${formatDate(r.date)}</td>${METRICS.map((m) => `<td>${r[m[0]] == null ? '—' : (+r[m[0]]).toFixed(m[5])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>` : '';
   const dataHtml = `<div class="card"><h2>Performance data</h2>${hasPerf(a) ? '' : '<p class="muted" style="font-size:14px">No performance data add-on: the family doesn\'t see these numbers.</p>'}${history}
 <form method="post" action="/coach/athletes/${a.id}/rapsodo"><h3 style="margin:4px 0 8px">New test</h3>
 <label>Date</label><input name="date" type="date" value="${today}" style="max-width:200px">
-<div class="kf" style="margin-top:10px">${keyM.map(field).join('')}</div>
-<details class="edit"><summary>+ More numbers (launch angle, distance, spray, Blast)</summary>
-<h4 class="grp" style="margin-top:12px">Rapsodo</h4><div class="kf">${restR.map(field).join('')}</div>
+<h4 class="grp" style="margin-top:14px">Rapsodo · ball flight</h4><div class="kf">${METRICS.filter((m) => m[6] === 'Rapsodo').map(field).join('')}</div>
 <label>Spray % (pull / middle / oppo)</label><div class="kf" style="grid-template-columns:repeat(3,1fr)"><input name="pull" inputmode="numeric" placeholder="Pull"><input name="middle" inputmode="numeric" placeholder="Middle"><input name="oppo" inputmode="numeric" placeholder="Oppo"></div>
-<h4 class="grp">Blast Motion</h4><div class="kf">${restB.map(field).join('')}</div></details>
+<h4 class="grp">Blast Motion · swing</h4><div class="kf">${METRICS.filter((m) => m[6] === 'Blast').map(field).join('')}</div>
 <p class="muted" style="font-size:13px">Session averages from each app. Leave blank what you didn't measure. Testing a whole group? Use <a href="/coach/tests">Test day</a>.</p>
 <button class="btn small">Save test</button></form></div>`;
 

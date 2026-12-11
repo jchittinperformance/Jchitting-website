@@ -139,14 +139,15 @@ export async function testDayPage(db, P, q) {
   return P({ title: 'Test day', active: '/coach', body: `
 <p><a href="/coach">← Today</a></p>
 <h1>Test day</h1>
-<p class="muted">The 4 key numbers for each athlete, from the Rapsodo and Blast apps. Tap <b>More numbers</b> only if you measured them. Save everything at once.</p>
+<p class="muted">Each athlete's Rapsodo and Blast numbers together. Leave blank anything you didn't measure, then save everything at once.</p>
 <form method="get" class="row" style="margin-bottom:12px"><input type="date" name="date" value="${date}" onchange="this.form.submit()" style="max-width:200px"></form>
 <form method="get" class="row" style="margin-bottom:16px"><input type="hidden" name="date" value="${date}"><input type="hidden" name="add" value="${extra.join(',')}"><select name="pick" style="flex:1;min-width:200px" onchange="this.form.add.value=(this.form.add.value?this.form.add.value+',':'')+this.value;this.form.submit()"><option value="">+ Add an athlete who isn't booked today</option>${everyone.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></form>
 ${list.length ? `<form method="post" action="/coach/tests"><input type="hidden" name="date" value="${date}"><input type="hidden" name="ids" value="${list.map((x) => x.id).join(',')}">
 ${COACH_UI_CSS}${list.map((x) => { const inp = (k, l, u) => `<div><label>${l}${u ? ` <span class="muted" style="font-weight:400">(${u})</span>` : ''}</label><input name="${k}_${x.id}" inputmode="decimal"></div>`; const KEYS = ['exit_velo', 'avg_ev', 'bat_speed', 'ttc'];
   return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(x.name)}</h3>${x.perf_until && x.perf_until >= today ? '' : '<span class="pill inactive">no add-on</span>'}</div>
-<div class="kf" style="margin-top:10px">${METRICS.filter((m) => KEYS.includes(m[0])).map((m) => inp(m[0], m[1], m[2])).join('')}</div>
-<details class="edit"><summary>+ More numbers</summary><div class="kf" style="margin-top:8px">${METRICS.filter((m) => !KEYS.includes(m[0])).map((m) => inp(m[0], m[1], m[2])).join('')}${inp('pull', 'Pull %')}${inp('middle', 'Middle %')}${inp('oppo', 'Oppo %')}</div></details></div>`; }).join('')}
+<h4 class="grp" style="margin-top:12px">Rapsodo</h4><div class="kf">${METRICS.filter((m) => m[6] === 'Rapsodo').map((m) => inp(m[0], m[1], m[2])).join('')}</div>
+<div class="kf" style="grid-template-columns:repeat(3,1fr);margin-top:8px">${inp('pull', 'Pull %')}${inp('middle', 'Mid %')}${inp('oppo', 'Oppo %')}</div>
+<h4 class="grp">Blast Motion</h4><div class="kf">${METRICS.filter((m) => m[6] === 'Blast').map((m) => inp(m[0], m[1], m[2])).join('')}</div></div>`; }).join('')}
 <button class="btn" style="width:100%">Save all tests</button></form>` : '<p class="muted">No athletes booked on this day. Add one above.</p>'}` });
 }
 

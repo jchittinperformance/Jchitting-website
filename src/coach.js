@@ -57,7 +57,7 @@ export async function handleCoach(request, env, url, user) {
   if (path === '/coach/quick' && method === 'GET') return quickNotePage(db, P, q);
   if (path === '/coach/tests' && method === 'GET') return testDayPage(db, P, q);
   if (path === '/coach/grades' && method === 'GET') return gradesPage(db, P);
-  if (path === '/coach/schedule' && method === 'GET') return schedule(db, P, q.get('date') || nowLocal().date, isOwner, user);
+  if (path === '/coach/schedule' && method === 'GET') return schedule(db, P, q.get('date') || nowLocal().date, isOwner, user, q.get('v'));
   if (path === '/coach/settings' && method === 'GET') return settings(db, P, url, user, isOwner, owners);
 
   if (method === 'POST') {
@@ -276,7 +276,8 @@ ${await athletePayments(db, { ...a, _openPay: openPay })}` : '';
   ], openPay ? 'account' : 'overview', openPay) + UI_JS });
 }
 
-async function schedule(db, P, date, isOwner, user) {
+async function schedule(db, P, date, isOwner, user, view) {
+  view = ['day', 'week', 'month'].includes(view) ? view : 'week';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) date = nowLocal().date;
   const seen = await seenAt(db, user);
   const today = nowLocal().date;
@@ -313,7 +314,7 @@ async function schedule(db, P, date, isOwner, user) {
 .cal .hl .c.f1{background:#0f2a33;color:#60C9E7}.cal .hl .c.f3{background:#2a2410;color:#f0d27a}.cal .hl .c.f4{background:#3a1416;color:#ffb4b4}.cal .hl span.nm{display:block;color:#c9d2da;overflow:hidden;text-overflow:ellipsis}}
 .legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:#a8b3bd;margin:0 0 14px}.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 </style>
-<div class="calh"><a class="btn small ghost ar" href="?date=${prevMonth}" aria-label="Previous month">‹</a><h2>${formatDate(first, { month: 'long', year: 'numeric' })}</h2><a class="btn small ghost ar" href="?date=${nextMonth}" aria-label="Next month">›</a></div>
+<div class="calh"><a class="btn small ghost ar" href="?v=month&date=${prevMonth}" aria-label="Previous month">‹</a><h2>${formatDate(first, { month: 'long', year: 'numeric' })}</h2><a class="btn small ghost ar" href="?v=month&date=${nextMonth}" aria-label="Next month">›</a></div>
 <div class="cal">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((w) => `<div class="wd">${w}</div>`).join('')}
 ${cells.map((d) => {
     const hrsD = hoursFor(d), day = byDay[d] || {};
@@ -322,12 +323,12 @@ ${cells.map((d) => {
     const fresh = Object.values(day).some((l) => l.some((r) => seen && r.created_at > seen));
     const hoursWith = Object.keys(day).map(Number).sort((x, y) => x - y);
     const cls = ['d', d.slice(0, 7) !== date.slice(0, 7) ? 'out' : '', d === date ? 'on' : '', d === today ? 'td' : '', closedAll ? 'closed' : ''].filter(Boolean).join(' ');
-    return `<a class="${cls}" href="?date=${d}"${d === date ? ' aria-current="date"' : ''} aria-label="${esc(formatDate(d, { weekday: 'long', month: 'long', day: 'numeric' }))}: ${total} session${total === 1 ? '' : 's'}"><span class="n">${+d.slice(8)}</span>${fresh ? '<span class="nd"></span>' : ''}
+    return `<a class="${cls}" href="?v=day&date=${d}"${d === date ? ' aria-current="date"' : ''} aria-label="${esc(formatDate(d, { weekday: 'long', month: 'long', day: 'numeric' }))}: ${total} session${total === 1 ? '' : 's'}"><span class="n">${+d.slice(8)}</span>${fresh ? '<span class="nd"></span>' : ''}
 ${closedAll ? `<span class="cl">${hrsD.length ? 'Closed' : ''}</span>` : `<div class="bars">${hrsD.map((h) => `<i class="${day[h] ? fillCls(day[h].length) : ''}"></i>`).join('')}</div>${total ? `<span class="tot"><b style="color:#fff;font-size:13px">${total}</b></span>` : ''}
 <div class="hl">${hoursWith.map((h) => `<div><b>${formatHour(h).replace(':00', '').replace(' ', '')}</b><span class="c ${fillCls(day[h].length)}">${day[h].length}/${CAPACITY}</span><span class="nm">${esc(day[h].map((r) => firstName(r.name)).join(', '))}</span></div>`).join('')}</div>`}</a>`;
   }).join('')}</div>
 <div class="legend"><span><i style="background:#2b8fae"></i>Open spots</span><span><i style="background:#e0a03a"></i>${CAPACITY - 1}/${CAPACITY}</span><span><i style="background:#e07a7a"></i>Full</span><span><i style="background:#aab4ff;border-radius:50%"></i>New booking</span><span>${monthTotal} sessions this month</span></div>
-${date.slice(0, 7) !== today.slice(0, 7) || date !== today ? `<p style="margin:0 0 10px"><a href="?date=${today}">Go to today</a></p>` : ''}`;
+`;
   const rows = await all(db, "SELECT b.*, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", date);
   const closures = await all(db, 'SELECT * FROM closures WHERE date = ?', date);
   const allDay = closures.find((c) => c.hour == null);
@@ -337,14 +338,58 @@ ${date.slice(0, 7) !== today.slice(0, 7) || date !== today ? `<p style="margin:0
   const hourHtml = hrs.map((h) => {
     const list = byHour[h] || [];
     const closed = allDay || closures.find((c) => c.hour === h);
-    return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${formatHour(h)}</h3><span class="muted">${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>
+    return `<div class="card" id="h${h}" style="scroll-margin-top:12px"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${formatHour(h)}</h3><span class="muted">${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>
 ${list.map((b) => `<div class="row" style="justify-content:space-between;border-top:1px solid #1e242b;padding-top:10px;margin-top:10px"><a href="/coach/athletes/${b.athlete_id}">${esc(b.name)}</a>${seen && b.created_at > seen ? ' <span class="pill new">New</span>' : ''}
 <div class="row">${b.status === 'booked' ? `<a class="btn small" href="/coach/quick?b=${b.id}">✓ Done</a><form class="inline" method="post" action="/coach/bookings/${b.id}/no_show"><button class="btn small ghost">No-show</button></form>${isOwner ? `<form class="inline" method="post" action="/coach/bookings/${b.id}/cancel" onsubmit="return confirm('Cancel and give the session back?')"><button class="btn small ghost">Cancel</button></form>` : ''}` : `<span class="muted">${esc(b.status.replace('_', ' '))}</span>`}</div></div>`).join('')}</div>`;
   }).join('');
-  return P({ title: 'Schedule', active: '/coach/schedule', body: `
-<h1>Schedule</h1>
-${strip}
-<h2 id="day" style="scroll-margin-top:10px">${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' })}</h2><script>if(innerWidth<700&&/[?&]date=/.test(location.search))document.getElementById('day').scrollIntoView()</script>
+  // ---- Week grid: days across, hours down, each hour a group with x/4 and names
+  const wMon = mondayOf(date);
+  const wDays = [...Array(7)].map((_, i) => addDays(wMon, i)).filter((d, i) => i < 6 || hoursFor(d).length);
+  const wHours = [...new Set(wDays.flatMap((d) => hoursFor(d)))].sort((x, y) => x - y);
+  const wRows = await all(db, "SELECT b.id, b.date, b.hour, b.status, b.created_at, b.athlete_id, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date BETWEEN ? AND ? AND b.status IN ('booked','attended','no_show') ORDER BY a.name", wDays[0], wDays[wDays.length - 1]);
+  const wClosed = await all(db, 'SELECT date, hour FROM closures WHERE date BETWEEN ? AND ?', wDays[0], wDays[wDays.length - 1]);
+  const wk = {};
+  for (const r of wRows) ((wk[r.date] ||= {})[r.hour] ||= []).push(r);
+  const nowH = nowLocal().hour;
+  const shortNm = (n) => { const p = String(n).trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[p.length - 1][0]}.` : p[0]; };
+  const fc = (n) => (n >= CAPACITY ? 'f4' : n >= CAPACITY - 1 ? 'f3' : n ? 'f1' : 'f0');
+  const weekHtml = `<style>
+.wg{display:grid;grid-template-columns:42px repeat(${wDays.length},minmax(0,1fr));gap:3px;margin-bottom:12px}
+.wg .dh{text-align:center;text-decoration:none;color:#c9d2da;padding:4px 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.5px;border-bottom:1px solid #1e242b}.wg .dh b{display:block;font:600 20px Oswald,sans-serif;color:#fff;letter-spacing:0;margin:2px auto 0;width:34px;height:34px;line-height:34px;border-radius:50%}
+.wg .dh.td b{background:#e5484d;color:#fff}.wg .dh.sel b{outline:2px solid #60C9E7}
+.wg .tl{font-size:11px;color:#a8b3bd;text-align:right;padding:4px 4px 0 0;white-space:nowrap}
+.wg .wc{display:block;min-height:46px;border-radius:7px;padding:4px 5px;text-decoration:none;color:#fff;border:1px solid #1e242b;border-left-width:3px;background:#0b0e12;overflow:hidden;position:relative;min-width:0}
+.wg .wc.x{background:repeating-linear-gradient(135deg,#07080a 0 6px,#0b0d10 6px 12px);border-color:#121519}
+.wg .wc.f0{border-left-color:#1e242b}.wg .wc.f1{background:#0f2a33;border-color:#1d4c5a;border-left-color:#60C9E7}.wg .wc.f3{background:#2a2410;border-color:#5a4b1c;border-left-color:#e0a03a}.wg .wc.f4{background:#3a1416;border-color:#6b2a2e;border-left-color:#e07a7a}
+.wg .wc.past{opacity:.5}.wg .wc.now{box-shadow:0 -2px 0 #e5484d}
+.wg .ct{font:700 12px Inter,sans-serif;color:#a8b3bd}.wg .f1 .ct{color:#60C9E7}.wg .f3 .ct{color:#f0d27a}.wg .f4 .ct{color:#ffb4b4}
+.wg .nm{display:none;font-size:12px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.wg .nm.new:before{content:"● ";color:#aab4ff;font-size:9px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:#a8b3bd;margin:0 0 14px}.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+@media (min-width:700px){.wg{gap:4px;grid-template-columns:54px repeat(${wDays.length},minmax(0,1fr))}.wg .nm{display:block}.wg .wc{min-height:78px;padding:5px 7px}}
+</style>
+<div class="wg"><div></div>${wDays.map((d) => `<a class="dh${d === today ? ' td' : ''}" href="?v=day&date=${d}">${formatDate(d, { weekday: 'short' })}<b>${+d.slice(8)}</b></a>`).join('')}
+${wHours.map((h) => `<div class="tl">${formatHour(h).replace(':00', '')}</div>${wDays.map((d) => {
+    const open = hoursFor(d).includes(h) && !wClosed.some((x) => x.date === d && (x.hour == null || x.hour === h));
+    if (!open) return '<div class="wc x" aria-hidden="true"></div>';
+    const list = (wk[d] || {})[h] || [];
+    const past = d < today || (d === today && h < nowH);
+    return `<a class="wc ${fc(list.length)}${past ? ' past' : ''}${d === today && h === nowH ? ' now' : ''}" href="?v=day&date=${d}#h${h}" aria-label="${esc(formatDate(d, { weekday: 'long' }))} ${formatHour(h)}: ${list.length} of ${CAPACITY}${list.length ? ', ' + esc(list.map((x) => x.name).join(', ')) : ''}"><span class="ct">${list.length}/${CAPACITY}</span>${list.map((x) => `<span class="nm${seen && x.created_at > seen ? ' new' : ''}">${esc(shortNm(x.name))}</span>`).join('')}</a>`;
+  }).join('')}`).join('')}</div>
+<div class="legend"><span><i style="background:#60C9E7"></i>Open spots</span><span><i style="background:#e0a03a"></i>${CAPACITY - 1}/${CAPACITY}</span><span><i style="background:#e07a7a"></i>Full</span><span><i style="background:#aab4ff;border-radius:50%"></i>New</span><span>${wRows.length} sessions this week</span></div>`;
+
+  const seg = `<style>main{max-width:1240px}.segv{display:inline-flex;background:#0d1014;border:1px solid #1e242b;border-radius:999px;padding:3px;gap:2px}.segv a{padding:7px 16px;border-radius:999px;text-decoration:none;color:#c9d2da;font-weight:600;font-size:14px}.segv a.on{background:#2a323b;color:#fff}
+.navh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:14px 0 10px;flex-wrap:wrap}.navh h2{margin:0;font-size:24px}.navh .r{display:flex;gap:6px;align-items:center}.navh .r a.btn{padding:6px 12px}</style>
+<div class="row" style="justify-content:space-between"><h1 style="margin:0">Schedule</h1><div class="segv">${[['day', 'Day'], ['week', 'Week'], ['month', 'Month']].map(([k, l]) => `<a href="?v=${k}&date=${date}" class="${view === k ? 'on' : ''}">${l}</a>`).join('')}</div></div>`;
+  const step = view === 'day' ? 1 : 7;
+  const wLast = wDays[wDays.length - 1];
+  const title = view === 'day' ? formatDate(date, { weekday: 'long', month: 'long', day: 'numeric' }) : `${formatDate(wDays[0], { month: 'short', day: 'numeric' })} – ${wDays[0].slice(5, 7) === wLast.slice(5, 7) ? +wLast.slice(8) : formatDate(wLast, { month: 'short', day: 'numeric' })}, ${wDays[0].slice(0, 4)}`;
+  const nav = view === 'month' ? '' : `<div class="navh"><h2 id="day">${title}</h2><div class="r"><a class="btn small ghost" href="?v=${view}&date=${addDays(date, -step)}" aria-label="Previous">‹</a>${(view === 'day' ? date !== today : mondayOf(today) !== wMon) ? `<a class="btn small ghost" href="?v=${view}&date=${today}">Today</a>` : ''}<a class="btn small ghost" href="?v=${view}&date=${addDays(date, step)}" aria-label="Next">›</a></div></div>
+${view === 'day' ? `${weekHtml.slice(0, weekHtml.indexOf('</style>') + 8)}<div class="wg" style="grid-template-columns:repeat(${wDays.length},minmax(0,1fr));margin-bottom:14px">${wDays.map((d) => { const n = Object.values(wk[d] || {}).reduce((s, l) => s + l.length, 0); return `<a class="dh${d === today ? ' td' : ''}${d === date ? ' sel' : ''}" href="?v=day&date=${d}">${formatDate(d, { weekday: 'short' })}<b>${+d.slice(8)}</b><span style="font-size:11px;color:#60C9E7;text-transform:none">${n ? n + ' booked' : '&nbsp;'}</span></a>`; }).join('')}</div>` : ''}`;
+
+  if (view !== 'day') return P({ title: 'Schedule', active: '/coach/schedule', body: `${seg}${view === 'month' ? `<div style="margin-top:14px">${strip}</div>` : nav + weekHtml}
+<p class="muted" style="font-size:14px">Tap ${view === 'month' ? 'a day' : 'an hour'} to see the athletes and mark sessions done.</p>` });
+  return P({ title: 'Schedule', active: '/coach/schedule', body: `${seg}
+${nav}<script>if(location.hash){var t=document.querySelector(location.hash);if(t)t.scrollIntoView()}</script>
 ${hrs.length ? hourHtml : '<p class="muted">Closed this day.</p>'}
 <form method="get" class="row" style="margin:4px 0 16px"><span class="muted" style="font-size:14px">Jump to a date</span><input type="date" name="date" value="${date}" onchange="this.form.submit()" style="max-width:200px"></form>
 ${closures.length ? `<div class="card"><h3>Closed times</h3>${closures.map((c) => `<div class="row" style="justify-content:space-between"><span>${c.hour == null ? 'All day' : formatHour(c.hour)}${c.reason ? ` · ${esc(c.reason)}` : ''}</span>${isOwner ? `<form class="inline" method="post" action="/coach/closures/${c.id}/delete"><button class="btn small ghost">Reopen</button></form>` : ''}</div>`).join('')}</div>` : ''}

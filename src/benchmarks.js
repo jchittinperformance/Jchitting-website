@@ -62,3 +62,11 @@ export function rate(m, v, g) {
   else label = v < lo ? 'Below average' : v < mid ? 'Average' : v <= hi ? 'Above average' : 'Elite';
   return { label, color: RATING_COLOR[label], range: `avg: ${fmt(lo, d)}–${fmt(hi, d)}${u}`, group: GROUPS[g] };
 }
+
+// Small badge + age average line, inline styles so it works on any page.
+const bmEsc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+export function bmHtml(m, v, g) {
+  const r = rate(m, v, g); if (!r) return '';
+  const who = r.range.startsWith('avg') ? (/^[CP]/.test(r.group) ? r.group : 'Age ' + r.group) + ' ' + r.range : r.range;
+  return `<div style="margin-top:6px;display:flex;flex-direction:column;align-items:flex-start;gap:3px"><b style="font-size:11px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;border:1px solid ${r.color}55;color:${r.color};border-radius:999px;padding:1px 8px">${r.label}</b><span style="font-size:11.5px;color:#8a96a1;line-height:1.3">${bmEsc(who)}</span></div>`;
+}

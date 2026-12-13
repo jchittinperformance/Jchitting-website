@@ -5,6 +5,7 @@ import { AREAS, GRADE, LEARNS, FLAGS, METRICS } from './coaching.js';
 import { hasReport, hasPerf } from './addons.js';
 import { nowLocal, currentPeriod, formatDate, formatHour } from './schedule.js';
 import { track, spark } from './parentui.js';
+import { groupFor, bmHtml } from './benchmarks.js';
 
 const SHORT = ['', 'Work', 'Dev', 'Solid', 'Strong', 'Elite'];
 const KEY = ['exit_velo', 'avg_ev', 'hard_hit', 'bat_speed', 'hand_speed', 'ttc'];
@@ -78,7 +79,7 @@ ${goals.length < 5 ? `<form method="post" action="/coach/athletes/${a.id}/goal" 
 
   // ---- Data: 4 key numbers, the rest folded
   const field = ([k, l, u]) => { const lv = lastVal(k); return `<div><label>${l} <span class="muted" style="font-weight:400">(${u})</span></label><input name="${k}" inputmode="decimal" placeholder="${lv != null ? 'Last ' + lv : ''}"></div>`; };
-    const history = rap.length ? `<div class="mt" style="margin-bottom:14px">${METRICS.filter((m) => KEY.includes(m[0]) && lastVal(m[0]) != null).map((m) => `<div><div class="v">${(+lastVal(m[0])).toFixed(m[5])}<small>${esc(m[2])}</small></div><div class="l">${esc(m[1])}</div>${spark(rap.map((r) => r[m[0]]))}</div>`).join('')}</div>
+    const history = rap.length ? `<div class="mt" style="margin-bottom:14px">${METRICS.filter((m) => lastVal(m[0]) != null).map((m) => `<div><div class="v">${(+lastVal(m[0])).toFixed(m[5])}<small>${esc(m[2])}</small></div><div class="l">${esc(m[1])}</div>${bmHtml(m, +lastVal(m[0]), groupFor(a))}${spark(rap.map((r) => r[m[0]]))}</div>`).join('')}</div>
 <details class="edit" style="margin-bottom:12px"><summary>All tests (${rap.length})</summary><div class="scroll"><table><thead><tr><th>Date</th>${METRICS.map((m) => `<th style="white-space:nowrap">${m[1]}</th>`).join('')}</tr></thead><tbody>${[...rap].reverse().map((r) => `<tr><td style="white-space:nowrap">${formatDate(r.date)}</td>${METRICS.map((m) => `<td>${r[m[0]] == null ? '—' : (+r[m[0]]).toFixed(m[5])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>` : '';
   const dataHtml = `<div class="card"><h2>Performance data</h2>${hasPerf(a) ? '' : '<p class="muted" style="font-size:14px">No performance data add-on: the family doesn\'t see these numbers.</p>'}${history}
 <form method="post" action="/coach/athletes/${a.id}/rapsodo"><h3 style="margin:4px 0 8px">New test</h3>
@@ -94,7 +95,7 @@ ${goals.length < 5 ? `<form method="post" action="/coach/athletes/${a.id}/goal" 
   const snapshot = `${goals.length || (grades && AREAS.some(([k]) => grades[k])) ? `<div class="card"><div class="hd"><h2>This month</h2><button class="btn small ghost" data-go="report">Edit</button></div>
 ${goals.length ? `<div class="goalbar">${track(goalsDone / goals.length)}<b style="white-space:nowrap">${goalsDone}/${goals.length} goals</b></div>` : ''}
 ${grades && AREAS.some(([k]) => grades[k]) ? `<div class="gb">${AREAS.filter(([k]) => grades[k]).map(([k, l]) => `<div><div class="t"><b>${l}</b><span>${GRADE[grades[k]]}</span></div>${track(grades[k] / 5)}</div>`).join('')}</div>` : `<p class="muted" style="margin:10px 0 0">Not graded yet. <a href="#" data-go="report">Grade now</a></p>`}</div>` : ''}
-${metricsSnap.length ? `<div class="card"><div class="hd"><h2>Numbers</h2><button class="btn small ghost" data-go="data">Add test</button></div><div class="mt">${metricsSnap.map((m) => `<div><div class="v">${(+lastVal(m[0])).toFixed(m[5])}<small>${esc(m[2])}</small></div><div class="l">${esc(m[1])}</div>${spark(rap.map((r) => r[m[0]]))}</div>`).join('')}</div></div>` : ''}`;
+${metricsSnap.length ? `<div class="card"><div class="hd"><h2>Numbers</h2><button class="btn small ghost" data-go="data">Add test</button></div><div class="mt">${metricsSnap.map((m) => `<div><div class="v">${(+lastVal(m[0])).toFixed(m[5])}<small>${esc(m[2])}</small></div><div class="l">${esc(m[1])}</div>${bmHtml(m, +lastVal(m[0]), groupFor(a))}${spark(rap.map((r) => r[m[0]]))}</div>`).join('')}</div></div>` : ''}`;
 
   return { flagsHtml, bpHtml, reportHtml, dataHtml, snapshot, flagCount: flags.length, needsBlueprint: !bp, needsGrades: !grades && hasReport(a) };
 }

@@ -3,6 +3,8 @@ import { run } from './db.js';
 import { esc, redirect } from './html.js';
 import { stripe } from './stripe.js';
 import { nowLocal, formatDate } from './schedule.js';
+import { METRICS } from './coaching.js';
+import { groupFor, bmHtml } from './benchmarks.js';
 
 export const REPORT_PRICE = 29.99;
 export const PERF_PRICE = 99;
@@ -50,11 +52,12 @@ const sampleReport = () => `<h3 style="margin:0 0 8px">Goals this month</h3>
 ${[['Timing', 4, 'Strong'], ['Hands / bat path', 3, 'Solid'], ['Approach', 3, 'Solid'], ['Confidence', 5, 'Elite']].map(([l, v, t]) => `<div><div style="display:flex;justify-content:space-between"><b>${l}</b><span class="muted">${t}</span></div>${bar5(v)}</div>`).join('')}</div>
 <p style="margin-top:14px"><b>Coach's comment:</b> Big month. He's getting to his launch position on time and the ball is jumping off the bat.</p>
 <h3 style="margin:16px 0 8px">Progress month by month</h3><div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #1e242b"><span>Nov</span><span class="muted">Timing 2 · Hands 2 · Approach 3</span></div><div style="display:flex;justify-content:space-between;padding:6px 0"><span>Dec</span><span class="muted">Timing 4 · Hands 3 · Approach 3</span></div>`;
-const tile = (v, u, l, d) => `<div style="background:#07090b;border:1px solid #1e242b;border-radius:10px;padding:12px"><div class="stat" style="margin:0">${v}<span class="muted" style="font-size:14px">${u}</span></div><div class="muted" style="font-size:13px">${l}</div><div style="font-size:13px;color:#60C9E7">${d}</div></div>`;
+const tile = (v, u, l, d, k) => `<div style="background:#07090b;border:1px solid #1e242b;border-radius:10px;padding:12px"><div class="stat" style="margin:0">${v}<span class="muted" style="font-size:14px">${u}</span></div><div class="muted" style="font-size:13px">${l}</div>${k && G != null ? bmHtml(METRICS.find((m) => m[0] === k), +v, G) : ''}<div style="font-size:13px;color:#60C9E7">${d}</div></div>`;
+let G = null;
 const samplePerf = () => `<h4 style="margin:0 0 8px;color:#60C9E7;text-transform:uppercase;letter-spacing:1px;font-size:13px">Ball flight · Rapsodo</h4>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px">${tile('74.8', ' mph', 'Max exit velo', '▲ 6.2 since Oct')}${tile('66.1', ' mph', 'Avg exit velo', '▲ 4.0 since Oct')}${tile('14', '°', 'Launch angle', '')}${tile('38', '%', 'Hard-hit rate', '▲ 11 since Oct')}</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px">${tile('74.8', ' mph', 'Max exit velo', '▲ 6.2 since Oct', 'exit_velo')}${tile('66.1', ' mph', 'Avg exit velo', '▲ 4.0 since Oct', 'avg_ev')}${tile('14', '°', 'Launch angle', '', 'launch_angle')}${tile('38', '%', 'Hard-hit rate', '▲ 11 since Oct')}</div>
 <h4 style="margin:14px 0 8px;color:#60C9E7;text-transform:uppercase;letter-spacing:1px;font-size:13px">Swing · Blast Motion</h4>
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px">${tile('61.5', ' mph', 'Bat speed', '▲ 6.0 since Oct')}${tile('0.158', ' sec', 'Time to contact', '▼ 0.014 faster')}${tile('74', '%', 'On-plane efficiency', '▲ 6 since Oct')}${tile('11.2', ' g', 'Rotational accel.', '▲ 1.8 since Oct')}</div>`;
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px">${tile('61.5', ' mph', 'Bat speed', '▲ 6.0 since Oct', 'bat_speed')}${tile('0.158', ' sec', 'Time to contact', '▼ 0.014 faster', 'ttc')}${tile('74', '%', 'On-plane efficiency', '▲ 6 since Oct', 'ope')}${tile('11.2', ' g', 'Rotational accel.', '▲ 1.8 since Oct', 'rot_acc')}</div>`;
 
 // ---------------- Parent side
 
@@ -69,6 +72,7 @@ ${lockWrap(sampleReport(), `See ${first}'s goals, grades, coach comments and pro
 
 export function perfUpsell(a) {
   const first = esc(a.name.split(' ')[0]);
+  G = groupFor(a) ?? 2;
   const starts = today() < PERF_START ? ' Testing starts January 2027.' : '';
   const btns = `<div class="row" style="justify-content:center"><form class="inline" method="post" action="/portal/athletes/${a.id}/addon-perf"><button class="btn">Add performance data · $${PERF_PRICE}/yr</button></form><a class="btn ghost" href="#cash">Pay cash or Zelle</a></div>`;
   return `<div class="card" style="border-left:4px solid #60C9E7"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Performance data</h2><span class="pill active">Highly recommended</span></div>

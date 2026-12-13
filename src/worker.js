@@ -1,6 +1,6 @@
 // JC Hitting Performance — website + athlete portal
 import { ensureSchema } from './db.js';
-import { loadHours } from './schedule.js';
+import { loadHours, hoursLines } from './schedule.js';
 import { currentUser } from './auth.js';
 import { handleParent } from './parent.js';
 import { handleCoach, calendarFeed } from './coach.js';
@@ -17,6 +17,7 @@ export default {
       await ensureSchema(env.DB);
       await loadHours(env.DB);
       if (p === '/api/stripe/webhook' && request.method === 'POST') return handleWebhook(request, env);
+      if (p === '/api/hours') return new Response(JSON.stringify({ lines: hoursLines() }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' } });
 
       const cal = p.match(/^\/calendar\/([a-f0-9]+)\.ics$/);
       if (cal) return calendarFeed(env, cal[1]);

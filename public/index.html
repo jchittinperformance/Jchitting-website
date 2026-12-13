@@ -11,8 +11,8 @@
 <link rel="icon" type="image/png" href="logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="preload" as="image" href="img/facility.jpg" media="(min-width: 761px)">
-<link rel="preload" as="image" href="img/facility-900.jpg" media="(max-width: 760px)">
+<link rel="preload" as="image" href="img/hero-desk.jpg" media="(min-width: 761px)">
+<link rel="preload" as="image" href="img/hero-phone.jpg" media="(max-width: 760px)">
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 html{scroll-behavior:smooth}
@@ -100,6 +100,8 @@ footer{padding:36px 24px 24px!important;gap:22px!important}
 .ig{display:inline-block;color:#60C9E7;font-size:14px;font-weight:600;text-decoration:none;margin:0 0 6px}.ig:hover{text-decoration:underline}
 .cc{align-items:flex-start!important}@media (max-width:760px){.cc>img{grid-row:1/4!important}.cc h3{grid-row:1}.cc h3+div{grid-row:2;align-self:start!important}.cc a.ig{grid-column:2;grid-row:3;align-self:start;margin:4px 0 0}.cc ul.cb{grid-row:4}.cc ul.cb+p{grid-row:5}}
 .hero-vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;pointer-events:none}.hero-photo::before{z-index:1}.hero-photo>div{position:relative;z-index:2}
+.hero-photo{background:#000 url('img/hero-desk.jpg') center/cover no-repeat!important}@media (max-width:760px){.hero-photo{background-image:url('img/hero-phone.jpg')!important}}
+.hero-vid{opacity:0;transition:opacity .4s}
 </style>
 </head>
 <body>
@@ -147,7 +149,7 @@ footer{padding:36px 24px 24px!important;gap:22px!important}
 <!-- HERO -->
 <section id="top" class="hero-photo" aria-label="JC Hitting Performance facility">
 <video class="hero-vid" muted loop playsinline aria-hidden="true" preload="none"></video>
-<script>(function(){var v=document.querySelector('.hero-vid'),m=matchMedia('(max-width: 760px)').matches;v.poster=m?'img/hero-phone.jpg':'img/hero-desk.jpg';if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;v.src=m?'img/hero-phone.mp4':'img/hero-desk.mp4';v.preload='auto';var p=v.play();if(p&&p.catch)p.catch(function(){})})();</script>
+<script>(function(){var v=document.querySelector('.hero-vid'),m=matchMedia('(max-width: 760px)').matches;v.poster=m?'img/hero-phone.jpg':'img/hero-desk.jpg';if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;v.src=m?'img/hero-phone.mp4':'img/hero-desk.mp4';v.preload='auto';v.addEventListener('playing',function(){v.style.opacity=1});var p=v.play();if(p&&p.catch)p.catch(function(){})})();</script>
 <div style="max-width: 1240px; margin: 0 auto; padding: 120px 24px 110px; display: flex; flex-wrap: wrap; gap: 48px; align-items: center; position: relative">
 <div style="flex: 1 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
 <div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 16px; letter-spacing: 3px; text-transform: uppercase; color: #60C9E7">Hialeah · Miami, FL</div>

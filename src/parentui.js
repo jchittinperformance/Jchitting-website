@@ -2,6 +2,7 @@
 import { esc } from './html.js';
 
 export const UI_CSS = `<style>
+.mt .bm{margin-top:6px;display:flex;flex-direction:column;align-items:flex-start;gap:3px}.mt .bm b{font-size:11px;font-weight:700;letter-spacing:.3px;text-transform:uppercase;border:1px solid;border-radius:999px;padding:1px 8px}.mt .bm span{font-size:11.5px;color:#8a96a1;line-height:1.3}
 .pc{position:relative;overflow:hidden;background:linear-gradient(135deg,#0d1014 0%,#0b1820 100%);border:1px solid #1e242b;border-radius:16px;padding:20px;margin:0 0 14px}
 .pc:before{content:"";position:absolute;right:-60px;top:-60px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(96,201,231,.22),transparent 70%)}
 .pc-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;position:relative}

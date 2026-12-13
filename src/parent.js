@@ -9,6 +9,7 @@ import { bookedAlert, cancelAlert, bookingForParent, confirmationBody, bookingIc
 import { UI_CSS, UI_JS, shareBtn, ring, bigNumber, monthBars, spark, track, trendChart, videoTiles, tabsShell } from './parentui.js';
 import { PERF_START, hasReport, hasPerf, reportUpsell, perfUpsell, addonStatus, addonAction, checkoutParams } from './addons.js';
 import { logsSection } from './online.js';
+import { groupFor, rate } from './benchmarks.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
 import {
   PLANS, SINGLE_PRICE, CAPACITY, CANCEL_HOURS, BOOK_DAYS_AHEAD, nowLocal, currentPeriod, addDays, hoursFor,
@@ -323,7 +324,8 @@ ${grades.comment ? `<div class="quote">${esc(grades.comment).replace(/\n/g, '<br
   // ---- Data
   let dataTab = '';
   if (perf) {
-    const grp = (g, title) => { const list = metrics.filter((x) => x.m[6] === g); return list.length ? `<div class="grp">${title}</div><div class="mt">${list.map((x) => `<div><div class="v"><span data-count="${x.v}" data-dec="${x.m[5]}">${x.v}</span><small>${esc(x.m[2])}</small></div><div class="l">${esc(x.m[1])}</div>${x.dtxt ? `<div class="d" style="color:${x.good === false ? '#e07a7a' : x.good ? '#60C9E7' : '#a8b3bd'}">${esc(x.dtxt)}</div>` : ''}${spark(x.hist, x.good === false ? '#e07a7a' : '#60C9E7')}</div>`).join('')}</div>` : ''; };
+    const ag = groupFor(a);
+    const grp = (g, title) => { const list = metrics.filter((x) => x.m[6] === g); return list.length ? `<div class="grp">${title}</div><div class="mt">${list.map((x) => `<div><div class="v"><span data-count="${x.v}" data-dec="${x.m[5]}">${x.v}</span><small>${esc(x.m[2])}</small></div><div class="l">${esc(x.m[1])}</div>${(() => { const r = rate(x.m, +x.v, ag); return r ? `<div class="bm"><b style="color:${r.color};border-color:${r.color}55">${r.label}</b><span>${esc(r.range.startsWith('avg') ? (/^[CP]/.test(r.group) ? r.group : 'Age ' + r.group) + ' ' + r.range : r.range)}</span></div>` : ''; })()}${x.dtxt ? `<div class="d" style="color:${x.good === false ? '#e07a7a' : x.good ? '#60C9E7' : '#a8b3bd'}">${esc(x.dtxt)}</div>` : ''}${spark(x.hist, x.good === false ? '#e07a7a' : '#60C9E7')}</div>`).join('')}</div>` : ''; };
     const sprayRow = lastWith('spray');
     const pick = ['exit_velo', 'bat_speed', 'avg_ev', 'distance', 'hard_hit', 'ttc'].map((k) => metrics.find((x) => x.m[0] === k)).filter(Boolean).sort((x, y) => (y.hist.filter((v) => v != null).length > 1) - (x.hist.filter((v) => v != null).length > 1)).slice(0, 4);
     const dataShare = { k: `Performance data · ${rap.length ? formatDate(rap[rap.length - 1].date, { month: 'long', year: 'numeric' }) : ''}`, t: a.name, s: 'Rapsodo + Blast Motion · JC Hitting Performance',

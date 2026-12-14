@@ -163,7 +163,7 @@ export async function handleParent(request, env, url, user) {
     if (!b || b.parent_id !== user.id) return redirect('/portal');
     const here = `/portal/bookings/${b.id}`;
     if (b.status !== 'booked' || hoursUntil(b.date, b.hour) <= 0) return redirect('/portal/schedule?err=' + encodeURIComponent('That session can no longer be changed.'));
-    if (!m[2]) return page({ title: 'Change session', user, tabs: TABS, active: '/portal/schedule', flash: msg, error: err, body: (await manageBookingBody(db, b, b)) + CONFIRM_SHEET });
+    if (!m[2]) return page({ title: 'Change session', user, tabs: TABS, active: '/portal/schedule', flash: msg, error: err, body: (err || msg ? (await manageBookingBody(db, b, b)).replace(/^<div class="pop"[\s\S]*?<\/script>/, '') : await manageBookingBody(db, b, b)) + CONFIRM_SHEET });
     if (method !== 'POST') return redirect(here);
     const f = await request.formData();
     try {

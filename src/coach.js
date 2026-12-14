@@ -52,7 +52,7 @@ async function handleCoachInner(request, env, url, user) {
   const isOwner = owners.includes(String(user.email || '').toLowerCase());
   const flash = q.get('msg'), error = q.get('err');
   const fresh = await newBookingCount(db, user);
-  const P = (opts) => page({ user, tabs: (isOwner ? OWNER_TABS : COACH_TABS).map(([h, l]) => [h, h === '/coach' && fresh ? `${l} · ${fresh}` : l]), flash, error, head: COACH_HEAD, foot: COACH_LIVE, ...opts });
+  const P = (opts) => page({ user, tabs: (isOwner ? OWNER_TABS : COACH_TABS).map(([h, l]) => [h, h === '/coach' && fresh ? `${l} · ${fresh}` : l]), flash, error, head: COACH_HEAD, foot: COACH_LIVE, coach: true, ...opts });
   if (path === '/coach/api/alerts') {
     const seen = await seenAt(db, user);
     const rows = await all(db, `SELECT b.date, b.hour, b.status, b.created_at, b.cancelled_at, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id ORDER BY COALESCE(b.cancelled_at, b.created_at) DESC LIMIT 5`);

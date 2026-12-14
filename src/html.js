@@ -57,7 +57,25 @@ form.inline{display:inline}
 @media (max-width:640px){h1{font-size:30px}.brand b{display:none}.top{position:static}.top-in{flex-wrap:wrap;padding:10px 16px;gap:8px}.brand img{height:38px}.tabs{order:3;width:100%;flex-wrap:nowrap;overflow-x:auto;gap:4px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}.tabs a{white-space:nowrap;padding:8px 10px;font-size:14px}.tabs form{margin-left:auto}:root{--tb:0px}main{padding-top:18px}}
 `;
 
-export function page({ title, user, tabs = [], active = '', body, flash, error, head = '', foot = '' }) {
+// Important messages (saved, booked, cancelled, errors) pop up in a white card in the middle of the screen
+export function popup(flash, error, head) {
+  const bad = !!error, msg = error || flash, auto = !bad && !head;
+  return `<div class="pop"${auto ? ' data-auto="1"' : ''} role="alertdialog" aria-modal="true" aria-labelledby="popt"><div class="pop-card ${bad ? 'bad' : 'good'}"><div class="pop-ic">${bad ? '!' : '✓'}</div><div class="pop-h">${esc(head || (bad ? 'Heads up' : 'Done'))}</div><p id="popt">${esc(msg)}</p><button type="button" class="pop-ok">Got it</button></div></div>
+<style>.pop{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:20px;animation:popbg .2s ease-out}
+.pop-card{background:#fff;color:#0d1014;border-radius:18px;max-width:400px;width:100%;padding:26px 22px 20px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.5);border-top:6px solid #60C9E7;animation:popin .28s cubic-bezier(.2,1.3,.5,1)}
+.pop-ic{width:54px;height:54px;border-radius:50%;margin:0 auto 10px;display:flex;align-items:center;justify-content:center;font:700 28px/1 sans-serif;color:#fff;background:#60C9E7}
+.pop-h{font:700 22px Oswald,sans-serif;text-transform:uppercase;letter-spacing:.5px}.pop-card p{margin:8px 0 18px;font-size:16.5px;line-height:1.45;color:#2b333b}
+.pop-ok{width:100%;padding:14px;border:0;border-radius:10px;background:#0d1014;color:#fff;font:700 15px Oswald,sans-serif;letter-spacing:1px;text-transform:uppercase;cursor:pointer}
+@keyframes popin{from{transform:scale(.85);opacity:0}}@keyframes popbg{from{opacity:0}}</style>
+<script>(function(){var p=document.querySelector('.pop');function close(){p.remove();try{var u=new URL(location.href);u.searchParams.delete('msg');u.searchParams.delete('err');history.replaceState(null,'',u)}catch(e){}}p.querySelector('.pop-ok').onclick=close;p.addEventListener('click',function(e){if(e.target===p)close()});document.addEventListener('keydown',function(e){if(e.key==='Escape'&&document.body.contains(p))close()});p.querySelector('.pop-ok').focus();if(p.dataset.auto)setTimeout(function(){if(document.body.contains(p)){p.style.transition='opacity .3s';p.style.opacity='0';setTimeout(close,300)}},3000)})();</script>`;
+}
+
+// Coach area: a small banner that fades by itself (coaches save things all day)
+function toast(msg) {
+  return `<div class="toast" role="status">✓ ${esc(msg)}</div><style>.toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:80;background:#fff;color:#0d1014;font-weight:600;font-size:15px;padding:12px 18px;border-radius:12px;border-left:5px solid #60C9E7;box-shadow:0 10px 30px rgba(0,0,0,.45);max-width:calc(100% - 28px);animation:tin .25s ease-out}@keyframes tin{from{transform:translate(-50%,-20px);opacity:0}}</style><script>setTimeout(function(){var t=document.querySelector('.toast');if(!t)return;t.style.transition='opacity .4s';t.style.opacity='0';setTimeout(function(){t.remove()},400);try{var u=new URL(location.href);u.searchParams.delete('msg');history.replaceState(null,'',u)}catch(e){}},2600)</script>`;
+}
+
+export function page({ title, user, tabs = [], active = '', body, flash, error, head = '', foot = '', coach = false }) {
   const tabHtml = tabs.map(([href, label]) => `<a href="${href}" class="${href === active ? 'on' : ''}">${esc(label)}</a>`).join('');
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · JC Hitting Performance</title><meta name="robots" content="noindex">
@@ -66,7 +84,7 @@ export function page({ title, user, tabs = [], active = '', body, flash, error, 
 <style>${CSS}</style>${head}</head><body>
 <div class="top"><div class="top-in"><a class="brand" href="/"><img src="/logo.png" alt="JC Hitting Performance"><b>JC Hitting<br><span>Performance</span></b></a>
 <nav class="tabs">${tabHtml}${user ? `<form class="inline" method="post" action="/portal/logout"><button class="btn ghost small">Log out</button></form>` : ''}</nav></div></div>
-<main>${flash ? `<div class="alert">${esc(flash)}</div>` : ''}${error ? `<div class="alert err">${esc(error)}</div>` : ''}${body}</main><script>document.querySelectorAll('input[type=password]').forEach(function(i){var w=document.createElement('div');w.className='pw';i.parentNode.insertBefore(w,i);w.appendChild(i);var b=document.createElement('button');b.type='button';b.className='pw-btn';b.textContent='Show';b.setAttribute('aria-label','Show password');b.onclick=function(){var s=i.type==='password';i.type=s?'text':'password';b.textContent=s?'Hide':'Show';b.setAttribute('aria-label',s?'Hide password':'Show password');};w.appendChild(b);});</script>${foot}</body></html>`, {
+<main>${body}</main>${error ? popup(null, error) : flash ? (coach ? toast(flash) : popup(flash)) : ''}<script>document.querySelectorAll('input[type=password]').forEach(function(i){var w=document.createElement('div');w.className='pw';i.parentNode.insertBefore(w,i);w.appendChild(i);var b=document.createElement('button');b.type='button';b.className='pw-btn';b.textContent='Show';b.setAttribute('aria-label','Show password');b.onclick=function(){var s=i.type==='password';i.type=s?'text':'password';b.textContent=s?'Hide':'Show';b.setAttribute('aria-label',s?'Hide password':'Show password');};w.appendChild(b);});</script>${foot}</body></html>`, {
     headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
   });
 }

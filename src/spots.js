@@ -11,7 +11,7 @@
 //   carries to next month (one month only) and next month's charge is lower. Inside 12 hours → counts as used.
 // - Waitlist: a full hour shows "Join waitlist". When a spot opens, everyone on it gets an alert; first to book wins.
 import { one, all, run } from './db.js';
-import { esc, redirect } from './html.js';
+import { esc, redirect, popup } from './html.js';
 import { CAPACITY, CANCEL_HOURS, PLANS, nowLocal, currentPeriod, periodOf, addDays, weekday, hoursFor, mondayOf, daysInMonth,
   hoursUntil, formatDate, formatHour, slotCounts, closedSet, isClosed, getHours } from './schedule.js';
 import { emailOwner, who, parentAlert } from './mail.js';
@@ -331,7 +331,11 @@ export async function manageBookingBody(db, b, a) {
     ? `<p class="muted">It's less than 12 hours away, so cancelling now counts as a used session.</p><form method="post" action="/portal/bookings/${b.id}/cancel" data-book data-title="Cancel session" data-btn="Cancel anyway" data-name="${esc(a.name)}" data-when="${esc(when)}" data-uses="This session counts as used." data-note="Late cancellations and no-shows count as a used session."><input type="hidden" name="late" value="1"><button class="btn ghost">Cancel anyway (counts)</button></form>`
     : left <= 0 && b.source !== 'single' ? `<p class="muted">You've used your ${RESCHEDULES_PER_MONTH} reschedules this month, so cancelling now counts as a used session. You can still move it above.</p><form method="post" action="/portal/bookings/${b.id}/cancel" data-book data-title="Cancel session" data-btn="Cancel anyway" data-name="${esc(a.name)}" data-when="${esc(when)}" data-uses="This session counts as used." data-note="Up to ${RESCHEDULES_PER_MONTH} reschedules a month."><label for="why">Why are you cancelling?</label><textarea id="why" name="reason" rows="2" maxlength="200" minlength="3" required></textarea><div style="margin-top:12px"><button class="btn ghost">Cancel anyway (counts)</button></div></form>`
     : `<p class="muted">The session goes back to your balance. Reschedule it any open time until 7 days after the month ends. Your monthly price stays the same. <b style="color:#fff">${left} of ${RESCHEDULES_PER_MONTH} reschedules left this month.</b></p><form method="post" action="/portal/bookings/${b.id}/cancel" data-book data-title="Cancel session" data-btn="Yes, cancel" data-name="${esc(a.name)}" data-when="${esc(when)}" data-uses="The session goes to your Reschedule tab." data-note="Reschedule it by 7 days after the month ends."><label for="why">Why are you cancelling?</label><textarea id="why" name="reason" rows="2" maxlength="200" minlength="3" required placeholder="For example: travel game Saturday"></textarea><div style="margin-top:12px"><button class="btn ghost">Cancel session</button></div></form>`;
-  return `${CSS}<p><a href="/portal/schedule">← Schedule</a></p><h1>Change session</h1>
+  // Warn right away when the time rules apply
+  const warn = opts.rule === 'cutoff'
+    ? popup(null, `This session is less than ${MOVE_CUTOFF_HOURS} hours away, so it can’t be moved anymore. Coaches are preparing it. If you cancel now, the session counts as used.`, `Less than ${MOVE_CUTOFF_HOURS} hours`)
+    : late ? popup(null, `This session is less than 12 hours away. You can move it once to another open time today, up to ${MOVE_CUTOFF_HOURS} hours before. If you cancel, the session counts as used.`, 'Less than 12 hours') : '';
+  return `${warn}${CSS}<p><a href="/portal/schedule">← Schedule</a></p><h1>Change session</h1>
 <div class="card"><div class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:1px">${esc(a.name)}</div><div style="font:700 24px Oswald,sans-serif;color:#60C9E7;margin:4px 0">${esc(when)}</div>${b.home ? '<span class="pill active">Home spot</span>' : ''}${b.moved_from ? ' <span class="pill single">Moved</span>' : ''}</div>
 <div class="card"><h2>Move it</h2><p class="muted" style="margin-top:-6px">${late ? `Less than 12 hours away: you can move it once to another open time today, up to ${MOVE_CUTOFF_HOURS} hours before your session.` : 'Pick any open time this week. Your home spot stays the same.'}</p>${moveHtml}</div>
 <div class="card"><h2>Cancel</h2>${cancelHtml}</div>`;

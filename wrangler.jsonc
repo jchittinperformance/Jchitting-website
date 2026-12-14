@@ -2,6 +2,7 @@
   "name": "jchitting-website",
   "main": "src/worker.js",
   "compatibility_date": "2025-06-01",
+  "placement": { "mode": "smart" },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",

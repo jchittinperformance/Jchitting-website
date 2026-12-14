@@ -20,7 +20,10 @@ export const DEFAULT_HOURS = {
 };
 let HOURS = DEFAULT_HOURS;
 export const getHours = () => HOURS;
-export async function loadHours(db) {
+let hoursAt = 0;
+export async function loadHours(db, force = false) {
+  if (!force && Date.now() - hoursAt < 30000) return; // read open hours at most every 30 seconds
+  hoursAt = Date.now();
   try {
     const row = await one(db, "SELECT value FROM settings WHERE key = 'hours'");
     HOURS = row && row.value ? { ...DEFAULT_HOURS, ...JSON.parse(row.value) } : DEFAULT_HOURS;

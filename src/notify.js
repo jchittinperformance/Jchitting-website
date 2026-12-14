@@ -3,7 +3,7 @@ import { one, all, getSetting, setSetting } from './db.js';
 import { emailOwner, who, dayScheduleHtml } from './mail.js';
 import { esc } from './html.js';
 import { sendPush, vapidKeys, deviceCount } from './webpush.js';
-import { CAPACITY, formatDate, formatHour, TZ, hoursUntil, CANCEL_HOURS, getHours, hoursSummary } from './schedule.js';
+import { CAPACITY, formatDate, formatHour, TZ, hoursUntil, CANCEL_HOURS, getHours, hoursSummary, loadHours } from './schedule.js';
 
 const ADDRESS = '2469 W 80th Street, Hialeah, FL';
 const MAPS = 'https://maps.apple.com/?q=' + encodeURIComponent('JC Hitting Performance, ' + ADDRESS);
@@ -96,6 +96,7 @@ export async function saveHours(db, f) {
     out[d] = f.get('open' + d) && from >= 5 && to >= from && to <= 22 ? [...Array(to - from + 1)].map((_, i) => from + i) : [];
   }
   await setSetting(db, 'hours', JSON.stringify(out));
+  await loadHours(db, true);
   return out;
 }
 

@@ -7,7 +7,30 @@ import { handleCoach, calendarFeed } from './coach.js';
 import { handleWebhook } from './payments.js';
 import { setMail } from './mail.js';
 
+// Security rules sent with every page: no framing by other sites, no content-type tricks, HTTPS only,
+// forms may only post to us or Stripe checkout, and the browser's camera/mic/location stay off.
+const SECURITY_HEADERS = {
+  'Strict-Transport-Security': 'max-age=31536000',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(self)',
+  'Content-Security-Policy': "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' https://checkout.stripe.com https://billing.stripe.com; upgrade-insecure-requests",
+};
+function secure(res) {
+  if (!res) return res;
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!out.headers.has(k)) out.headers.set(k, v);
+  return out;
+}
+
 export default {
+  async fetch(request, env, ctx) {
+    return secure(await handle(request, env, ctx));
+  },
+};
+
+const app = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname;
@@ -40,3 +63,4 @@ export default {
     }
   },
 };
+const handle = (request, env, ctx) => app.fetch(request, env, ctx);

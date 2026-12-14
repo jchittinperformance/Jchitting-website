@@ -1,5 +1,6 @@
 // Coach page: Today, schedule, athletes, notes, training plans, online. Owner also gets Business, payments, statuses, closures, accounts
 import { testEmail } from './mail.js';
+import { auditStart, changeLogCard } from './audit.js';
 import { one, all, run, getSetting, setSetting } from './db.js';
 import { randomToken, setPassword } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
@@ -31,6 +32,13 @@ var last=null;try{last=sessionStorage.getItem(K)}catch(e){}if(last!==null&&d.lat
 poll();setInterval(poll,20000);document.addEventListener('visibilitychange',poll)})();</script>`;
 
 export async function handleCoach(request, env, url, user) {
+  const done = await auditStart(env.DB, request, url.pathname.replace(/\/+$/, ''), user);
+  const res = await handleCoachInner(request, env, url, user);
+  if (done) await done(res);
+  return res;
+}
+
+async function handleCoachInner(request, env, url, user) {
   const db = env.DB;
   if (url.pathname === '/coach/sw.js') return new Response(SW_JS, { headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'Service-Worker-Allowed': '/coach/' } });
   if (url.pathname === '/coach/manifest.json') return new Response(MANIFEST, { headers: { 'Content-Type': 'application/manifest+json', 'Cache-Control': 'no-cache' } });
@@ -414,7 +422,8 @@ ${isOwner ? `<div class="card"><h2>Coaches</h2><p class="muted" style="font-size
 ${isOwner ? `<h3>Add a coach</h3><form method="post" action="/coach/settings/coach"><div class="row"><input name="name" placeholder="Coach name" style="flex:1;min-width:160px"><input name="email" type="email" placeholder="coach@email.com" style="flex:1;min-width:200px" required><button class="btn small">Add coach</button></div></form>
 <p class="muted" style="font-size:14px">You'll get a temporary password to send them. They log in at jchitting.com/portal/coach.</p>` : ''}</div>
 ${hoursCard()}${await quickSettingsCard(db)}
-<div class="card"><h2>Reset a password</h2><form method="post" action="/coach/settings/reset" class="row"><input name="email" type="email" placeholder="parent@email.com" style="flex:1;min-width:200px" required><button class="btn small">Reset</button></form></div>` : ''}` });
+<div class="card"><h2>Reset a password</h2><form method="post" action="/coach/settings/reset" class="row"><input name="email" type="email" placeholder="parent@email.com" style="flex:1;min-width:200px" required><button class="btn small">Reset</button></form></div>` : ''}
+${isOwner ? await changeLogCard(db) : ''}` });
 }
 
 export async function calendarFeed(env, token) {

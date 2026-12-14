@@ -1,6 +1,7 @@
 // Cash and Zelle: parents say how they'll pay, JC confirms, and access turns on right away.
 import { one, all, run } from './db.js';
 import { emailOwner, who } from './mail.js';
+import { bookHomeSpots } from './spots.js';
 import { esc, redirect } from './html.js';
 import { PLANS, SINGLE_PRICE, currentPeriod, formatDate, nowLocal } from './schedule.js';
 import { ONLINE } from './online.js';
@@ -31,6 +32,7 @@ export async function applyAccess(db, a, key, sessions) {
     const n = +m[1];
     const count = sessions >= 1 && sessions <= n ? sessions : n;
     await run(db, "UPDATE athletes SET status = 'Active Member', plan = ?, plan_rate = ?, period = ?, sessions_allowed = ?, extra_credits = 0, cancel_at = NULL WHERE id = ?", n, PLANS[n], period, count, a.id);
+    await bookHomeSpots(db, await one(db, 'SELECT * FROM athletes WHERE id = ?', a.id));
     return `${n}-session membership active · ${count} session${count === 1 ? '' : 's'} this month`;
   }
   if (key === 'single') {
@@ -104,8 +106,9 @@ export async function parentCashRequest(db, a, f) {
   if (!opt) return redirect(`/portal?a=${a.id}&err=` + encodeURIComponent('Choose what you are paying for.'));
   const method = f.get('method') === 'cash' ? 'cash' : 'zelle';
   if (await one(db, 'SELECT id FROM pay_requests WHERE athlete_id = ? AND item = ? AND confirmed_at IS NULL AND declined_at IS NULL', a.id, key)) return redirect(`/portal?a=${a.id}&msg=` + encodeURIComponent("Already sent. We'll confirm it soon."));
-  await run(db, 'INSERT INTO pay_requests (athlete_id, item, amount, method) VALUES (?, ?, ?, ?)', a.id, key, Math.round(opt.price * 100), method);
-  emailOwner(`${METHODS[method]} to collect: ${a.name} · $${opt.price}`, `${METHODS[method]} payment to confirm`, [['For', opt.label], ['Amount', '$' + opt.price], ['Method', METHODS[method]], ...(await who(db, a.id)), ['Next step', 'Confirm it in the owner area once the money is received']], '/coach', 'Confirm payment');
+  const price = opt.price;
+  await run(db, 'INSERT INTO pay_requests (athlete_id, item, amount, method) VALUES (?, ?, ?, ?)', a.id, key, Math.round(price * 100), method);
+  emailOwner(`${METHODS[method]} to collect: ${a.name} · $${price}`, `${METHODS[method]} payment to confirm`, [['For', opt.label], ['Amount', '$' + price], ['Method', METHODS[method]], ...(await who(db, a.id)), ['Next step', 'Confirm it in the owner area once the money is received']], '/coach', 'Confirm payment');
   return redirect(`/portal?a=${a.id}&msg=` + encodeURIComponent(`Thanks! ${method === 'zelle' ? 'Send your Zelle to (786) 580-8385 with your athlete\'s name in the memo. ' : ''}We'll confirm your ${METHODS[method]} payment, and your sessions show up as soon as it's confirmed.`));
 }
 

@@ -1,6 +1,7 @@
 // Coach page: Today, schedule, athletes, notes, training plans, online. Owner also gets Business, payments, statuses, closures, accounts
 import { testEmail } from './mail.js';
 import { auditStart, changeLogCard } from './audit.js';
+import { spotsOf, spotsText, spotState, spotFill, spotPicker, saveSpots, dropHomeSpots, slotOpened } from './spots.js';
 import { one, all, run, getSetting, setSetting } from './db.js';
 import { randomToken, setPassword } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
@@ -84,6 +85,13 @@ async function handleCoachInner(request, env, url, user) {
     if (path === '/coach/settings/test-email') { if (!isOwner) return redirect('/coach'); const err = await testEmail(); return redirect('/coach/settings?' + (err ? 'err=' + encodeURIComponent(err) : 'msg=' + encodeURIComponent('Test email sent. Check your inbox (and spam the first time).'))); }
     if (path === '/coach/push/test') { const n = await sendPush(db, { title: 'JC Hitting', body: 'Booking alerts are on for this device ✓', tag: 'test' }, user.id); return new Response(JSON.stringify({ sent: n }), { headers: { 'Content-Type': 'application/json' } }); }
     if (path === '/coach/settings/hours') { if (!isOwner) return redirect('/coach?err=' + encodeURIComponent('Only JC can do that.')); await saveHours(db, f); return redirect('/coach/settings?msg=' + encodeURIComponent('Hours saved. Parents see the new times right away.') + '#hours'); }
+    const spm = path.match(/^\/coach\/athletes\/(\d+)\/spot$/);
+    if (spm) {
+      if (!isOwner) return redirect('/coach?err=' + encodeURIComponent('Only JC can do that.'));
+      const a = await one(db, 'SELECT * FROM athletes WHERE id = ?', +spm[1]);
+      try { const r = await saveSpots(db, a, f.getAll('spot'), { owner: true }); return redirect(`/coach/athletes/${a.id}?msg=` + encodeURIComponent(`Home spot saved: ${spotsText(r.spots)}`)); }
+      catch (e) { return redirect(`/coach/athletes/${spm[1]}/spot?err=` + encodeURIComponent(e.message)); }
+    }
     const reqd = await requestAction(db, path, f);
     if (reqd) return reqd;
     if (path === '/coach/quick') return saveQuickNote(db, user, f);
@@ -97,7 +105,7 @@ async function handleCoachInner(request, env, url, user) {
     let m;
     if ((m = path.match(/^\/coach\/athletes\/(\d+)\/(status|reviewed|note|credit)$/))) {
       const id = +m[1], back = `/coach/athletes/${id}`;
-      if (m[2] === 'status' && STATUSES.includes(f.get('status'))) await run(db, 'UPDATE athletes SET status = ? WHERE id = ?', f.get('status'), id);
+      if (m[2] === 'status' && STATUSES.includes(f.get('status'))) { await run(db, 'UPDATE athletes SET status = ? WHERE id = ?', f.get('status'), id); if (f.get('status') !== 'Active Member') await dropHomeSpots(db, id); }
       if (m[2] === 'reviewed') await run(db, 'UPDATE athletes SET reviewed = 1 WHERE id = ?', id);
       if (m[2] === 'credit') await run(db, "UPDATE athletes SET single_credits = single_credits + 1, status = CASE WHEN status = 'Active Member' THEN status ELSE 'Session by Session' END WHERE id = ?", id);
       if (m[2] === 'note') {
@@ -165,6 +173,16 @@ async function handleCoachInner(request, env, url, user) {
     }
   }
 
+  const sp = path.match(/^\/coach\/athletes\/(\d+)\/spot$/);
+  if (sp && method === 'GET') {
+    if (!isOwner) return redirect('/coach');
+    const a = await one(db, 'SELECT * FROM athletes WHERE id = ?', +sp[1]);
+    if (!a) return redirect('/coach/athletes');
+    const st = await spotState(db, a);
+    if (st.mode === 'not-member') return redirect(`/coach/athletes/${a.id}?err=` + encodeURIComponent('Home spots are for active monthly members.'));
+    const target = st.mode === 'change' ? st.next : st.period;
+    return P({ title: 'Home spot', active: '/coach/athletes', body: `<p><a href="/coach/athletes/${a.id}">← ${esc(a.name)}</a></p><h1>Home spot · ${esc(a.name)}</h1><p class="muted">As the owner you can set this any day. ${st.mode === 'change' ? 'It applies from next month (change window is open).' : 'It applies now and books the rest of this month.'}</p>${spotPicker({ a, st: { ...st, saved: st.current }, fill: await spotFill(db, target, a.id), action: `/coach/athletes/${a.id}/spot`, owner: true })}` });
+  }
   const m = path.match(/^\/coach\/athletes\/(\d+)$/);
   if (m) return athleteDetail(db, P, +m[1], isOwner, q.get('pay') === '1');
   return redirect('/coach');
@@ -268,6 +286,7 @@ ${notes[0] ? `<button class="jump" data-go="notes"><div><b>Last note · ${format
 
   const account = isOwner ? `<div class="card"><h2>Parent</h2><div class="sumrow"><b>${esc(a.parent)}</b><span><a href="sms:${esc(a.phone || '')}">Text</a> · <a href="tel:${esc(a.phone || '')}">Call</a></span></div><div class="sumrow"><span class="muted">${esc(a.phone || '')}</span><a href="mailto:${esc(a.email)}">${esc(a.email)}</a></div>${a.heard_from ? `<p class="muted" style="font-size:13px;margin:8px 0 0">Heard about us: ${esc(a.heard_from)}${a.dob ? ` · Born ${esc(a.dob)}` : ''}</p>` : ''}</div>
 <div class="card"><h2>Plan &amp; status</h2><div class="sumrow"><span>${a.plan ? `${a.plan} sessions / month${a.cancel_at ? ` · ends ${esc(a.cancel_at)}` : ''}` : 'No plan'}</span><span class="muted">${bal.total} left to book</span></div>
+<div class="sumrow"><span>Home spot</span><span>${(await spotsOf(db, a.id)).length ? esc(spotsText(await spotsOf(db, a.id))) : '<span class="muted">None yet</span>'} · <a href="/coach/athletes/${a.id}/spot">${(await spotsOf(db, a.id)).length ? 'Change' : 'Set'}</a></span></div>
 <form method="post" action="/coach/athletes/${a.id}/credit" onsubmit="return confirm('Add 1 single session (paid in cash)?')" style="margin:10px 0"><button class="btn small ghost">+1 session (paid in person)</button></form>
 <form method="post" action="/coach/athletes/${a.id}/status" class="row"><select name="status" style="flex:1">${STATUSES.map((s) => `<option ${s === a.status ? 'selected' : ''}>${s}</option>`).join('')}</select><button class="btn small">Save</button></form>
 <p class="muted" style="font-size:13px">Status updates automatically with payments. Change it only for special cases.</p>

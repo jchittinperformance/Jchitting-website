@@ -63,3 +63,20 @@ export async function testEmail() {
     return null;
   } catch (e) { return `Couldn't send: ${e?.message || e}`; }
 }
+
+// Alert to a parent (waitlist etc.). Email turns on with PARENT_EMAILS = "on" (needs the paid Cloudflare plan);
+// text messages turn on when Twilio is set up (TWILIO_SID, TWILIO_TOKEN, TWILIO_FROM). Until then: nothing is sent,
+// and the alert shows in the parent's portal instead.
+export async function parentAlert(db, parentId, subject, text) {
+  const u = await one(db, 'SELECT name, email, phone FROM users WHERE id = ?', parentId);
+  if (!u || !ENV) return;
+  const jobs = [];
+  if (ENV.PARENT_EMAILS === 'on' && ENV.EMAIL && u.email) jobs.push(ENV.EMAIL.send({ to: u.email, from: { email: ENV.ALERT_FROM || 'alerts@jchitting.com', name: 'JC Hitting Performance' }, subject, html: alertHtml(subject, [['', text]], '/portal/schedule', 'Book it'), text }));
+  const phone = String(u.phone || '').replace(/\D/g, '');
+  if (ENV.TWILIO_SID && ENV.TWILIO_TOKEN && ENV.TWILIO_FROM && phone.length >= 10) {
+    const to = '+' + (phone.length === 10 ? '1' + phone : phone);
+    jobs.push(fetch(`https://api.twilio.com/2010-04-01/Accounts/${ENV.TWILIO_SID}/Messages.json`, { method: 'POST', headers: { Authorization: 'Basic ' + btoa(`${ENV.TWILIO_SID}:${ENV.TWILIO_TOKEN}`), 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ To: to, From: ENV.TWILIO_FROM, Body: `JC Hitting: ${text}` }) }));
+  }
+  const p = Promise.allSettled(jobs);
+  if (CTX?.waitUntil) CTX.waitUntil(p); else await p;
+}

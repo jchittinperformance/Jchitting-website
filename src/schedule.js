@@ -94,6 +94,23 @@ export function formatDate(date, opts = { weekday: 'short', month: 'short', day:
 
 const COUNTING = "('booked','attended','late_cancel','no_show')";
 
+// Sessions cancelled 12+ hours ahead with a reason can be rescheduled until 7 days after their month ends.
+export const RESCHEDULE_DAYS = 7;
+const prevOf = (period) => { const [y, m] = period.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
+export const monthEnd = (period) => { const [y, m] = period.split('-').map(Number); return `${period}-${String(daysInMonth(y, m)).padStart(2, '0')}`; };
+export const rescheduleBy = (period) => addDays(monthEnd(period), RESCHEDULE_DAYS);
+// Last month's sessions still waiting to be rescheduled (this month's simply go back to the plan balance)
+export async function rescheduleCredits(db, athlete) {
+  const today = nowLocal().date, prev = prevOf(periodOf(today));
+  if (!athlete.plan || today > rescheduleBy(prev)) return { n: 0, from: prev, by: rescheduleBy(prev) };
+  const reasons = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND source IN ('plan','extra') AND status = 'cancelled' AND cancel_reason IS NOT NULL AND cancel_reason NOT IN ('Home spot changed','Plan ended')", athlete.id, prev)).n;
+  if (!reasons) return { n: 0, from: prev, by: rescheduleBy(prev) };
+  const used = (await one(db, `SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND source IN ('plan','extra') AND status IN ${"('booked','attended','late_cancel','no_show')"}`, athlete.id, prev)).n;
+  const unused = Math.max(0, Math.min(reasons, (athlete.plan || 0) - used));
+  const rebooked = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND source = 'makeup' AND makeup_of = ? AND status IN ('booked','attended','late_cancel','no_show')", athlete.id, prev)).n;
+  return { n: Math.max(0, unused - rebooked), from: prev, by: rescheduleBy(prev) };
+}
+
 // How many sessions an athlete can still book this month
 export async function sessionBalance(db, athlete) {
   const period = currentPeriod();
@@ -103,7 +120,8 @@ export async function sessionBalance(db, athlete) {
     const used = await one(db, `SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND source IN ('plan','extra') AND status IN ${COUNTING}`, athlete.id, period);
     planLeft = Math.max(0, (athlete.sessions_allowed || 0) + (athlete.extra_credits || 0) - used.n);
   }
-  return { isMember, planLeft, singleLeft: athlete.single_credits || 0, total: planLeft + (athlete.single_credits || 0) };
+  const rs = await rescheduleCredits(db, athlete);
+  return { isMember, planLeft, makeupLeft: rs.n, makeupBy: rs.by, makeupOf: rs.from, singleLeft: athlete.single_credits || 0, total: planLeft + rs.n + (athlete.single_credits || 0) };
 }
 
 export async function slotCounts(db, fromDate, toDate) {

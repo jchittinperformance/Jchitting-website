@@ -159,6 +159,23 @@ const SCHEMA = [
     data TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
+  `CREATE TABLE IF NOT EXISTS home_spots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    athlete_id INTEGER NOT NULL,
+    period TEXT NOT NULL,
+    dow INTEGER NOT NULL,
+    hour INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS home_spots_athlete ON home_spots(athlete_id, period)`,
+  `CREATE TABLE IF NOT EXISTS waitlist (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    athlete_id INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    hour INTEGER NOT NULL,
+    notified_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
   `CREATE TABLE IF NOT EXISTS audit_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER,
@@ -204,6 +221,14 @@ const MIGRATIONS = [
   'ALTER TABLE athletes ADD COLUMN rc_until TEXT',
   'ALTER TABLE athletes ADD COLUMN rc_cancel_at TEXT',
   'ALTER TABLE athletes ADD COLUMN perf_until TEXT',
+  'ALTER TABLE bookings ADD COLUMN home INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE bookings ADD COLUMN home_key TEXT',
+  'ALTER TABLE bookings ADD COLUMN moves INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE bookings ADD COLUMN moved_from TEXT',
+  'ALTER TABLE bookings ADD COLUMN cancel_reason TEXT',
+  'ALTER TABLE bookings ADD COLUMN makeup_of TEXT',
+  'ALTER TABLE athletes ADD COLUMN carry_n INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE athletes ADD COLUMN carry_period TEXT',
 ];
 
 // The setup below only runs when the tables change. A fingerprint of SCHEMA + MIGRATIONS

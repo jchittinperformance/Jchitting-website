@@ -11,6 +11,7 @@ import { PERF_START, hasReport, hasPerf, reportUpsell, perfUpsell, addonStatus, 
 import { logsSection } from './online.js';
 import { groupFor, rate } from './benchmarks.js';
 import { emailOwner, who } from './mail.js';
+import { homeSpotCard, spotPage, saveSpots, bookHomeSpots, dropHomeSpots, manageBookingBody, moveBooking, cancelWithReason, rescheduleTab, joinWaitlist, leaveWaitlist, openedForParent, slotOpened, spotsOf, spotsText, prevPeriod, nextPeriod } from './spots.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
 import {
   PLANS, SINGLE_PRICE, CAPACITY, CANCEL_HOURS, BOOK_DAYS_AHEAD, nowLocal, currentPeriod, addDays, hoursFor,
@@ -112,7 +113,7 @@ export async function handleParent(request, env, url, user) {
     return addAthletePage(user, null, msg);
   }
 
-  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan|online-blueprint|online-pro|online-cancel|video|message|log|cash|addon-report|addon-perf|addon-report-cancel))?$/);
+  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan|online-blueprint|online-pro|online-cancel|video|message|log|cash|addon-report|addon-perf|addon-report-cancel|spot|waitlist|waitlist-leave))?$/);
   if (m) {
     const athlete = await one(db, 'SELECT * FROM athletes WHERE id = ? AND parent_id = ?', +m[1], user.id);
     if (!athlete) return redirect('/portal?err=' + encodeURIComponent('Athlete not found.'));
@@ -121,6 +122,17 @@ export async function handleParent(request, env, url, user) {
       if (!action) return redirect(`/portal?a=${athlete.id}` + (msg ? '&msg=' + encodeURIComponent(msg) : '') + (err ? '&err=' + encodeURIComponent(err) : ''));
       if (action === 'book' && method === 'GET') return redirect(`/portal/schedule?a=${athlete.id}` + (q.get('msg') ? '&msg=' + encodeURIComponent(q.get('msg')) : ''));
       if (action === 'book' && method === 'POST') return bookSlot(db, athlete, await request.formData());
+      if (action === 'spot' && method === 'GET') { const body = await spotPage(db, athlete); return body ? page({ title: 'Home spot', user, tabs: TABS, active: '/portal/schedule', error: err, body }) : redirect(`/portal/schedule?a=${athlete.id}`); }
+      if (action === 'spot' && method === 'POST') {
+        try { const r = await saveSpots(db, athlete, (await request.formData()).getAll('spot')); return redirect(`/portal/schedule?a=${athlete.id}&msg=` + encodeURIComponent(r.target === currentPeriod() ? `Home spot saved: ${spotsText(r.spots)}. ${athlete.name.split(' ')[0]} is booked there every week.` : `Home spot for ${formatDate(r.target + '-01', { month: 'long' })} saved: ${spotsText(r.spots)}.`)); }
+        catch (e) { return redirect(`/portal/athletes/${athlete.id}/spot?err=` + encodeURIComponent(e.message)); }
+      }
+      if ((action === 'waitlist' || action === 'waitlist-leave') && method === 'POST') {
+        const f = await request.formData(), d = String(f.get('date') || ''), h = parseInt(f.get('hour'), 10), w = +(f.get('w') || 0);
+        try { if (action === 'waitlist') await joinWaitlist(db, athlete, d, h); else await leaveWaitlist(db, athlete, d, h); }
+        catch (e) { return redirect(`/portal/schedule?a=${athlete.id}&w=${w}&err=` + encodeURIComponent(e.message)); }
+        return redirect(`/portal/schedule?a=${athlete.id}&w=${w}&msg=` + encodeURIComponent(action === 'waitlist' ? `On the waitlist for ${formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(h)}. We'll let you know if a spot opens.` : 'Removed from the waitlist.'));
+      }
       if (method !== 'POST') return redirect(`/portal/athletes/${athlete.id}`);
       if (action === 'cash') return parentCashRequest(db, athlete, await request.formData());
       if (action.startsWith('addon-')) return addonAction(env, url, user, athlete, action, (kind) => addonCheckout(env, url, user, athlete, kind));
@@ -145,12 +157,25 @@ export async function handleParent(request, env, url, user) {
   m = path.match(/^\/portal\/bookings\/(\d+)\.ics$/);
   if (m) { const b = await bookingForParent(db, user, +m[1]); return b ? bookingIcs(b) : redirect('/portal'); }
 
-  m = path.match(/^\/portal\/bookings\/(\d+)\/cancel$/);
-  if (m && method === 'POST') {
-    const b = await one(db, 'SELECT b.*, a.parent_id FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.id = ?', +m[1]);
-    if (!b || b.parent_id !== user.id || b.status !== 'booked') return redirect('/portal');
+  m = path.match(/^\/portal\/bookings\/(\d+)(?:\/(move|cancel))?$/);
+  if (m) {
+    const b = await one(db, 'SELECT b.*, a.parent_id, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.id = ?', +m[1]);
+    if (!b || b.parent_id !== user.id) return redirect('/portal');
+    const here = `/portal/bookings/${b.id}`;
+    if (b.status !== 'booked' || hoursUntil(b.date, b.hour) <= 0) return redirect('/portal/schedule?err=' + encodeURIComponent('That session can no longer be changed.'));
+    if (!m[2]) return page({ title: 'Change session', user, tabs: TABS, active: '/portal/schedule', flash: msg, error: err, body: (await manageBookingBody(db, b, b)) + CONFIRM_SHEET });
+    if (method !== 'POST') return redirect(here);
     const f = await request.formData();
-    return cancelBooking(db, b, f.get('back') === 'schedule' ? '/portal/schedule' : `/portal/athletes/${b.athlete_id}`);
+    try {
+      if (m[2] === 'move') {
+        const d = String(f.get('date') || ''), h = parseInt(f.get('hour'), 10);
+        await moveBooking(db, b, d, h);
+        return redirect('/portal/schedule?msg=' + encodeURIComponent(`Moved to ${formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(h)}.`));
+      }
+      if (f.get('late') === '1') return cancelBooking(db, b, '/portal/schedule');
+      if ((await cancelWithReason(db, b, String(f.get('reason') || ''))) === 'counted') return redirect(`/portal?a=${b.athlete_id}&msg=` + encodeURIComponent('Cancelled. You already used 2 reschedules this month, so this session counts.'));
+      return redirect(`/portal?a=${b.athlete_id}&msg=` + encodeURIComponent('Cancelled. The session is in your Reschedule tab. Book any open time until 7 days after the month ends.') + '#reschedule');
+    } catch (e) { return redirect(here + '?err=' + encodeURIComponent(e.message)); }
   }
 
   return redirect('/portal');
@@ -221,10 +246,13 @@ async function dashboard(db, user, athleteId, flash, error) {
   if (!athletes.length) return page({ title: 'My athletes', user, tabs: TABS, active: '/portal', flash, error, body: `
 <h1>Hi, ${esc(user.name.split(' ')[0])}</h1><div class="card"><p>You haven't added an athlete yet.</p><a class="btn" href="/portal/athletes/new">Add athlete</a></div>` });
   const a = athletes.find((x) => x.id === athleteId) || athletes[0];
+  for (const x of athletes) await bookHomeSpots(db, x);
+  const opened = await openedForParent(db, user.id);
+  const openedCard = opened.length ? `<div class="card" style="border-left:4px solid #60C9E7"><h2 style="margin-top:0">A spot opened</h2>${opened.map((o) => `<div class="row" style="justify-content:space-between;border-top:1px solid #1e242b;padding:10px 0"><span><b>${formatDate(o.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(o.hour)}</b><br><span class="muted" style="font-size:14px">${esc(o.name)} · first to book gets it</span></span><a class="btn small" href="/portal/schedule?a=${o.athlete_id}">Book it</a></div>`).join('')}</div>` : '';
   const picker = athletes.length > 1 ? `<div class="row" style="margin:4px 0 16px">${athletes.map((x) => `<a class="btn small ${x.id === a.id ? '' : 'ghost'}" href="/portal?a=${x.id}">${esc(x.name.split(' ')[0])}</a>`).join('')}</div>` : '';
   return page({ title: 'My athletes', user, tabs: TABS, active: '/portal', flash, error, body: `
 <p class="muted" style="margin:0 0 4px">Hi, ${esc(user.name.split(' ')[0])}</p>
-${picker}${await athleteView(db, a)}` });
+${openedCard}${picker}${await athleteView(db, a)}` });
 }
 
 async function athleteView(db, a) {
@@ -283,12 +311,12 @@ ${onlineOnly ? '' : `<a class="btn small" href="/portal/schedule?a=${a.id}">${ba
   const upcomingHtml = upcoming.length ? upcoming.map((b) => {
     const late = hoursUntil(b.date, b.hour) < CANCEL_HOURS;
     return `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><b>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</b>
-<form class="inline" method="post" action="/portal/bookings/${b.id}/cancel" onsubmit="return confirm('${late ? 'This is less than 12 hours away, so the session will still count. Cancel anyway?' : 'Cancel this session? It goes back to your balance.'}')"><button class="btn small ghost">Cancel</button></form></div>`;
-  }).join('') + `<p class="muted" style="font-size:13px;margin:10px 0 0">Cancel at least ${CANCEL_HOURS} hours ahead or the session counts.</p>` : '<p class="muted" style="margin:0">No sessions booked.</p>';
+${b.home ? '<span class="pill active" style="margin-left:6px">Home</span>' : ''}<a class="btn small ghost" href="/portal/bookings/${b.id}">Change</a></div>`;
+  }).join('') + `<p class="muted" style="font-size:13px;margin:10px 0 0">Move or cancel at least ${CANCEL_HOURS} hours ahead. Inside ${CANCEL_HOURS} hours you can move once to another time that day.</p>` : '<p class="muted" style="margin:0">No sessions booked.</p>';
   const lastNote = notes[0];
   const goalsDone = goals.filter((g) => g.done).length;
   const home = `${planFirst ? `<div class="alert err" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>${member ? "This month's payment isn't confirmed yet." : 'Choose a plan or a single session to start booking.'}</span><button class="btn small" data-go="plan">${member ? 'Pay now' : 'See options'}</button></div>` : ''}
-${onlineOnly ? '' : `<div class="card"><h2>Upcoming</h2>${upcomingHtml}</div>
+${onlineOnly ? '' : await homeSpotCard(db, a)}${onlineOnly ? '' : `<div class="card"><h2>Upcoming</h2>${upcomingHtml}</div>
 <div class="card"><div class="hd"><h2>Sessions</h2><span class="muted" style="font-size:14px">${doneAll} total</span></div>
 <div class="mini" style="margin-bottom:10px"><div><b data-count="${doneMonth}">${doneMonth}</b><span>Done this month</span></div><div><b data-count="${upcoming.length}">${upcoming.length}</b><span>Booked</span></div><div><b data-count="${bal.total}">${bal.total}</b><span>Left to book</span></div></div>
 ${monthsChart.length > 1 ? monthBars(monthsChart) : ''}</div>`}
@@ -368,6 +396,7 @@ ${a.cancel_at || cashMember ? '' : `<form class="inline" method="post" action="/
 <p class="muted" style="margin-bottom:0">Members get the swing blueprint, an individual monthly plan, session videos, a reserved weekly spot and a lower price per session.</p></div>` : '';
   const planTab = `<div class="card"><h2>${member ? 'Plan' : a.online ? 'Train in person' : 'Choose a plan'}</h2>${planHtml}</div>${addonStatus(a)}${payGo}`;
 
+  const rs = await rescheduleTab(db, a);
   return UI_CSS + hero + tabsShell(`a${a.id}`, [
     { id: 'home', label: 'Home', html: home.trim() || '<div class="card"><p class="muted" style="margin:0">Nothing here yet.</p></div>' },
     { id: 'training', label: a.online ? 'Online' : 'Training', html: training },
@@ -376,6 +405,7 @@ ${a.cancel_at || cashMember ? '' : `<form class="inline" method="post" action="/
     { id: 'videos', label: 'Videos', html: videosTab },
     { id: 'notes', label: 'Notes', html: notesTab },
     { id: 'plan', label: 'Plan', html: planTab, dot: planFirst },
+    ...(onlineOnly ? [] : [{ id: 'reschedule', label: 'Reschedule', html: rs.html, dot: rs.waiting > 0 }]),
   ], planFirst ? 'plan' : 'home') + UI_JS;
 }
 
@@ -384,8 +414,8 @@ async function upcomingCard(db, user, limit = 50, button = true) {
   const list = rows.filter((b) => hoursUntil(b.date, b.hour) > -1);
   const items = list.map((b) => {
     const late = hoursUntil(b.date, b.hour) < CANCEL_HOURS;
-    return `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><div><b>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</b><div class="muted" style="font-size:14px">${esc(b.name)}</div></div>
-<form class="inline" method="post" action="/portal/bookings/${b.id}/cancel" onsubmit="return confirm('${late ? 'This is less than 12 hours away, so the session will still count. Cancel anyway?' : 'Cancel this session? It goes back to your balance.'}')"><input type="hidden" name="back" value="schedule"><button class="btn small ghost">Cancel</button></form></div>`;
+    return `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><div><b>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</b><div class="muted" style="font-size:14px">${esc(b.name)}${b.home ? ' · <span style="color:#60C9E7">Home spot</span>' : ''}</div></div>
+<a class="btn small ghost" href="/portal/bookings/${b.id}">Change</a></div>`;
   }).join('');
   return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Upcoming sessions</h2>${button ? '<a class="btn small" href="/portal/schedule">Book</a>' : ''}</div>
 ${items || '<p class="muted" style="margin:12px 0 0">No sessions booked yet.</p>'}</div>`;
@@ -398,6 +428,7 @@ async function schedulePage(db, user, athleteId, w, flash, error) {
   w = Math.max(0, Math.min(weeks.length - 1, w || 0));
   const athletes = await all(db, 'SELECT * FROM athletes WHERE parent_id = ? ORDER BY id', user.id);
   if (!athletes.length) return redirect('/portal/athletes/new');
+  for (const x of athletes) await bookHomeSpots(db, x);
   const bals = {};
   for (const x of athletes) bals[x.id] = await sessionBalance(db, x);
   const a = athletes.find((x) => x.id === athleteId) || athletes.find((x) => bals[x.id].total) || athletes[0];
@@ -411,6 +442,7 @@ async function schedulePage(db, user, athleteId, w, flash, error) {
   const mineRows = await all(db, "SELECT b.date, b.hour, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE a.parent_id = ? AND b.status = 'booked' AND b.date BETWEEN ? AND ?", user.id, start, end);
   const mine = {};
   for (const r of mineRows) (mine[`${r.date}|${r.hour}`] ||= []).push(r.name.split(' ')[0]);
+  const waiting = new Set((await all(db, 'SELECT date, hour FROM waitlist WHERE athlete_id = ? AND date BETWEEN ? AND ?', a.id, start, end)).map((r) => `${r.date}|${r.hour}`));
   const thisAthlete = new Set((await all(db, "SELECT date, hour FROM bookings WHERE athlete_id = ? AND status = 'booked' AND date BETWEEN ? AND ?", a.id, start, end)).map((b) => `${b.date}|${b.hour}`));
 
   const dayHtml = days.map((d) => {
@@ -421,10 +453,13 @@ async function schedulePage(db, user, athleteId, w, flash, error) {
       let cls = '', label = `${left} spot${left === 1 ? '' : 's'} left`, disabled = false;
       if (thisAthlete.has(key)) { cls = 'mine'; label = 'Booked ✓'; disabled = true; }
       else if (isClosed(closed, d, h)) { cls = 'closed'; label = 'Closed'; disabled = true; }
-      else if (left <= 0) { cls = 'full'; label = 'Full'; disabled = true; }
+      else if (left <= 0) {
+        const on = waiting.has(key);
+        return `<form method="post" action="/portal/athletes/${a.id}/${on ? 'waitlist-leave' : 'waitlist'}"><input type="hidden" name="date" value="${d}"><input type="hidden" name="hour" value="${h}"><input type="hidden" name="w" value="${w}"><button class="slot full wl"><b>${formatHour(h)}</b><span>${on ? 'On waitlist ✓ · tap to leave' : 'Full · Join waitlist'}</span></button></form>`;
+      }
       else if (!bal.total) { cls = 'view'; disabled = true; }
       if (mine[key] && !thisAthlete.has(key)) label += ` · ${esc(mine[key].join(', '))}`;
-      const uses = bal.planLeft > 0 && periodOf(d) === currentPeriod() ? `Uses 1 of ${bal.planLeft} plan session${bal.planLeft === 1 ? '' : 's'} left this month.` : `Uses 1 of ${bal.singleLeft} session${bal.singleLeft === 1 ? '' : 's'} you've paid for.`;
+      const uses = bal.makeupLeft > 0 && d <= bal.makeupBy ? `Reschedules 1 of ${bal.makeupLeft} cancelled session${bal.makeupLeft === 1 ? '' : 's'} (book by ${formatDate(bal.makeupBy, { month: 'short', day: 'numeric' })}).` : bal.planLeft > 0 && periodOf(d) === currentPeriod() ? `Uses 1 of ${bal.planLeft} plan session${bal.planLeft === 1 ? '' : 's'} left this month.` : `Uses 1 of ${bal.singleLeft} session${bal.singleLeft === 1 ? '' : 's'} you've paid for.`;
       return `<form method="post" action="/portal/athletes/${a.id}/book" data-book data-name="${esc(a.name)}" data-when="${esc(formatDate(d, { weekday: 'long', month: 'short', day: 'numeric' }) + ' · ' + formatHour(h))}" data-uses="${esc(uses)}"><input type="hidden" name="date" value="${d}"><input type="hidden" name="hour" value="${h}"><input type="hidden" name="w" value="${w}"><button class="slot ${cls}" ${disabled ? 'disabled' : ''}><b>${formatHour(h)}</b><small>${label}</small></button></form>`;
     }).join('');
     return `<div class="card"><h3>${formatDate(d, { weekday: 'long', month: 'short', day: 'numeric' })}</h3><div class="slots">${slots}</div></div>`;
@@ -433,13 +468,14 @@ async function schedulePage(db, user, athleteId, w, flash, error) {
   const picker = athletes.length > 1 ? `<div class="row" style="margin-bottom:12px">${athletes.map((x) => `<a class="btn small ${x.id === a.id ? '' : 'ghost'}" href="?a=${x.id}&w=${w}">${esc(x.name.split(' ')[0])}</a>`).join('')}</div>` : '';
   const info = bal.total
     ? `<p class="muted">Booking for <b style="color:#fff">${esc(a.name)}</b> · <b style="color:#fff">${bal.total}</b> session${bal.total === 1 ? '' : 's'} to book. Tap an open time to book it.</p>`
+    : bal.isMember ? `<div class="alert">All of ${esc(a.name.split(' ')[0])}'s sessions this month are booked. Need one more? <a href="/portal/athletes/${a.id}">Add an extra session</a>.</div>`
     : `<div class="alert">${esc(a.name)} has no sessions to book right now. <a href="/portal/athletes/${a.id}">Choose a plan or a single session</a> to book a time.</div>`;
 
   return page({ title: 'Schedule', user, tabs: TABS, active: '/portal/schedule', flash, error, body: `
 <h1>Schedule</h1>
 ${await upcomingCard(db, user, 50, false)}
 <h2 style="margin-top:28px">Open times</h2>
-${picker}${info}
+${picker}${await homeSpotCard(db, a)}${info}
 <p class="muted" style="font-size:14px">${hoursSummary()} · Up to ${CAPACITY} athletes per hour · Cancel or move up to ${CANCEL_HOURS} hours before.</p>
 <div class="row" style="margin-bottom:16px">${weeks.map((m, i) => `<a class="btn small ${i === w ? '' : 'ghost'}" href="?a=${a.id}&w=${i}">${m === mondayOf(nowLocal().date) ? 'This week' : m === addDays(mondayOf(nowLocal().date), 7) ? 'Next week' : 'Week of ' + formatDate(m, { month: 'short', day: 'numeric' })}</a>`).join('')}</div>
 ${dayHtml || '<p class="muted">No open days this week.</p>'}${CONFIRM_SHEET}` });
@@ -460,11 +496,12 @@ async function bookSlot(db, a, f) {
   const bal = await sessionBalance(db, a);
   if (!bal.total) return fail('No sessions left to book.');
   // Plan sessions count only inside the month they belong to
-  const source = bal.planLeft > 0 && periodOf(date) === currentPeriod() ? 'plan' : bal.singleLeft > 0 ? 'single' : null;
-  if (!source) return fail('Your plan sessions are for this month. Choose a date this month.');
+  // Use a session waiting to be rescheduled first (it expires), then this month's plan, then paid singles
+  const source = bal.makeupLeft > 0 && date <= bal.makeupBy ? 'makeup' : bal.planLeft > 0 && periodOf(date) === currentPeriod() ? 'plan' : bal.singleLeft > 0 ? 'single' : null;
+  if (!source) return fail(bal.makeupLeft > 0 ? `Reschedule by ${formatDate(bal.makeupBy, { month: 'short', day: 'numeric' })}. Choose an earlier date.` : 'Your plan sessions are for this month. Choose a date this month.');
   const counts = await slotCounts(db, date, date);
   if ((counts[`${date}|${hour}`] || 0) >= CAPACITY) return fail('Sorry, that hour just filled up.');
-  await run(db, 'INSERT INTO bookings (athlete_id, date, hour, source, period) VALUES (?, ?, ?, ?, ?)', a.id, date, hour, source, periodOf(date));
+  await run(db, 'INSERT INTO bookings (athlete_id, date, hour, source, period, makeup_of) VALUES (?, ?, ?, ?, ?, ?)', a.id, date, hour, source, periodOf(date), source === 'makeup' ? bal.makeupOf : null);
   // Re-check capacity in case two people booked at once
   const after = await slotCounts(db, date, date);
   if ((after[`${date}|${hour}`] || 0) > CAPACITY) {
@@ -481,6 +518,7 @@ export async function cancelBooking(db, b, back, byCoach = false) {
   const late = !byCoach && hoursUntil(b.date, b.hour) < CANCEL_HOURS;
   await run(db, "UPDATE bookings SET status = ?, cancelled_at = datetime('now') WHERE id = ?", late ? 'late_cancel' : 'cancelled', b.id);
   if (!late && b.source === 'single') await run(db, 'UPDATE athletes SET single_credits = single_credits + 1 WHERE id = ?', b.athlete_id);
+  if (!late) await slotOpened(db, b.date, b.hour);
   if (!byCoach) { const ath = await one(db, 'SELECT name FROM athletes WHERE id = ?', b.athlete_id); await cancelAlert(db, ath ? ath.name : 'Athlete', b.date, b.hour, late); }
   return redirect(`${back}?msg=` + encodeURIComponent(late ? 'Cancelled. Because it was less than 12 hours away, the session still counts.' : 'Cancelled. The session is back in your balance.'));
 }

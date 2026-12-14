@@ -245,6 +245,7 @@ const MIGRATIONS = [
   'ALTER TABLE bookings ADD COLUMN makeup_of TEXT',
   'ALTER TABLE athletes ADD COLUMN carry_n INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE athletes ADD COLUMN carry_period TEXT',
+  'ALTER TABLE closures ADD COLUMN spots INTEGER',
 ];
 
 // The setup below only runs when the tables change. A fingerprint of SCHEMA + MIGRATIONS

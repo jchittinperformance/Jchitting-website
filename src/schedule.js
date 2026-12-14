@@ -131,11 +131,16 @@ export async function slotCounts(db, fromDate, toDate) {
   const rows = await all(db, `SELECT date, hour, COUNT(*) AS n FROM bookings WHERE date BETWEEN ? AND ? AND status IN ('booked','attended','no_show','late_cancel') GROUP BY date, hour`, fromDate, toDate);
   const map = {};
   for (const r of rows) map[`${r.date}|${r.hour}`] = r.n;
+  // Places JC blocked count as taken
+  for (const b of await blockedRows(db, fromDate, toDate)) map[`${b.date}|${b.hour}`] = (map[`${b.date}|${b.hour}`] || 0) + b.n;
   return map;
 }
 
+export const blockedRows = (db, fromDate, toDate) => all(db, 'SELECT date, hour, SUM(spots) AS n FROM closures WHERE date BETWEEN ? AND ? AND spots IS NOT NULL AND hour IS NOT NULL GROUP BY date, hour', fromDate, toDate);
+export async function blockedMap(db, fromDate, toDate) { const m = {}; for (const b of await blockedRows(db, fromDate, toDate)) m[`${b.date}|${b.hour}`] = Math.min(b.n, CAPACITY); return m; }
+
 export async function closedSet(db, fromDate, toDate) {
-  const rows = await all(db, 'SELECT date, hour FROM closures WHERE date BETWEEN ? AND ?', fromDate, toDate);
+  const rows = await all(db, 'SELECT date, hour FROM closures WHERE date BETWEEN ? AND ? AND spots IS NULL', fromDate, toDate);
   const set = new Set();
   for (const r of rows) set.add(r.hour == null ? `${r.date}|all` : `${r.date}|${r.hour}`);
   return set;

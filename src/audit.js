@@ -31,6 +31,7 @@ function describe(path, f) {
     return [`Changed ${k.replace(/-/g, ' ')}`];
   }
   if ((m = path.match(/^\/coach\/bookings\/\d+\/([a-z_]+)$/))) return [m[1] === 'cancel' ? 'Cancelled a booking' : `Marked booking ${m[1].replace('_', '-')}`];
+  if (path === '/coach/closures' && +g('places')) return [`Blocked ${g('places')} place(s) ${g('date')}${g('hour') && g('hour') !== 'all' ? ' at ' + g('hour') + ':00' : ' (every hour)'}`, g('reason')];
   if (path === '/coach/closures') return [`Closed ${g('date')}${g('hour') && g('hour') !== 'all' ? ' at ' + g('hour') + ':00' : ' (all day)'}`, g('reason')];
   if (/^\/coach\/closures\/\d+/.test(path)) return ['Reopened a closed time'];
   if (path === '/coach/settings/coach') return [`Added coach ${g('name')}`, g('email')];

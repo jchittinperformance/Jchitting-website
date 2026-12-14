@@ -19,7 +19,7 @@ import { UI_CSS, UI_JS, tabsShell } from './parentui.js';
 import { coachAddonPills } from './addons.js';
 import { quickNotePage, saveQuickNote, testDayPage, saveTestDay, gradesPage, saveGrades, quickSettingsCard, saveQuickSettings, templatePicker } from './quick.js';
 import { coachOnlineCard, coachOnlineAction, coachOnlinePage, onlineCounts, onlinePill } from './online.js';
-import { nowLocal, currentPeriod, addDays, hoursFor, formatHour, formatDate, sessionBalance, CAPACITY, TZ, mondayOf, hoursSummary } from './schedule.js';
+import { nowLocal, currentPeriod, addDays, hoursFor, formatHour, formatDate, sessionBalance, CAPACITY, TZ, mondayOf, hoursSummary, blockedMap } from './schedule.js';
 
 const COACH_TABS = [['/coach', 'Today'], ['/coach/schedule', 'Schedule'], ['/coach/athletes', 'Athletes'], ['/coach/online', 'Online'], ['/coach/settings', 'Settings']];
 const OWNER_TABS = [['/coach/business', 'Business'], ...COACH_TABS];
@@ -146,8 +146,24 @@ async function handleCoachInner(request, env, url, user) {
     }
     if (path === '/coach/closures') {
       const date = String(f.get('date')), hour = f.get('hour') === 'all' ? null : parseInt(f.get('hour'), 10);
-      if (/^\d{4}-\d{2}-\d{2}$/.test(date)) await run(db, 'INSERT INTO closures (date, hour, reason) VALUES (?, ?, ?)', date, hour, String(f.get('reason') || ''));
-      return redirect(`/coach/schedule?date=${date}&msg=` + encodeURIComponent('Closed. Parents can no longer book that time.'));
+      const places = Math.max(0, Math.min(CAPACITY - 1, parseInt(f.get('places') || '0', 10) || 0));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return redirect('/coach/schedule');
+      const reason = String(f.get('reason') || '').slice(0, 120);
+      if (!places) {
+        await run(db, 'INSERT INTO closures (date, hour, reason) VALUES (?, ?, ?)', date, hour, reason);
+        const n = (await one(db, `SELECT COUNT(*) AS n FROM bookings WHERE date = ? ${hour == null ? '' : 'AND hour = ?'} AND status = 'booked'`, ...(hour == null ? [date] : [date, hour]))).n;
+        return redirect(`/coach/schedule?v=day&date=${date}&msg=` + encodeURIComponent(`Closed. Parents can no longer book that time.${n ? ` Heads up: ${n} athlete${n === 1 ? ' is' : 's are'} still booked there. Move or cancel them.` : ''}`));
+      }
+      const hrs = hour == null ? hoursFor(date) : [hour];
+      const booked = await all(db, "SELECT hour, COUNT(*) AS n FROM bookings WHERE date = ? AND status IN ('booked','attended','no_show','late_cancel') GROUP BY hour", date);
+      const bm = await blockedMap(db, date, date);
+      const over = [];
+      for (const h of hrs) {
+        await run(db, 'INSERT INTO closures (date, hour, reason, spots) VALUES (?, ?, ?, ?)', date, h, reason, places);
+        const taken = (booked.find((b) => b.hour === h)?.n || 0) + (bm[`${date}|${h}`] || 0) + places;
+        if (taken > CAPACITY) over.push(formatHour(h));
+      }
+      return redirect(`/coach/schedule?v=day&date=${date}&msg=` + encodeURIComponent(`Blocked ${places} place${places === 1 ? '' : 's'}${hrs.length > 1 ? ' every hour' : ` at ${formatHour(hrs[0])}`}.${over.length ? ` Heads up: ${over.join(', ')} already has more athletes than places left. Move one.` : ''}`));
     }
     if ((m = path.match(/^\/coach\/closures\/(\d+)\/delete$/))) {
       const c = await one(db, 'SELECT * FROM closures WHERE id = ?', +m[1]);
@@ -221,12 +237,13 @@ async function overview(db, P, isOwner, user) {
   ]);
   const byHour = {};
   for (const r of rows) (byHour[r.hour] ||= []).push(r);
-  const allDay = closures.find((c) => c.hour == null);
+  const allDay = closures.find((c) => c.hour == null && c.spots == null);
+  const blk = (h) => Math.min(CAPACITY, closures.filter((c) => c.hour === h && c.spots != null).reduce((n, c) => n + c.spots, 0));
   const hrs = hoursFor(today);
   const hourHtml = hrs.map((h) => {
     const list = byHour[h] || [];
-    const closed = allDay || closures.find((c) => c.hour === h);
-    return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${formatHour(h)}</h3><span class="muted">${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>
+    const closed = allDay || closures.find((c) => c.hour === h && c.spots == null);
+    return `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${formatHour(h)}</h3><span class="muted">${closed ? 'Closed' : `${list.length + blk(h)} / ${CAPACITY}${blk(h) ? ` · ${blk(h)} blocked` : ''}`}</span></div>
 ${list.map((b) => `<div class="row" style="justify-content:space-between;border-top:1px solid #1e242b;padding-top:10px;margin-top:10px"><span><a href="/coach/athletes/${b.athlete_id}">${esc(b.name)}</a>${todo.needPlanIds.has(b.athlete_id) ? ` <a class="pill" style="border-color:#e0a03a;color:#e0a03a" href="/coach/athletes/${b.athlete_id}#plan">Needs plan</a>` : ''}${seen && b.created_at > seen ? ' <span class="pill new">New</span>' : ''}${b.level ? ` <span class="muted">· ${esc(b.level)}</span>` : ''}</span>
 <div class="row">${b.status === 'booked' ? `<a class="btn small" href="/coach/quick?b=${b.id}">✓ Done</a><form class="inline" method="post" action="/coach/bookings/${b.id}/no_show"><input type="hidden" name="back" value="today"><button class="btn small ghost">No-show</button></form>` : `<span class="muted">${esc(b.status.replace('_', ' '))}</span>`}</div></div>`).join('') || (closed ? '' : '<p class="muted" style="margin:10px 0 0">Open</p>')}</div>`;
   }).join('');
@@ -347,14 +364,15 @@ async function schedule(db, P, date, isOwner, user, view) {
   const wMon = mondayOf(date);
   const wDays = [...Array(7)].map((_, i) => addDays(wMon, i)).filter((d, i) => i < 6 || hoursFor(d).length);
   // Every lookup this page needs, all at once
-  const [seen, monthRows, monthClosed, rows, closures, wRows, wClosed] = await Promise.all([
+  const [seen, monthRows, monthClosed, rows, closures, wRows, wClosed, BLK] = await Promise.all([
     seenAt(db, user),
     all(db, "SELECT b.date, b.hour, b.created_at, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date BETWEEN ? AND ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", gridStart, gridEnd),
-    all(db, 'SELECT date, hour FROM closures WHERE date BETWEEN ? AND ?', gridStart, gridEnd),
+    all(db, 'SELECT date, hour FROM closures WHERE date BETWEEN ? AND ? AND spots IS NULL', gridStart, gridEnd),
     all(db, "SELECT b.*, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", date),
     all(db, 'SELECT * FROM closures WHERE date = ?', date),
     all(db, "SELECT b.id, b.date, b.hour, b.status, b.created_at, b.athlete_id, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date BETWEEN ? AND ? AND b.status IN ('booked','attended','no_show') ORDER BY a.name", wDays[0], wDays[wDays.length - 1]),
-    all(db, 'SELECT date, hour FROM closures WHERE date BETWEEN ? AND ?', wDays[0], wDays[wDays.length - 1]),
+    all(db, 'SELECT date, hour FROM closures WHERE date BETWEEN ? AND ? AND spots IS NULL', wDays[0], wDays[wDays.length - 1]),
+    blockedMap(db, gridStart < wDays[0] ? gridStart : wDays[0], gridEnd > wDays[wDays.length - 1] ? gridEnd : wDays[wDays.length - 1]),
   ]);
   const byDay = {};
   for (const r of monthRows) ((byDay[r.date] ||= {})[r.hour] ||= []).push(r);
@@ -394,14 +412,15 @@ ${closedAll ? `<span class="cl">${hrsD.length ? 'Closed' : ''}</span>` : `<div c
   }).join('')}</div>
 <div class="legend"><span><i style="background:#2b8fae"></i>Open spots</span><span><i style="background:#e0a03a"></i>${CAPACITY - 1}/${CAPACITY}</span><span><i style="background:#e07a7a"></i>Full</span><span><i style="background:#aab4ff;border-radius:50%"></i>New booking</span><span>${monthTotal} sessions this month</span></div>
 `;
-  const allDay = closures.find((c) => c.hour == null);
+  const allDay = closures.find((c) => c.hour == null && c.spots == null);
   const hrs = hoursFor(date);
   const byHour = {};
   for (const r of rows) (byHour[r.hour] ||= []).push(r);
   const hourHtml = hrs.map((h) => {
     const list = byHour[h] || [];
-    const closed = allDay || closures.find((c) => c.hour === h);
-    return `<div class="card" id="h${h}" style="scroll-margin-top:12px"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${formatHour(h)}</h3><span class="muted">${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>
+    const closed = allDay || closures.find((c) => c.hour === h && c.spots == null);
+    const bk = BLK[`${date}|${h}`] || 0;
+    return `<div class="card" id="h${h}" style="scroll-margin-top:12px"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${formatHour(h)}</h3><span class="muted">${closed ? 'Closed' : `${list.length + bk} / ${CAPACITY}${bk ? ` · ${bk} blocked` : ''}`}</span></div>
 ${list.map((b) => `<div class="row" style="justify-content:space-between;border-top:1px solid #1e242b;padding-top:10px;margin-top:10px"><a href="/coach/athletes/${b.athlete_id}">${esc(b.name)}</a>${seen && b.created_at > seen ? ' <span class="pill new">New</span>' : ''}
 <div class="row">${b.status === 'booked' ? `<a class="btn small" href="/coach/quick?b=${b.id}">✓ Done</a><form class="inline" method="post" action="/coach/bookings/${b.id}/no_show"><button class="btn small ghost">No-show</button></form>${isOwner ? `<form class="inline" method="post" action="/coach/bookings/${b.id}/cancel" onsubmit="return confirm('Cancel and give the session back?')"><button class="btn small ghost">Cancel</button></form>` : ''}` : `<span class="muted">${esc(b.status.replace('_', ' '))}</span>`}</div></div>`).join('')}</div>`;
   }).join('');
@@ -432,7 +451,8 @@ ${wHours.map((h) => `<div class="tl">${formatHour(h).replace(':00', '')}</div>${
     if (!open) return '<div class="wc x" aria-hidden="true"></div>';
     const list = (wk[d] || {})[h] || [];
     const past = d < today || (d === today && h < nowH);
-    return `<a class="wc ${fc(list.length)}${past ? ' past' : ''}${d === today && h === nowH ? ' now' : ''}" href="?v=day&date=${d}#h${h}" aria-label="${esc(formatDate(d, { weekday: 'long' }))} ${formatHour(h)}: ${list.length} of ${CAPACITY}${list.length ? ', ' + esc(list.map((x) => x.name).join(', ')) : ''}"><span class="ct">${list.length}/${CAPACITY}</span>${list.map((x) => `<span class="nm${seen && x.created_at > seen ? ' new' : ''}">${esc(shortNm(x.name))}</span>`).join('')}</a>`;
+    const bk = BLK[`${d}|${h}`] || 0;
+    return `<a class="wc ${fc(list.length + bk)}${past ? ' past' : ''}${d === today && h === nowH ? ' now' : ''}" href="?v=day&date=${d}#h${h}" aria-label="${esc(formatDate(d, { weekday: 'long' }))} ${formatHour(h)}: ${list.length} of ${CAPACITY}${list.length ? ', ' + esc(list.map((x) => x.name).join(', ')) : ''}"><span class="ct">${list.length + bk}/${CAPACITY}${bk ? '<small style="display:block;font-size:10px;opacity:.8">' + bk + ' blocked</small>' : ''}</span>${list.map((x) => `<span class="nm${seen && x.created_at > seen ? ' new' : ''}">${esc(shortNm(x.name))}</span>`).join('')}</a>`;
   }).join('')}`).join('')}</div>
 <div class="legend"><span><i style="background:#60C9E7"></i>Open spots</span><span><i style="background:#e0a03a"></i>${CAPACITY - 1}/${CAPACITY}</span><span><i style="background:#e07a7a"></i>Full</span><span><i style="background:#aab4ff;border-radius:50%"></i>New</span><span>${wRows.length} sessions this week</span></div>`;
 
@@ -451,8 +471,8 @@ ${view === 'day' ? `${weekHtml.slice(0, weekHtml.indexOf('</style>') + 8)}<div c
 ${nav}<script>if(location.hash){var t=document.querySelector(location.hash);if(t)t.scrollIntoView()}</script>
 ${hrs.length ? hourHtml : '<p class="muted">Closed this day.</p>'}
 <form method="get" class="row" style="margin:4px 0 16px"><span class="muted" style="font-size:14px">Jump to a date</span><input type="date" name="date" value="${date}" onchange="this.form.submit()" style="max-width:200px"></form>
-${closures.length ? `<div class="card"><h3>Closed times</h3>${closures.map((c) => `<div class="row" style="justify-content:space-between"><span>${c.hour == null ? 'All day' : formatHour(c.hour)}${c.reason ? ` · ${esc(c.reason)}` : ''}</span>${isOwner ? `<form class="inline" method="post" action="/coach/closures/${c.id}/delete"><button class="btn small ghost">Reopen</button></form>` : ''}</div>`).join('')}</div>` : ''}
-${hrs.length && isOwner ? `<div class="card"><h3>Close a time</h3><form method="post" action="/coach/closures" class="row"><input type="hidden" name="date" value="${date}"><select name="hour" style="max-width:180px"><option value="all">All day</option>${hrs.map((h) => `<option value="${h}">${formatHour(h)}</option>`).join('')}</select><input name="reason" placeholder="Reason (camp, holiday…)" style="flex:1;min-width:160px"><button class="btn small">Close</button></form></div>` : ''}` });
+${closures.length ? `<div class="card"><h3>Closed &amp; blocked</h3>${closures.map((c) => `<div class="row" style="justify-content:space-between"><span>${c.hour == null ? 'All day' : formatHour(c.hour)}${c.spots ? ` · ${c.spots} place${c.spots === 1 ? '' : 's'} blocked` : ' · closed'}${c.reason ? ` · ${esc(c.reason)}` : ''}</span>${isOwner ? `<form class="inline" method="post" action="/coach/closures/${c.id}/delete"><button class="btn small ghost">${c.spots ? 'Unblock' : 'Reopen'}</button></form>` : ''}</div>`).join('')}</div>` : ''}
+${hrs.length && isOwner ? `<div class="card"><h3>Close or block a time</h3><form method="post" action="/coach/closures" class="row"><input type="hidden" name="date" value="${date}"><select name="hour" style="max-width:160px"><option value="all">All day</option>${hrs.map((h) => `<option value="${h}">${formatHour(h)}</option>`).join('')}</select><select name="places" style="max-width:170px"><option value="0">Whole hour</option>${[...Array(CAPACITY - 1)].map((_, i) => `<option value="${i + 1}">Block ${i + 1} place${i ? 's' : ''}</option>`).join('')}</select><input name="reason" placeholder="Reason (private lesson, camp…)" style="flex:1;min-width:160px"><button class="btn small">Save</button></form><p class="muted" style="font-size:13px;margin-bottom:0">Blocking places keeps the hour open with fewer spots for parents.</p></div>` : ''}` });
 }
 
 async function settings(db, P, url, user, isOwner, owners) {

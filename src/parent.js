@@ -256,19 +256,23 @@ ${openedCard}${picker}${await athleteView(db, a)}` });
 }
 
 async function athleteView(db, a) {
-  const bal = await sessionBalance(db, a);
   const today = nowLocal().date;
   const period = currentPeriod();
   const first = a.name.split(' ')[0];
-  const upcoming = (await all(db, "SELECT * FROM bookings WHERE athlete_id = ? AND status = 'booked' AND date >= ? ORDER BY date, hour", a.id, today)).filter((b) => hoursUntil(b.date, b.hour) > -1);
-  const notes = await all(db, 'SELECT * FROM notes WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 50', a.id);
-  const doneMonth = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND status = 'attended'", a.id, period)).n;
-  const doneAll = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND status = 'attended'", a.id)).n;
-  const months = await all(db, "SELECT period, SUM(status = 'attended') AS done, SUM(status IN ('no_show','late_cancel')) AS missed FROM bookings WHERE athlete_id = ? AND period < ? GROUP BY period ORDER BY period DESC LIMIT 6", a.id, period);
-  const rap = await all(db, 'SELECT * FROM rapsodo WHERE athlete_id = ? ORDER BY date, id', a.id);
-  const goals = await all(db, 'SELECT * FROM goals WHERE athlete_id = ? AND period = ? ORDER BY id', a.id, period);
-  const grades = await one(db, 'SELECT * FROM grades WHERE athlete_id = ? AND period = ?', a.id, period);
-  const pastGrades = await all(db, 'SELECT * FROM grades WHERE athlete_id = ? AND period < ? ORDER BY period DESC LIMIT 6', a.id, period);
+  const [bal, upcomingRaw, notes, doneMonthRow, doneAllRow, months, rap, goals, grades, pastGrades] = await Promise.all([
+    sessionBalance(db, a),
+    all(db, "SELECT * FROM bookings WHERE athlete_id = ? AND status = 'booked' AND date >= ? ORDER BY date, hour", a.id, today),
+    all(db, 'SELECT * FROM notes WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 50', a.id),
+    one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND status = 'attended'", a.id, period),
+    one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND status = 'attended'", a.id),
+    all(db, "SELECT period, SUM(status = 'attended') AS done, SUM(status IN ('no_show','late_cancel')) AS missed FROM bookings WHERE athlete_id = ? AND period < ? GROUP BY period ORDER BY period DESC LIMIT 6", a.id, period),
+    all(db, 'SELECT * FROM rapsodo WHERE athlete_id = ? ORDER BY date, id', a.id),
+    all(db, 'SELECT * FROM goals WHERE athlete_id = ? AND period = ? ORDER BY id', a.id, period),
+    one(db, 'SELECT * FROM grades WHERE athlete_id = ? AND period = ?', a.id, period),
+    all(db, 'SELECT * FROM grades WHERE athlete_id = ? AND period < ? ORDER BY period DESC LIMIT 6', a.id, period),
+  ]);
+  const upcoming = upcomingRaw.filter((b) => hoursUntil(b.date, b.hour) > -1);
+  const doneMonth = doneMonthRow.n, doneAll = doneAllRow.n;
   const videos = notes.filter((n) => n.video_url);
   const monthName = (p) => formatDate(p + '-01', { month: 'long', year: 'numeric' });
   const shortMonth = (p) => formatDate(p + '-01', { month: 'short' });

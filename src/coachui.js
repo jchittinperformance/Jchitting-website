@@ -39,12 +39,14 @@ export const ideas = (list, target, mode = 'set') => `<div class="idea">${list.m
 
 export async function coachSections(db, a, isOwner) {
   const period = currentPeriod(), today = nowLocal().date;
-  const bp = await one(db, 'SELECT * FROM blueprints WHERE athlete_id = ? ORDER BY id DESC LIMIT 1', a.id);
-  const goals = await all(db, 'SELECT * FROM goals WHERE athlete_id = ? AND period = ? ORDER BY id', a.id, period);
-  const grades = await one(db, 'SELECT * FROM grades WHERE athlete_id = ? AND period = ?', a.id, period);
-  const last = await one(db, 'SELECT * FROM grades WHERE athlete_id = ? AND period = ?', a.id, prevPeriod(period));
-  const flags = await all(db, 'SELECT * FROM flags WHERE athlete_id = ? AND resolved_at IS NULL ORDER BY id DESC', a.id);
-  const rap = await all(db, 'SELECT * FROM rapsodo WHERE athlete_id = ? ORDER BY date, id', a.id);
+  const [bp, goals, grades, last, flags, rap] = await Promise.all([
+    one(db, 'SELECT * FROM blueprints WHERE athlete_id = ? ORDER BY id DESC LIMIT 1', a.id),
+    all(db, 'SELECT * FROM goals WHERE athlete_id = ? AND period = ? ORDER BY id', a.id, period),
+    one(db, 'SELECT * FROM grades WHERE athlete_id = ? AND period = ?', a.id, period),
+    one(db, 'SELECT * FROM grades WHERE athlete_id = ? AND period = ?', a.id, prevPeriod(period)),
+    all(db, 'SELECT * FROM flags WHERE athlete_id = ? AND resolved_at IS NULL ORDER BY id DESC', a.id),
+    all(db, 'SELECT * FROM rapsodo WHERE athlete_id = ? ORDER BY date, id', a.id),
+  ]);
   const lastVal = (k) => { for (let i = rap.length - 1; i >= 0; i--) if (rap[i][k] != null) return rap[i][k]; return null; };
   const goalsDone = goals.filter((g) => g.done).length;
 

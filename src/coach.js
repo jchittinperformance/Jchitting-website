@@ -52,10 +52,10 @@ async function handleCoachInner(request, env, url, user) {
   const owners = String(env.COACH_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
   const isOwner = owners.includes(String(user.email || '').toLowerCase());
   const flash = q.get('msg'), error = q.get('err');
-  const fresh = await newBookingCount(db, user);
-  const P = (opts) => page({ user, tabs: (isOwner ? OWNER_TABS : COACH_TABS).map(([h, l]) => [h, h === '/coach' && fresh ? `${l} · ${fresh}` : l]), flash, error, head: COACH_HEAD, foot: COACH_LIVE, coach: true, ...opts });
+  const freshP = newBookingCount(db, user); // runs while the page loads its own data
+  const P = async (opts) => { const fresh = await freshP; return page({ user, tabs: (isOwner ? OWNER_TABS : COACH_TABS).map(([h, l]) => [h, h === '/coach' && fresh ? `${l} · ${fresh}` : l]), flash, error, head: COACH_HEAD, foot: COACH_LIVE, coach: true, ...opts }); };
   if (path === '/coach/api/alerts') {
-    const seen = await seenAt(db, user);
+    const [seen, fresh] = await Promise.all([seenAt(db, user), freshP]);
     const rows = await all(db, `SELECT b.date, b.hour, b.status, b.created_at, b.cancelled_at, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id ORDER BY COALESCE(b.cancelled_at, b.created_at) DESC LIMIT 5`);
     const items = rows.map((r) => ({ t: r.cancelled_at || r.created_at, text: `${r.name} ${r.cancelled_at ? (r.status === 'late_cancel' ? 'late-cancelled' : 'cancelled') : 'booked'} ${formatDate(r.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(r.hour)}` }));
     return new Response(JSON.stringify({ n: fresh, latest: items[0] ? items[0].t : '', items, seen }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -248,15 +248,18 @@ ${rows.map((a) => {
 async function athleteDetail(db, P, id, isOwner, openPay = false) {
   const a = await one(db, 'SELECT a.*, u.name AS parent, u.phone, u.email, u.heard_from FROM athletes a JOIN users u ON u.id = a.parent_id WHERE a.id = ?', id);
   if (!a) return redirect('/coach/athletes');
-  const bal = await sessionBalance(db, a);
+  const [bal, bookings, notes, doneRow, S] = await Promise.all([
+    sessionBalance(db, a),
+    all(db, 'SELECT * FROM bookings WHERE athlete_id = ? ORDER BY date DESC, hour DESC LIMIT 30', id),
+    all(db, 'SELECT * FROM notes WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 30', id),
+    one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND status = 'attended'", id),
+    coachSections(db, a, isOwner),
+  ]);
+  const doneAll = doneRow.n;
   const today = nowLocal().date, period = currentPeriod();
-  const bookings = await all(db, 'SELECT * FROM bookings WHERE athlete_id = ? ORDER BY date DESC, hour DESC LIMIT 30', id);
   const todays = bookings.find((b) => b.date === today && b.status === 'booked');
   const next = [...bookings].reverse().find((b) => b.status === 'booked' && b.date >= today);
-  const notes = await all(db, 'SELECT * FROM notes WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 30', id);
   const doneMonth = bookings.filter((b) => b.period === period && b.status === 'attended').length;
-  const doneAll = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND status = 'attended'", id)).n;
-  const S = await coachSections(db, a, isOwner);
   const noteHref = todays ? `/coach/quick?b=${todays.id}` : `/coach/quick?a=${a.id}`;
   const meta = [a.age ? `Age ${a.age}` : '', a.grad_year ? `Class of ${a.grad_year}` : '', a.bats ? `Bats ${a.bats === 'R' ? 'R' : a.bats === 'L' ? 'L' : 'S'}` : '', esc(a.level || '')].filter(Boolean).join(' · ');
 
@@ -314,7 +317,6 @@ ${await athletePayments(db, { ...a, _openPay: openPay })}` : '';
 async function schedule(db, P, date, isOwner, user, view) {
   view = ['day', 'week', 'month'].includes(view) ? view : 'week';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) date = nowLocal().date;
-  const seen = await seenAt(db, user);
   const today = nowLocal().date;
   // Month calendar: Monday-first squares with each hour's x/4 and the athletes' names
   const first = date.slice(0, 8) + '01';
@@ -324,8 +326,18 @@ async function schedule(db, P, date, isOwner, user, view) {
   const gridEnd = addDays(mondayOf(addDays(first, dim - 1)), 6);
   const cells = [];
   for (let d = gridStart; d <= gridEnd; d = addDays(d, 1)) cells.push(d);
-  const monthRows = await all(db, "SELECT b.date, b.hour, b.created_at, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date BETWEEN ? AND ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", gridStart, gridEnd);
-  const monthClosed = await all(db, 'SELECT date, hour FROM closures WHERE date BETWEEN ? AND ?', gridStart, gridEnd);
+  const wMon = mondayOf(date);
+  const wDays = [...Array(7)].map((_, i) => addDays(wMon, i)).filter((d, i) => i < 6 || hoursFor(d).length);
+  // Every lookup this page needs, all at once
+  const [seen, monthRows, monthClosed, rows, closures, wRows, wClosed] = await Promise.all([
+    seenAt(db, user),
+    all(db, "SELECT b.date, b.hour, b.created_at, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date BETWEEN ? AND ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", gridStart, gridEnd),
+    all(db, 'SELECT date, hour FROM closures WHERE date BETWEEN ? AND ?', gridStart, gridEnd),
+    all(db, "SELECT b.*, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", date),
+    all(db, 'SELECT * FROM closures WHERE date = ?', date),
+    all(db, "SELECT b.id, b.date, b.hour, b.status, b.created_at, b.athlete_id, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date BETWEEN ? AND ? AND b.status IN ('booked','attended','no_show') ORDER BY a.name", wDays[0], wDays[wDays.length - 1]),
+    all(db, 'SELECT date, hour FROM closures WHERE date BETWEEN ? AND ?', wDays[0], wDays[wDays.length - 1]),
+  ]);
   const byDay = {};
   for (const r of monthRows) ((byDay[r.date] ||= {})[r.hour] ||= []).push(r);
   const prevMonth = mm === 1 ? `${yy - 1}-12-01` : `${yy}-${String(mm - 1).padStart(2, '0')}-01`;
@@ -364,8 +376,6 @@ ${closedAll ? `<span class="cl">${hrsD.length ? 'Closed' : ''}</span>` : `<div c
   }).join('')}</div>
 <div class="legend"><span><i style="background:#2b8fae"></i>Open spots</span><span><i style="background:#e0a03a"></i>${CAPACITY - 1}/${CAPACITY}</span><span><i style="background:#e07a7a"></i>Full</span><span><i style="background:#aab4ff;border-radius:50%"></i>New booking</span><span>${monthTotal} sessions this month</span></div>
 `;
-  const rows = await all(db, "SELECT b.*, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", date);
-  const closures = await all(db, 'SELECT * FROM closures WHERE date = ?', date);
   const allDay = closures.find((c) => c.hour == null);
   const hrs = hoursFor(date);
   const byHour = {};
@@ -378,11 +388,7 @@ ${list.map((b) => `<div class="row" style="justify-content:space-between;border-
 <div class="row">${b.status === 'booked' ? `<a class="btn small" href="/coach/quick?b=${b.id}">✓ Done</a><form class="inline" method="post" action="/coach/bookings/${b.id}/no_show"><button class="btn small ghost">No-show</button></form>${isOwner ? `<form class="inline" method="post" action="/coach/bookings/${b.id}/cancel" onsubmit="return confirm('Cancel and give the session back?')"><button class="btn small ghost">Cancel</button></form>` : ''}` : `<span class="muted">${esc(b.status.replace('_', ' '))}</span>`}</div></div>`).join('')}</div>`;
   }).join('');
   // ---- Week grid: days across, hours down, each hour a group with x/4 and names
-  const wMon = mondayOf(date);
-  const wDays = [...Array(7)].map((_, i) => addDays(wMon, i)).filter((d, i) => i < 6 || hoursFor(d).length);
   const wHours = [...new Set(wDays.flatMap((d) => hoursFor(d)))].sort((x, y) => x - y);
-  const wRows = await all(db, "SELECT b.id, b.date, b.hour, b.status, b.created_at, b.athlete_id, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date BETWEEN ? AND ? AND b.status IN ('booked','attended','no_show') ORDER BY a.name", wDays[0], wDays[wDays.length - 1]);
-  const wClosed = await all(db, 'SELECT date, hour FROM closures WHERE date BETWEEN ? AND ?', wDays[0], wDays[wDays.length - 1]);
   const wk = {};
   for (const r of wRows) ((wk[r.date] ||= {})[r.hour] ||= []).push(r);
   const nowH = nowLocal().hour;

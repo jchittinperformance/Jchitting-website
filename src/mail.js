@@ -13,7 +13,7 @@ export const usd = (cents) => '$' + (Math.round(cents) / 100).toLocaleString('en
 export function alertHtml(title, rows, link, linkText, extra = '') {
   return `<!doctype html><html><body style="margin:0;background:#f2f4f6;font-family:Helvetica,Arial,sans-serif">
 <div style="max-width:520px;margin:0 auto;padding:24px 14px">
-<div style="background:#000;border-radius:14px 14px 0 0;padding:18px 22px;color:#fff;font-weight:700;letter-spacing:1px;text-transform:uppercase;font-size:14px">JC Hitting <span style="color:#60C9E7">Performance</span></div>
+<div style="background:#000;border-radius:14px 14px 0 0;padding:14px 22px"><table style="border-collapse:collapse"><tr><td style="padding:0 12px 0 0;vertical-align:middle"><img src="${site()}/logo.png" alt="JC Hitting Performance" width="54" height="45" style="display:block;border:0;width:54px;height:45px"></td><td style="vertical-align:middle;color:#fff;font-weight:700;letter-spacing:1px;text-transform:uppercase;font-size:15px;line-height:1.15">JC Hitting<br><span style="color:#60C9E7">Performance</span></td></tr></table></div>
 <div style="background:#fff;border-radius:0 0 14px 14px;padding:22px">
 <div style="font-size:22px;font-weight:700;color:#0d1014;margin:0 0 14px">${esc(title)}</div>
 <table style="width:100%;border-collapse:collapse;font-size:15px">${rows.filter((r) => r[1] != null && r[1] !== '').map(([k, v]) => `<tr><td style="padding:8px 0;color:#6b7680;border-bottom:1px solid #eef1f3;width:38%;vertical-align:top">${esc(k)}</td><td style="padding:8px 0;color:#0d1014;border-bottom:1px solid #eef1f3;font-weight:600">${esc(v)}</td></tr>`).join('')}</table>

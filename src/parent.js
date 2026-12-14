@@ -394,7 +394,7 @@ ${items || '<p class="muted" style="margin:12px 0 0">No sessions booked yet.</p>
 async function schedulePage(db, user, athleteId, w, flash, error) {
   const lastDay = addDays(nowLocal().date, BOOK_DAYS_AHEAD);
   const weeks = [];
-  for (let m = mondayOf(nowLocal().date); m <= lastDay; m = addDays(m, 7)) weeks.push(m);
+  for (let m = mondayOf(nowLocal().date); m <= lastDay; m = addDays(m, 7)) if ([...Array(7)].some((_, i) => { const d = addDays(m, i); return d >= nowLocal().date && d <= lastDay && hoursFor(d).length; })) weeks.push(m);
   w = Math.max(0, Math.min(weeks.length - 1, w || 0));
   const athletes = await all(db, 'SELECT * FROM athletes WHERE parent_id = ? ORDER BY id', user.id);
   if (!athletes.length) return redirect('/portal/athletes/new');
@@ -441,7 +441,7 @@ ${await upcomingCard(db, user, 50, false)}
 <h2 style="margin-top:28px">Open times</h2>
 ${picker}${info}
 <p class="muted" style="font-size:14px">${hoursSummary()} · Up to ${CAPACITY} athletes per hour · Cancel or move up to ${CANCEL_HOURS} hours before.</p>
-<div class="row" style="margin-bottom:16px">${weeks.map((m, i) => `<a class="btn small ${i === w ? '' : 'ghost'}" href="?a=${a.id}&w=${i}">${i === 0 ? 'This week' : i === 1 ? 'Next week' : 'Week of ' + formatDate(m, { month: 'short', day: 'numeric' })}</a>`).join('')}</div>
+<div class="row" style="margin-bottom:16px">${weeks.map((m, i) => `<a class="btn small ${i === w ? '' : 'ghost'}" href="?a=${a.id}&w=${i}">${m === mondayOf(nowLocal().date) ? 'This week' : m === addDays(mondayOf(nowLocal().date), 7) ? 'Next week' : 'Week of ' + formatDate(m, { month: 'short', day: 'numeric' })}</a>`).join('')}</div>
 ${dayHtml || '<p class="muted">No open days this week.</p>'}${CONFIRM_SHEET}` });
 }
 

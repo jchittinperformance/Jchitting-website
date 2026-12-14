@@ -69,7 +69,9 @@ async function handle(request, env, ctx) {
   const p = new URL(request.url).pathname;
   const app_ = p === '/portal' || p.startsWith('/portal/') || p === '/coach' || p.startsWith('/coach/');
   if (!app_ || request.method !== 'GET' || p.startsWith('/coach/api/') || p.endsWith('.js') || p.endsWith('.json')) return app.fetch(request, env, ctx);
-  const realDB = env.DB, t = timedDB(realDB), start = Date.now();
+  // Page views only read: use Cloudflare's nearest read copy of the database when read replication is on
+  const realDB = env.DB, readDB = typeof realDB.withSession === 'function' ? realDB.withSession('first-unconstrained') : realDB;
+  const t = timedDB(readDB), start = Date.now();
   const res = await app.fetch(request, { ...env, DB: t.db }, ctx);
   const row = { path: p.replace(/\/\d+/g, '/#'), ms: Date.now() - start, db_ms: t.stat.ms, queries: t.stat.n, colo: request.cf?.colo || '' };
   const job = logPerf(realDB, row);

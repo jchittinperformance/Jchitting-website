@@ -26,32 +26,39 @@ export async function businessPage(db, P, q) {
   let p = String(q.get('m') || cur);
   if (!/^\d{4}-\d{2}$/.test(p) || p > cur) p = cur;
   const last = prevMonth(p);
-  const pay = await all(db, 'SELECT p.*, a.name FROM payments p LEFT JOIN athletes a ON a.id = p.athlete_id WHERE substr(p.created_at,1,7) = ? ORDER BY p.created_at DESC, p.id DESC', p);
-  const lastTotal = (await one(db, 'SELECT COALESCE(SUM(amount),0) AS c FROM payments WHERE substr(created_at,1,7) = ?', last)).c;
+  // All lookups at once (each one is a trip to the database)
+  const [pay, lastRow, statusRows, onlRows, recPlan, recPro, recRc, addons, ending, signRow, heard, sessRows, busy, coachNotes, athletes] = await Promise.all([
+    all(db, 'SELECT p.*, a.name FROM payments p LEFT JOIN athletes a ON a.id = p.athlete_id WHERE substr(p.created_at,1,7) = ? ORDER BY p.created_at DESC, p.id DESC', p),
+    one(db, 'SELECT COALESCE(SUM(amount),0) AS c FROM payments WHERE substr(created_at,1,7) = ?', last),
+    all(db, 'SELECT status, COUNT(*) AS n FROM athletes GROUP BY status'),
+    all(db, 'SELECT online, COUNT(*) AS n FROM athletes WHERE online IS NOT NULL GROUP BY online'),
+    one(db, "SELECT COALESCE(SUM(plan * plan_rate),0) AS d FROM athletes WHERE status = 'Active Member' AND plan IS NOT NULL AND cancel_at IS NULL"),
+    one(db, "SELECT COUNT(*) AS n FROM athletes WHERE online = 'pro' AND online_cancel_at IS NULL"),
+    one(db, 'SELECT COUNT(*) AS n FROM athletes WHERE rc_sub_id IS NOT NULL AND rc_cancel_at IS NULL'),
+    one(db, "SELECT SUM(online = 'pro' OR rc_sub_id IS NOT NULL OR rc_until >= date('now')) AS rc, SUM(perf_until >= date('now')) AS perf FROM athletes"),
+    all(db, "SELECT id, name, cancel_at, online_cancel_at FROM athletes WHERE cancel_at IS NOT NULL OR online_cancel_at IS NOT NULL ORDER BY name"),
+    one(db, 'SELECT COUNT(*) AS n FROM athletes WHERE substr(created_at,1,7) = ?', p),
+    all(db, "SELECT COALESCE(u.heard_from, 'Not answered') AS h, COUNT(*) AS n FROM athletes a JOIN users u ON u.id = a.parent_id WHERE substr(a.created_at,1,7) = ? GROUP BY h ORDER BY n DESC", p),
+    all(db, 'SELECT status, COUNT(*) AS n FROM bookings WHERE period = ? GROUP BY status', p),
+    all(db, "SELECT hour, COUNT(*) AS n FROM bookings WHERE period = ? AND status IN ('booked','attended','no_show','late_cancel') GROUP BY hour ORDER BY n DESC LIMIT 5", p),
+    all(db, "SELECT COALESCE(coach,'—') AS coach, COUNT(*) AS n FROM notes WHERE substr(date,1,7) = ? GROUP BY coach ORDER BY n DESC", p),
+    all(db, 'SELECT id, name FROM athletes ORDER BY name'),
+  ]);
+  const lastTotal = lastRow.c;
   const total = pay.reduce((s, r) => s + (r.amount || 0), 0);
   const card = pay.filter((r) => !r.method || r.method === 'card').reduce((s, r) => s + r.amount, 0);
   const byKind = {};
   for (const r of pay) byKind[r.kind] = (byKind[r.kind] || 0) + r.amount;
   const change = lastTotal ? Math.round(((total - lastTotal) / lastTotal) * 100) : null;
-
-  const counts = Object.fromEntries((await all(db, 'SELECT status, COUNT(*) AS n FROM athletes GROUP BY status')).map((r) => [r.status, r.n]));
-  const onl = Object.fromEntries((await all(db, 'SELECT online, COUNT(*) AS n FROM athletes WHERE online IS NOT NULL GROUP BY online')).map((r) => [r.online, r.n]));
-  const recurring = (await one(db, "SELECT COALESCE(SUM(plan * plan_rate),0) AS d FROM athletes WHERE status = 'Active Member' AND plan IS NOT NULL AND cancel_at IS NULL")).d
-    + (await one(db, "SELECT COUNT(*) AS n FROM athletes WHERE online = 'pro' AND online_cancel_at IS NULL")).n * ONLINE.pro.price
-    + Math.round((await one(db, 'SELECT COUNT(*) AS n FROM athletes WHERE rc_sub_id IS NOT NULL AND rc_cancel_at IS NULL')).n * 29.99);
-  const addons = await one(db, "SELECT SUM(online = 'pro' OR rc_sub_id IS NOT NULL OR rc_until >= date('now')) AS rc, SUM(perf_until >= date('now')) AS perf FROM athletes");
-  const ending = await all(db, "SELECT id, name, cancel_at, online_cancel_at FROM athletes WHERE cancel_at IS NOT NULL OR online_cancel_at IS NOT NULL ORDER BY name");
-  const newSignups = (await one(db, 'SELECT COUNT(*) AS n FROM athletes WHERE substr(created_at,1,7) = ?', p)).n;
-  const heard = await all(db, "SELECT COALESCE(u.heard_from, 'Not answered') AS h, COUNT(*) AS n FROM athletes a JOIN users u ON u.id = a.parent_id WHERE substr(a.created_at,1,7) = ? GROUP BY h ORDER BY n DESC", p);
-
-  const sess = Object.fromEntries((await all(db, 'SELECT status, COUNT(*) AS n FROM bookings WHERE period = ? GROUP BY status', p)).map((r) => [r.status, r.n]));
+  const counts = Object.fromEntries(statusRows.map((r) => [r.status, r.n]));
+  const onl = Object.fromEntries(onlRows.map((r) => [r.online, r.n]));
+  const recurring = recPlan.d + recPro.n * ONLINE.pro.price + Math.round(recRc.n * 29.99);
+  const newSignups = signRow.n;
+  const sess = Object.fromEntries(sessRows.map((r) => [r.status, r.n]));
   const used = (sess.attended || 0) + (sess.booked || 0) + (sess.no_show || 0) + (sess.late_cancel || 0);
   let slots = 0;
   for (let d = `${p}-01`; d.startsWith(p); d = addDays(d, 1)) slots += hoursFor(d).length * CAPACITY;
   const fill = slots ? Math.round((used / slots) * 100) : 0;
-  const busy = await all(db, "SELECT hour, COUNT(*) AS n FROM bookings WHERE period = ? AND status IN ('booked','attended','no_show','late_cancel') GROUP BY hour ORDER BY n DESC LIMIT 5", p);
-  const coachNotes = await all(db, "SELECT COALESCE(coach,'—') AS coach, COUNT(*) AS n FROM notes WHERE substr(date,1,7) = ? GROUP BY coach ORDER BY n DESC", p);
-  const athletes = await all(db, 'SELECT id, name FROM athletes ORDER BY name');
 
   const stat = (v, label, sub = '') => `<div class="card" style="margin:0"><div class="stat" style="margin:0">${v}</div><div class="muted">${label}</div>${sub ? `<div class="muted" style="font-size:13px">${sub}</div>` : ''}</div>`;
   const grid = (x) => `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px">${x}</div>`;

@@ -191,15 +191,20 @@ async function handleCoachInner(request, env, url, user) {
 
 async function overview(db, P, isOwner, user) {
   const today = nowLocal().date;
-  const seen = await seenAt(db, user);
-  const rows = await all(db, "SELECT b.*, a.name, a.level, a.online FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", today);
+  const [seen, rows, closures, oc, fresh, alertsHtml, pendingHtml, listsHtml] = await Promise.all([
+    seenAt(db, user),
+    all(db, "SELECT b.*, a.name, a.level, a.online FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name", today),
+    all(db, 'SELECT * FROM closures WHERE date = ?', today),
+    onlineCounts(db),
+    isOwner ? all(db, 'SELECT a.*, u.name AS parent, u.phone FROM athletes a JOIN users u ON u.id = a.parent_id WHERE a.reviewed = 0 ORDER BY a.id DESC LIMIT 20') : [],
+    bookingAlertsCard(db, user),
+    isOwner ? pendingList(db, 'today') : '',
+    todayLists(db, isOwner),
+  ]);
   const byHour = {};
   for (const r of rows) (byHour[r.hour] ||= []).push(r);
-  const closures = await all(db, 'SELECT * FROM closures WHERE date = ?', today);
   const allDay = closures.find((c) => c.hour == null);
   const hrs = hoursFor(today);
-  const oc = await onlineCounts(db);
-  const fresh = isOwner ? await all(db, 'SELECT a.*, u.name AS parent, u.phone FROM athletes a JOIN users u ON u.id = a.parent_id WHERE a.reviewed = 0 ORDER BY a.id DESC LIMIT 20') : [];
   const hourHtml = hrs.map((h) => {
     const list = byHour[h] || [];
     const closed = allDay || closures.find((c) => c.hour === h);
@@ -212,7 +217,7 @@ ${list.map((b) => `<div class="row" style="justify-content:space-between;border-
 <p class="muted">${formatDate(today, { weekday: 'long', month: 'long', day: 'numeric' })} · ${rows.length} athlete${rows.length === 1 ? '' : 's'} booked</p>
 <div class="row" style="margin-bottom:16px"><a class="btn small ghost" href="/coach/tests">Test day</a><a class="btn small ghost" href="/coach/grades">Grade the month</a></div>
 ${oc.review || oc.messages ? `<div class="alert"><a href="/coach/online">Online: ${oc.review} video${oc.review === 1 ? '' : 's'} to review · ${oc.messages} new message${oc.messages === 1 ? '' : 's'}</a></div>` : ''}
-${await bookingAlertsCard(db, user)}${isOwner ? await pendingList(db, 'today') : ''}${await todayLists(db, isOwner)}
+${alertsHtml}${pendingHtml}${listsHtml}
 ${fresh.length ? `<div class="card"><h2>New sign-ups</h2><div class="scroll"><table><thead><tr><th>Athlete</th><th>Parent</th><th>Status</th></tr></thead><tbody>${fresh.map((a) => `<tr><td><a href="/coach/athletes/${a.id}">${esc(a.name)}</a>${a.age ? ` <span class="muted">(${a.age})</span>` : ''}</td><td>${esc(a.parent)}<br><span class="muted">${esc(a.phone || '')}</span></td><td>${statusPill(a.status)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
 ${hrs.length ? hourHtml : '<p class="muted">Closed today.</p>'}
 <p class="muted" style="font-size:14px">Tap ✓ Done after each session: a few taps and the note goes to the family. <a href="/coach/schedule">Other days →</a></p>` });

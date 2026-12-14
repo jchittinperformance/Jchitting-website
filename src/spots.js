@@ -18,6 +18,7 @@ import { emailOwner, who, parentAlert } from './mail.js';
 import { pushOwner, cancelAlert } from './notify.js';
 
 export const MOVE_MIN_HOURS = 1;
+export const MOVE_CUTOFF_HOURS = 4; // no moves in the last 4 hours before a session (coaches prepare each session)
 export const RESCHEDULES_PER_MONTH = 2;
 const SYS = "('Home spot changed','Plan ended')";
 export const reschedulesUsed = async (db, athleteId, period) => (await one(db, `SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND status = 'cancelled' AND cancel_reason IS NOT NULL AND cancel_reason NOT IN ${SYS}`, athleteId, period)).n;
@@ -156,6 +157,7 @@ export async function dropHomeSpots(db, athleteId) {
 export async function moveOptions(db, b) {
   const h = hoursUntil(b.date, b.hour);
   if (h <= 0 || b.status !== 'booked') return { rule: 'past', slots: [] };
+  if (h < MOVE_CUTOFF_HOURS) return { rule: 'cutoff', slots: [] };
   const sameDayOnly = h < CANCEL_HOURS;
   if (sameDayOnly && (b.moves || 0) > 0) return { rule: 'used', slots: [] };
   const today = nowLocal().date;
@@ -180,7 +182,7 @@ export async function moveOptions(db, b) {
 export async function moveBooking(db, b, date, hour, by = 'parent') {
   const opts = await moveOptions(db, b);
   const ok = opts.slots.find((s) => s.date === date && s.hour === hour);
-  if (!ok) throw new Error(opts.rule === 'used' ? 'This session was already moved once today.' : 'That time is not available to move to.');
+  if (!ok) throw new Error(opts.rule === 'cutoff' ? `Sessions can’t be moved in the last ${MOVE_CUTOFF_HOURS} hours.` : opts.rule === 'used' ? 'This session was already moved once today.' : 'That time is not available to move to.');
   const from = `${b.date}|${b.hour}`;
   await run(db, 'UPDATE bookings SET date = ?, hour = ?, moves = COALESCE(moves, 0) + 1, moved_from = ? WHERE id = ?', date, hour, from, b.id);
   const after = await slotCounts(db, date, date);
@@ -324,13 +326,13 @@ export async function manageBookingBody(db, b, a) {
   const byDay = {};
   for (const s of opts.slots) (byDay[s.date] ||= []).push(s);
   const moveHtml = opts.slots.length ? Object.entries(byDay).map(([d, list]) => `<h3 style="margin:14px 0 8px">${formatDate(d, { weekday: 'long', month: 'short', day: 'numeric' })}</h3><div class="mv">${list.map((s) => `<form method="post" action="/portal/bookings/${b.id}/move" data-book data-title="Move session" data-btn="Move it" data-name="${esc(a.name)}" data-when="${esc((d === b.date ? '' : formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ') + formatHour(b.hour) + ' → ' + formatHour(s.hour))}" data-uses="${esc(late ? 'Same-day moves are allowed once per session.' : 'Your home spot stays the same.')}" data-note="${late ? 'This session can’t be moved again.' : 'You can still change it up to 12 hours before.'}"><input type="hidden" name="date" value="${d}"><input type="hidden" name="hour" value="${s.hour}"><button>${formatHour(s.hour).replace(':00', '')}<small>${s.left} left</small></button></form>`).join('')}</div>`).join('')
-    : `<p class="muted">${opts.rule === 'used' ? 'This session was already moved once today, so it can’t move again.' : late ? 'No open times left today.' : 'No open times left this week.'}</p>`;
+    : `<p class="muted">${opts.rule === 'cutoff' ? `It’s less than ${MOVE_CUTOFF_HOURS} hours away, so it can’t be moved anymore.` : opts.rule === 'used' ? 'This session was already moved once today, so it can’t move again.' : late ? 'No open times left today.' : 'No open times left this week.'}</p>`;
   const cancelHtml = late
     ? `<p class="muted">It's less than 12 hours away, so cancelling now counts as a used session.</p><form method="post" action="/portal/bookings/${b.id}/cancel" data-book data-title="Cancel session" data-btn="Cancel anyway" data-name="${esc(a.name)}" data-when="${esc(when)}" data-uses="This session counts as used." data-note="Late cancellations and no-shows count as a used session."><input type="hidden" name="late" value="1"><button class="btn ghost">Cancel anyway (counts)</button></form>`
     : left <= 0 && b.source !== 'single' ? `<p class="muted">You've used your ${RESCHEDULES_PER_MONTH} reschedules this month, so cancelling now counts as a used session. You can still move it above.</p><form method="post" action="/portal/bookings/${b.id}/cancel" data-book data-title="Cancel session" data-btn="Cancel anyway" data-name="${esc(a.name)}" data-when="${esc(when)}" data-uses="This session counts as used." data-note="Up to ${RESCHEDULES_PER_MONTH} reschedules a month."><label for="why">Why are you cancelling?</label><textarea id="why" name="reason" rows="2" maxlength="200" minlength="3" required></textarea><div style="margin-top:12px"><button class="btn ghost">Cancel anyway (counts)</button></div></form>`
     : `<p class="muted">The session goes back to your balance. Reschedule it any open time until 7 days after the month ends. Your monthly price stays the same. <b style="color:#fff">${left} of ${RESCHEDULES_PER_MONTH} reschedules left this month.</b></p><form method="post" action="/portal/bookings/${b.id}/cancel" data-book data-title="Cancel session" data-btn="Yes, cancel" data-name="${esc(a.name)}" data-when="${esc(when)}" data-uses="The session goes to your Reschedule tab." data-note="Reschedule it by 7 days after the month ends."><label for="why">Why are you cancelling?</label><textarea id="why" name="reason" rows="2" maxlength="200" minlength="3" required placeholder="For example: travel game Saturday"></textarea><div style="margin-top:12px"><button class="btn ghost">Cancel session</button></div></form>`;
   return `${CSS}<p><a href="/portal/schedule">← Schedule</a></p><h1>Change session</h1>
 <div class="card"><div class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:1px">${esc(a.name)}</div><div style="font:700 24px Oswald,sans-serif;color:#60C9E7;margin:4px 0">${esc(when)}</div>${b.home ? '<span class="pill active">Home spot</span>' : ''}${b.moved_from ? ' <span class="pill single">Moved</span>' : ''}</div>
-<div class="card"><h2>Move it</h2><p class="muted" style="margin-top:-6px">${late ? 'Less than 12 hours away: you can move it once to another open time today (at least 1 hour ahead).' : 'Pick any open time this week. Your home spot stays the same.'}</p>${moveHtml}</div>
+<div class="card"><h2>Move it</h2><p class="muted" style="margin-top:-6px">${late ? `Less than 12 hours away: you can move it once to another open time today, up to ${MOVE_CUTOFF_HOURS} hours before your session.` : 'Pick any open time this week. Your home spot stays the same.'}</p>${moveHtml}</div>
 <div class="card"><h2>Cancel</h2>${cancelHtml}</div>`;
 }

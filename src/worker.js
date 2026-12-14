@@ -6,6 +6,7 @@ import { handleParent } from './parent.js';
 import { handleCoach, calendarFeed } from './coach.js';
 import { handleWebhook } from './payments.js';
 import { setMail } from './mail.js';
+import { timedDB, logPerf } from './perf.js';
 
 // Security rules sent with every page: no framing by other sites, no content-type tricks, HTTPS only,
 // forms may only post to us or Stripe checkout, and the browser's camera/mic/location stay off.
@@ -63,4 +64,15 @@ const app = {
     }
   },
 };
-const handle = (request, env, ctx) => app.fetch(request, env, ctx);
+// Time app pages (coach + portal) on the server; static files are skipped
+async function handle(request, env, ctx) {
+  const p = new URL(request.url).pathname;
+  const app_ = p === '/portal' || p.startsWith('/portal/') || p === '/coach' || p.startsWith('/coach/');
+  if (!app_ || request.method !== 'GET' || p.startsWith('/coach/api/') || p.endsWith('.js') || p.endsWith('.json')) return app.fetch(request, env, ctx);
+  const realDB = env.DB, t = timedDB(realDB), start = Date.now();
+  const res = await app.fetch(request, { ...env, DB: t.db }, ctx);
+  const row = { path: p.replace(/\/\d+/g, '/#'), ms: Date.now() - start, db_ms: t.stat.ms, queries: t.stat.n, colo: request.cf?.colo || '' };
+  const job = logPerf(realDB, row);
+  if (ctx?.waitUntil) ctx.waitUntil(job); else await job;
+  return res;
+}

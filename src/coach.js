@@ -1,6 +1,7 @@
 // Coach page: Today, schedule, athletes, notes, training plans, online. Owner also gets Business, payments, statuses, closures, accounts
 import { testEmail } from './mail.js';
 import { auditStart, changeLogCard } from './audit.js';
+import { speedCard } from './perf.js';
 import { spotsOf, spotsText, spotState, spotFill, spotPicker, saveSpots, dropHomeSpots, slotOpened } from './spots.js';
 import { one, all, run, getSetting, setSetting } from './db.js';
 import { randomToken, setPassword } from './auth.js';
@@ -442,7 +443,7 @@ ${isOwner ? `<h3>Add a coach</h3><form method="post" action="/coach/settings/coa
 <p class="muted" style="font-size:14px">You'll get a temporary password to send them. They log in at jchitting.com/portal/coach.</p>` : ''}</div>
 ${hoursCard()}${await quickSettingsCard(db)}
 <div class="card"><h2>Reset a password</h2><form method="post" action="/coach/settings/reset" class="row"><input name="email" type="email" placeholder="parent@email.com" style="flex:1;min-width:200px" required><button class="btn small">Reset</button></form></div>` : ''}
-${isOwner ? await changeLogCard(db) : ''}` });
+${isOwner ? await changeLogCard(db) : ''}${isOwner ? await speedCard(db) : ''}` });
 }
 
 export async function calendarFeed(env, token) {

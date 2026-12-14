@@ -176,6 +176,11 @@ const SCHEMA = [
     notified_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
+  `CREATE TABLE IF NOT EXISTS perf_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT, ms INTEGER, db_ms INTEGER, queries INTEGER, colo TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
   `CREATE TABLE IF NOT EXISTS audit_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER,

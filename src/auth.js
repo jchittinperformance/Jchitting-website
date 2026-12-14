@@ -51,7 +51,7 @@ export async function startSession(db, userId) {
 
 export async function endSession(db, request) {
   const token = readCookie(request);
-  if (token) await run(db, 'DELETE FROM logins WHERE token = ?', token);
+  if (token) { await run(db, 'DELETE FROM logins WHERE token = ?', token); SEEN.delete(token); }
   return `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
 }
 
@@ -61,10 +61,17 @@ function readCookie(request) {
   return match ? match.slice(COOKIE.length + 1) : null;
 }
 
+// Who is logged in. Remembered for 30 seconds so each tap skips one trip to the database.
+const SEEN = new Map();
+export const forgetLogins = () => SEEN.clear();
 export async function currentUser(db, request) {
   const token = readCookie(request);
   if (!token) return null;
+  const hit = SEEN.get(token);
+  if (hit && Date.now() - hit.at < 30000 && request.method === 'GET') return hit.row;
   const row = await one(db, 'SELECT u.* , l.expires_at FROM logins l JOIN users u ON u.id = l.user_id WHERE l.token = ?', token);
-  if (!row || row.expires_at < Date.now()) return null;
+  if (!row || row.expires_at < Date.now()) { SEEN.delete(token); return null; }
+  if (SEEN.size > 500) SEEN.clear();
+  SEEN.set(token, { row, at: Date.now() });
   return row;
 }

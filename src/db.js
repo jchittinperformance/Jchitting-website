@@ -176,6 +176,17 @@ const SCHEMA = [
     notified_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
+  `CREATE TABLE IF NOT EXISTS week_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    athlete_id INTEGER,
+    athlete_key TEXT NOT NULL,
+    week TEXT NOT NULL,
+    goal TEXT, problem TEXT, execution TEXT, cue TEXT, steps TEXT, win TEXT,
+    updated_by TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(athlete_key, week)
+  )`,
+  'CREATE INDEX IF NOT EXISTS week_plans_athlete ON week_plans(athlete_id, week)',
   `CREATE TABLE IF NOT EXISTS perf_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     path TEXT, ms INTEGER, db_ms INTEGER, queries INTEGER, colo TEXT,
@@ -264,10 +275,16 @@ export const one = (db, sql, ...args) => db.prepare(sql).bind(...args).first();
 export const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
 export const run = (db, sql, ...args) => db.prepare(sql).bind(...args).run();
 
+// Settings are small: read them all in one trip, at most every 10 seconds
+let SETTINGS = null, settingsAt = 0;
 export async function getSetting(db, key) {
-  const row = await one(db, 'SELECT value FROM settings WHERE key = ?', key);
-  return row ? row.value : null;
+  if (!SETTINGS || Date.now() - settingsAt > 10000) {
+    const rows = (await db.prepare('SELECT key, value FROM settings').all()).results || [];
+    SETTINGS = new Map(rows.map((r) => [r.key, r.value])); settingsAt = Date.now();
+  }
+  return SETTINGS.has(key) ? SETTINGS.get(key) : null;
 }
 export async function setSetting(db, key, value) {
   await run(db, 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
+  if (SETTINGS) SETTINGS.set(key, value);
 }

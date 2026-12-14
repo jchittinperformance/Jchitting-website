@@ -1,3 +1,4 @@
+import { parentPlanCard } from './weekplan.js';
 // Parent portal: sign up, log in, athletes, plans, booking, notes
 import { one, all, run } from './db.js';
 import { createUser, checkLogin, startSession, endSession } from './auth.js';
@@ -330,7 +331,8 @@ ${lastNote ? `<button class="jump" data-go="notes"><div><b>Latest coach note · 
 
   // ---- Training
   const routineCard = !a.online && member && a.routine ? `<div class="card"><h2>Training plan</h2><div>${esc(a.routine).replace(/\n/g, '<br>')}</div>${a.routine_updated ? `<p class="muted" style="font-size:14px;margin-bottom:0">Updated ${formatDate(a.routine_updated, { month: 'long', day: 'numeric' })}</p>` : ''}</div>` : '';
-  const training = member || a.online ? `${await parentOnline(db, a)}${routineCard}${await parentBlueprint(db, a)}${member && !a.online && report ? await logsSection(db, a) : ''}` : '';
+  const weekCard = !a.online && member ? await parentPlanCard(db, a) : '';
+  const training = member || a.online ? `${await parentOnline(db, a)}${weekCard}${routineCard}${await parentBlueprint(db, a)}${member && !a.online && report ? await logsSection(db, a) : ''}` : '';
 
   // ---- Report
   const oc = a.online === 'pro' ? await onlineMonthCounts(db, a) : null;

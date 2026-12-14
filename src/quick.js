@@ -1,3 +1,4 @@
+import { planFor } from './weekplan.js';
 // Fast coach input: tap-based session notes, plan templates, Test day and Grade the month
 import { one, all, run, getSetting, setSetting } from './db.js';
 import { esc, redirect } from './html.js';
@@ -51,7 +52,9 @@ export async function quickNotePage(db, P, q) {
   const a = b ? { id: b.athlete_id, name: b.name, level: b.level, status: b.status, online: b.online } : (q.get('a') ? await one(db, 'SELECT * FROM athletes WHERE id = ?', +q.get('a')) : null);
   if (!a) return redirect('/coach');
   const L = await getLists(db);
-  const routine = (await one(db, 'SELECT routine FROM athletes WHERE id = ?', a.id))?.routine || '';
+  const full = await one(db, 'SELECT id, name, routine FROM athletes WHERE id = ?', a.id);
+  const wp = full ? await planFor(db, full) : null;
+  const routine = [full?.routine || '', ...(wp?.steps || []).map((x) => x.v)].join('\n');
   const bp = await one(db, 'SELECT focus FROM blueprints WHERE athlete_id = ? ORDER BY id DESC LIMIT 1', a.id);
   const goals = await all(db, 'SELECT text FROM goals WHERE athlete_id = ? AND period = ? AND done = 0 ORDER BY id', a.id, currentPeriod());
   const lastNote = await one(db, 'SELECT * FROM notes WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 1', a.id);

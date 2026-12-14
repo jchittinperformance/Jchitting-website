@@ -10,6 +10,7 @@ import { UI_CSS, UI_JS, shareBtn, ring, bigNumber, monthBars, spark, track, tren
 import { PERF_START, hasReport, hasPerf, reportUpsell, perfUpsell, addonStatus, addonAction, checkoutParams } from './addons.js';
 import { logsSection } from './online.js';
 import { groupFor, rate } from './benchmarks.js';
+import { emailOwner, who } from './mail.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
 import {
   PLANS, SINGLE_PRICE, CAPACITY, CANCEL_HOURS, BOOK_DAYS_AHEAD, nowLocal, currentPeriod, addDays, hoursFor,
@@ -87,6 +88,7 @@ export async function handleParent(request, env, url, user) {
     const id = await createUser(db, data, coachEmails);
     await run(db, "UPDATE users SET heard_from = ?, agreed_at = CASE WHEN ? THEN datetime('now') ELSE NULL END WHERE id = ?", data.heard, data.agreed ? 1 : 0, id);
     if (data.athlete) await insertAthlete(db, id, data.ath);
+    if (!coachEmails.includes(data.email)) { const nid = data.athlete ? (await one(db, 'SELECT MAX(id) AS id FROM athletes WHERE parent_id = ?', id)).id : null; emailOwner(`New account: ${data.name}${data.athlete ? ' · ' + data.athlete : ''}`, 'New parent account', [['Parent', data.name], ['Email', data.email], ['Phone', data.phone], ['Athlete', data.athlete], ['Level', data.ath?.level], ['Age', data.ath?.age], ['Heard about us', data.heard]], nid ? `/coach/athletes/${nid}` : '/coach/athletes', 'Open athlete'); }
     return redirect(coachEmails.includes(data.email) ? '/coach' : '/portal?msg=' + encodeURIComponent(`Welcome! ${data.athlete} is signed up. Choose a plan to get started.`), await startSession(db, id));
   }
   if (path === '/portal/signup') return q.get('coach') ? coachSignupPage() : signupPage();
@@ -104,6 +106,7 @@ export async function handleParent(request, env, url, user) {
       const ath = readAthlete(f);
       if (!ath.name) return addAthletePage(user, 'Please enter your athlete\'s name.');
       await insertAthlete(db, user.id, ath);
+      { const nid = (await one(db, 'SELECT MAX(id) AS id FROM athletes WHERE parent_id = ?', user.id)).id; emailOwner(`New athlete: ${ath.name}`, 'New athlete added', [['Athlete', ath.name], ['Level', ath.level], ['Age', ath.age], ['Parent', user.name], ['Email', user.email], ['Phone', user.phone]], `/coach/athletes/${nid}`, 'Open athlete'); }
       return redirect('/portal?msg=' + encodeURIComponent(`${ath.name} was added. Choose a plan or a single session to get started.`));
     }
     return addAthletePage(user, null, msg);
@@ -544,6 +547,7 @@ async function cancelPlan(env, a) {
   await stripe(env, 'POST', `subscriptions/${a.stripe_subscription_id}`, { cancel_at: endsAt, proration_behavior: 'none' });
   const endDate = new Date(endsAt * 1000).toISOString().slice(0, 10);
   await run(env.DB, 'UPDATE athletes SET cancel_at = ? WHERE id = ?', formatDate(endDate, { month: 'long', day: 'numeric', year: 'numeric' }), a.id);
+  emailOwner(`Plan cancelled: ${a.name}`, 'Membership cancelled', [['Plan', a.plan ? `${a.plan}-session membership` : ''], ['Ends', formatDate(endDate, { month: 'long', day: 'numeric', year: 'numeric' })], ...(await who(env.DB, a.id))], `/coach/athletes/${a.id}`, 'Open athlete');
   return redirect(`/portal/athletes/${a.id}?msg=` + encodeURIComponent(n.day <= 25 ? 'Your plan is cancelled and won\'t renew. You can use your sessions until the end of the month.' : 'Cancelled after the 25th, so next month is still charged. Your plan ends after next month.'));
 }
 

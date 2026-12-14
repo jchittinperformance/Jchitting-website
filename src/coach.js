@@ -1,4 +1,5 @@
 // Coach page: Today, schedule, athletes, notes, training plans, online. Owner also gets Business, payments, statuses, closures, accounts
+import { testEmail } from './mail.js';
 import { one, all, run, getSetting, setSetting } from './db.js';
 import { randomToken, setPassword } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
@@ -72,6 +73,7 @@ export async function handleCoach(request, env, url, user) {
     if (path === '/coach/bookings-seen') { await markBookingsSeen(db, user); return redirect('/coach'); }
     if (path === '/coach/push/subscribe') { const ok = await saveSubscription(db, user, f); return new Response(JSON.stringify({ ok }), { headers: { 'Content-Type': 'application/json' } }); }
     if (path === '/coach/push/unsubscribe') { await removeSubscription(db, user, f.get('endpoint')); return new Response('{"ok":true}', { headers: { 'Content-Type': 'application/json' } }); }
+    if (path === '/coach/settings/test-email') { if (!isOwner) return redirect('/coach'); const err = await testEmail(); return redirect('/coach/settings?' + (err ? 'err=' + encodeURIComponent(err) : 'msg=' + encodeURIComponent('Test email sent. Check your inbox (and spam the first time).'))); }
     if (path === '/coach/push/test') { const n = await sendPush(db, { title: 'JC Hitting', body: 'Booking alerts are on for this device ✓', tag: 'test' }, user.id); return new Response(JSON.stringify({ sent: n }), { headers: { 'Content-Type': 'application/json' } }); }
     if (path === '/coach/settings/hours') { if (!isOwner) return redirect('/coach?err=' + encodeURIComponent('Only JC can do that.')); await saveHours(db, f); return redirect('/coach/settings?msg=' + encodeURIComponent('Hours saved. Parents see the new times right away.') + '#hours'); }
     const reqd = await requestAction(db, path, f);
@@ -406,6 +408,7 @@ async function settings(db, P, url, user, isOwner, owners) {
 <div class="card"><h2>Apple Calendar</h2><p class="muted">Add every booking to your iPad calendar automatically. Tap the button, then <b>Subscribe</b>.</p>
 <p><a class="btn" href="${esc(feed.replace(/^https?:/, 'webcal:'))}">Subscribe in Calendar</a></p><p class="muted" style="font-size:13px;word-break:break-all">${esc(feed)}</p></div>
 ${await notificationsCard(db, user)}
+${isOwner ? `<div class="card"><h2>Email alerts</h2><p class="muted">New accounts, athletes, payments, cash/Zelle requests, renewals, cancellations and bookings are emailed to you.</p><form method="post" action="/coach/settings/test-email"><button class="btn ghost">Send test email</button></form></div>` : ''}
 ${isOwner ? `<div class="card"><h2>Coaches</h2><p class="muted" style="font-size:14px">Only coaches on this list can open the coach page.${isOwner ? ' Only you can add or remove coaches.' : ''}</p>
 <div style="display:flex;flex-direction:column;gap:8px;margin:12px 0">${coaches.map((c) => `<div class="row" style="justify-content:space-between;align-items:center;border-bottom:1px solid #1e242b;padding:8px 0"><span>${esc(c.name)} · <span class="muted">${esc(c.email)}</span>${owners.includes(c.email) ? ' <span class="muted">(owner)</span>' : ''}</span>${isOwner && !owners.includes(c.email) ? `<form method="post" action="/coach/settings/remove-coach" onsubmit="return confirm('Remove coach access for ${esc(c.email)}?')"><input type="hidden" name="email" value="${esc(c.email)}"><button class="btn small ghost">Remove</button></form>` : ''}</div>`).join('')}</div>
 ${isOwner ? `<h3>Add a coach</h3><form method="post" action="/coach/settings/coach"><div class="row"><input name="name" placeholder="Coach name" style="flex:1;min-width:160px"><input name="email" type="email" placeholder="coach@email.com" style="flex:1;min-width:200px" required><button class="btn small">Add coach</button></div></form>

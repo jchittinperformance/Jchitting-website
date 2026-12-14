@@ -1,8 +1,9 @@
 // Booking confirmations: alerts for the owner (in the app + optional phone push) and the parent's confirmation page
 import { one, all, getSetting, setSetting } from './db.js';
+import { emailOwner, who, dayScheduleHtml } from './mail.js';
 import { esc } from './html.js';
 import { sendPush, vapidKeys, deviceCount } from './webpush.js';
-import { formatDate, formatHour, TZ, hoursUntil, CANCEL_HOURS, getHours, hoursSummary } from './schedule.js';
+import { CAPACITY, formatDate, formatHour, TZ, hoursUntil, CANCEL_HOURS, getHours, hoursSummary } from './schedule.js';
 
 const ADDRESS = '2469 W 80th Street, Hialeah, FL';
 const MAPS = 'https://maps.apple.com/?q=' + encodeURIComponent('JC Hitting Performance, ' + ADDRESS);
@@ -15,8 +16,9 @@ export async function pushOwner(db, title, text) {
   try { await sendPush(db, { title, body: text, url: '/coach', tag: 'booking-' + Date.now() }); } catch { /* best effort */ }
 }
 
-export const bookedAlert = (db, a, date, hour) => pushOwner(db, 'New booking', `${shortName(a.name)} booked ${when(date, hour)}`);
-export const cancelAlert = (db, name, date, hour, late) => pushOwner(db, late ? 'Late cancel' : 'Booking cancelled', `${shortName(name)} cancelled ${when(date, hour)}${late ? ' (less than 12 hours, still counts)' : ''}`);
+export const bookedAlert = async (db, a, date, hour) => { emailOwner(`New booking: ${shortName(a.name)} · ${when(date, hour)}`, 'New booking', [['Session', when(date, hour)], ...(await who(db, a.id))], `/coach/schedule?v=day&date=${date}#h${hour}`, 'Open schedule', await daySched(db, date, hour)); return pushOwner(db, 'New booking', `${shortName(a.name)} booked ${when(date, hour)}`); };
+const daySched = (db, date, hour, tag) => dayScheduleHtml(db, date, hour, getHours()[new Date(date + 'T12:00:00Z').getUTCDay()] || [], CAPACITY, formatHour, (d) => formatDate(d, { weekday: 'long', month: 'short', day: 'numeric' }), tag);
+export const cancelAlert = async (db, name, date, hour, late) => (emailOwner(`${late ? 'Late cancel' : 'Cancelled'}: ${shortName(name)} · ${when(date, hour)}`, late ? 'Late cancel (still counts)' : 'Booking cancelled', [['Athlete', name], ['Session', when(date, hour)], ['Note', late ? 'Less than 12 hours before, so the session still counts' : '']], `/coach/schedule?v=day&date=${date}#h${hour}`, 'Open schedule', await daySched(db, date, hour, 'spot opened')), pushOwner(db, late ? 'Late cancel' : 'Booking cancelled', `${shortName(name)} cancelled ${when(date, hour)}${late ? ' (less than 12 hours, still counts)' : ''}`));
 
 // ---- Coach "Today" card: bookings and cancellations since you last looked
 export async function bookingAlertsCard(db, user) {

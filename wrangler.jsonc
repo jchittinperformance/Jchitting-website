@@ -11,6 +11,9 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "jchitting-portal" }
   ],
+  "send_email": [
+    { "name": "EMAIL" }
+  ],
   "vars": {
     "COACH_EMAILS": "jc@jchitting.com",
     "SITE_URL": "https://jchitting.com"

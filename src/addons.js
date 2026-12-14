@@ -1,5 +1,6 @@
 // Optional paid add-ons: Report card ($29.99/month) and Performance data ($99/year)
 import { run } from './db.js';
+import { emailOwner, who } from './mail.js';
 import { esc, redirect } from './html.js';
 import { stripe } from './stripe.js';
 import { nowLocal, formatDate } from './schedule.js';
@@ -101,6 +102,7 @@ export async function addonAction(env, url, user, a, action, startCheckout) {
     const end = sub.cancel_at || sub.current_period_end || sub.items?.data?.[0]?.current_period_end;
     const endText = end ? formatDate(new Date(end * 1000).toISOString().slice(0, 10), { month: 'long', day: 'numeric' }) : 'the end of this period';
     await run(db, 'UPDATE athletes SET rc_cancel_at = ? WHERE id = ?', endText, a.id);
+    emailOwner(`Report card cancelled: ${a.name}`, 'Report card cancelled', [['Ends', endText], ...(await who(db, a.id))], `/coach/athletes/${a.id}`, 'Open athlete');
     return back(`Report card cancelled. It stays active until ${endText}.`);
   }
   return back('Something went wrong.', true);

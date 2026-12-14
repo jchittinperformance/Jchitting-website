@@ -1,6 +1,7 @@
 // Online training: Online Swing Assessment ($99 one time) and Online Pro ($179/month)
 // Videos are sent as links; reviews come back as coach notes; messages, routine, hitting and game logs.
 import { one, all, run } from './db.js';
+import { emailOwner, who } from './mail.js';
 import { esc, redirect } from './html.js';
 import { stripe } from './stripe.js';
 import { logCommentForm, logReply } from './coaching.js';
@@ -145,6 +146,7 @@ export async function parentOnlineAction(env, url, user, a, action, f) {
     const end = sub.cancel_at || sub.current_period_end || sub.items?.data?.[0]?.current_period_end;
     const endText = end ? formatDate(new Date(end * 1000).toISOString().slice(0, 10), { month: 'long', day: 'numeric', year: 'numeric' }) : 'the end of this period';
     await run(db, 'UPDATE athletes SET online_cancel_at = ? WHERE id = ?', endText, a.id);
+    emailOwner(`Online Pro cancelled: ${a.name}`, 'Online Pro cancelled', [['Ends', endText], ...(await who(db, a.id))], `/coach/athletes/${a.id}#online`, 'Open athlete');
     return back(`Online Pro is cancelled and won't renew. It stays active until ${endText}.`);
   }
   if (!a.online && action !== 'log') return back('Join online training first.', true);

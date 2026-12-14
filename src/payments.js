@@ -4,6 +4,7 @@ import { verifyWebhook } from './stripe.js';
 import { PLANS, currentPeriod } from './schedule.js';
 import { proratedSessions } from './parent.js';
 import { grantAddon } from './addons.js';
+import { emailOwner, who, usd, kindLabel } from './mail.js';
 
 export async function handleWebhook(request, env) {
   const payload = await request.text();
@@ -21,6 +22,7 @@ export async function handleWebhook(request, env) {
     const athlete = athleteId && (await one(db, 'SELECT * FROM athletes WHERE id = ?', athleteId));
     if (!athlete || (await already(obj.id))) return ok();
     await run(db, 'INSERT INTO payments (athlete_id, kind, amount, stripe_id) VALUES (?, ?, ?, ?)', athleteId, kind, obj.amount_total || 0, obj.id);
+    emailOwner(`Paid: ${kindLabel(kind, obj.metadata?.plan)} · ${athlete.name} · ${usd(obj.amount_total || 0)}`, 'Card payment received', [['For', kindLabel(kind, obj.metadata?.plan)], ['Amount', usd(obj.amount_total || 0)], ...(await who(db, athleteId))], `/coach/athletes/${athleteId}`, 'Open athlete');
 
     if (kind === 'plan') {
       const plan = +obj.metadata.plan;
@@ -56,6 +58,7 @@ export async function handleWebhook(request, env) {
     }
     if (!athlete || (await already(obj.id))) return ok();
     await run(db, 'INSERT INTO payments (athlete_id, kind, amount, stripe_id) VALUES (?, ?, ?, ?)', athlete.id, 'renewal', obj.amount_paid || 0, obj.id);
+    emailOwner(`Renewed: ${athlete.name} · ${usd(obj.amount_paid || 0)}`, 'Membership renewed', [['Plan', athlete.plan ? `${athlete.plan}-session membership` : ''], ['Amount', usd(obj.amount_paid || 0)], ...(await who(db, athlete.id))], `/coach/athletes/${athlete.id}`, 'Open athlete');
     await run(db, "UPDATE athletes SET status = 'Active Member', period = ?, sessions_allowed = plan, extra_credits = 0 WHERE id = ?", currentPeriod(), athlete.id);
     return ok();
   }
@@ -66,6 +69,7 @@ export async function handleWebhook(request, env) {
     await run(db, 'UPDATE athletes SET rc_sub_id = NULL, rc_cancel_at = NULL WHERE rc_sub_id = ?', obj.id);
     const athlete = await one(db, 'SELECT * FROM athletes WHERE stripe_subscription_id = ?', obj.id);
     if (athlete) {
+      emailOwner(`Plan ended: ${athlete.name}`, 'Membership ended', [['Plan', athlete.plan ? `${athlete.plan}-session membership` : ''], ...(await who(db, athlete.id))], `/coach/athletes/${athlete.id}`, 'Open athlete');
       const next = athlete.single_credits > 0 ? 'Session by Session' : 'Inactive';
       await run(db, 'UPDATE athletes SET status = ?, plan = NULL, plan_rate = NULL, stripe_subscription_id = NULL, cancel_at = NULL, sessions_allowed = 0, extra_credits = 0 WHERE id = ?', next, athlete.id);
     }

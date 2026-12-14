@@ -5,14 +5,16 @@ import { currentUser } from './auth.js';
 import { handleParent } from './parent.js';
 import { handleCoach, calendarFeed } from './coach.js';
 import { handleWebhook } from './payments.js';
+import { setMail } from './mail.js';
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname;
     const isApp = p === '/portal' || p.startsWith('/portal/') || p === '/coach' || p.startsWith('/coach/') || p.startsWith('/api/') || p.startsWith('/calendar/');
     if (!isApp) return env.ASSETS.fetch(request);
 
+    setMail(env, ctx);
     try {
       await ensureSchema(env.DB);
       await loadHours(env.DB);

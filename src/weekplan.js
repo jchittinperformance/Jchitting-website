@@ -165,7 +165,7 @@ export async function linkPlans(db) {
 // ---------- To do: everything that needs a coach's attention, in one list
 
 export const TODO_RULES = { planStaleWeeks: 3, goalsByDay: 7, gradesFromDay: 20, perfDays: 30, noteDays: 14 };
-const isRC = "(a.online = 'pro' OR a.rc_sub_id IS NOT NULL OR a.rc_until >= date('now'))";
+const isRC = "(a.online IN ('pro','track') OR a.rc_sub_id IS NOT NULL OR a.rc_until >= date('now'))";
 
 export async function todoSections(db, isOwner) {
   const R = TODO_RULES, t = nowLocal(), wk = thisWeek(), period = t.date.slice(0, 7);

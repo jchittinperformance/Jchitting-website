@@ -115,7 +115,7 @@ export async function handleParent(request, env, url, user) {
     return addAthletePage(user, null, msg);
   }
 
-  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan|online-blueprint|online-pro|online-cancel|video|message|log|cash|addon-report|addon-perf|addon-report-cancel|spot|waitlist|waitlist-leave))?$/);
+  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan|online-blueprint|online-pro|online-track|online-cancel|video|message|log|cash|addon-report|addon-perf|addon-report-cancel|spot|waitlist|waitlist-leave))?$/);
   if (m) {
     const athlete = await one(db, 'SELECT * FROM athletes WHERE id = ? AND parent_id = ?', +m[1], user.id);
     if (!athlete) return redirect('/portal?err=' + encodeURIComponent('Athlete not found.'));
@@ -337,7 +337,7 @@ ${lastNote ? `<button class="jump" data-go="notes"><div><b>Latest coach note · 
   const training = member || a.online ? `${await parentOnline(db, a)}${weekCard}${routineCard}${await parentBlueprint(db, a)}${member && !a.online && report ? await logsSection(db, a) : ''}` : '';
 
   // ---- Report
-  const oc = a.online === 'pro' ? await onlineMonthCounts(db, a) : null;
+  const oc = (a.online === 'pro' || a.online === 'track') ? await onlineMonthCounts(db, a) : null;
   const onlineOnlyReport = a.online && a.status === 'Inactive';
   const notesMonth = notes.filter((n) => periodOf(n.date) === period).length;
   const vidsMonth = videos.filter((n) => periodOf(n.date) === period).length + uploads.filter((v) => periodOf(v.date) === period).length;
@@ -358,7 +358,7 @@ ${grades.comment ? `<div class="quote">${esc(grades.comment).replace(/\n/g, '<br
     ...(report && gradeRow(grades) ? { bars: AREAS.filter(([k]) => grades[k]).map(([k, l]) => [l, grades[k], GRADE[grades[k]]]) } : {}),
     ...(report && goals.length ? { goals: goals.map((g) => [g.text, g.done ? 1 : 0]) } : {}),
     ...(report && grades && grades.comment ? { q: grades.comment.slice(0, 240), by: grades.coach || 'Coach' } : {}) };
-  const reportTab = member || a.online === 'pro' ? `<div class="card"><div class="hd"><div><h2>Monthly report</h2><div class="muted" style="font-size:14px">${monthName(period)}</div></div>${report ? shareBtn(reportShare) : ''}</div>${reportBody}</div>${member && !report ? reportUpsell(a) : ''}` : '';
+  const reportTab = member || a.online === 'pro' || a.online === 'track' ? `<div class="card"><div class="hd"><div><h2>Monthly report</h2><div class="muted" style="font-size:14px">${monthName(period)}</div></div>${report ? shareBtn(reportShare) : ''}</div>${reportBody}</div>${member && !report ? reportUpsell(a) : ''}` : '';
 
   // ---- Data
   let dataTab = '';

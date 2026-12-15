@@ -19,6 +19,7 @@ export function options(a) {
     ...(a && a.status === 'Active Member' && rate ? [{ key: 'extra', label: `Extra session (member rate)`, price: rate, payKind: 'extra' }] : []),
     { key: 'blueprint', label: 'Online Swing Assessment', price: ONLINE.blueprint.price, payKind: 'blueprint' },
     { key: 'pro', label: 'Online Pro (1 month)', price: ONLINE.pro.price, payKind: 'online' },
+    { key: 'track', label: 'JC College Tracker (1 month)', price: ONLINE.track.price, payKind: 'track' },
     ...(a && a.status === 'Active Member' ? [{ key: 'report', label: 'Report card (1 month)', price: REPORT_PRICE, payKind: 'report' }, { key: 'perf', label: 'Performance data (1 year)', price: PERF_PRICE, payKind: 'perf' }] : []),
   ];
 }
@@ -44,7 +45,8 @@ export async function applyAccess(db, a, key, sessions) {
     else await run(db, 'UPDATE athletes SET single_credits = single_credits + 1 WHERE id = ?', a.id);
     return '1 extra session added';
   }
-  if (key === 'blueprint') { await run(db, "UPDATE athletes SET online = CASE WHEN online = 'pro' THEN 'pro' ELSE 'blueprint' END WHERE id = ?", a.id); return 'Online Swing Assessment active'; }
+  if (key === 'blueprint') { await run(db, "UPDATE athletes SET online = CASE WHEN online IN ('pro','track') THEN online ELSE 'blueprint' END WHERE id = ?", a.id); return 'Online Swing Assessment active'; }
+  if (key === 'track') { await run(db, "UPDATE athletes SET online = 'track', online_cancel_at = NULL WHERE id = ?", a.id); return 'JC College Tracker active'; }
   if (key === 'pro') { await run(db, "UPDATE athletes SET online = 'pro', online_cancel_at = NULL WHERE id = ?", a.id); return 'Online Pro active'; }
   if (key === 'report' || key === 'perf') return grantAddon(db, a, key);
   return 'Payment recorded';
@@ -88,7 +90,7 @@ export async function recordAndApply(db, f, back) {
 
 export async function parentCashBox(db, a) {
   const pending = await all(db, 'SELECT * FROM pay_requests WHERE athlete_id = ? AND confirmed_at IS NULL AND declined_at IS NULL ORDER BY id DESC', a.id);
-  const opts = options(a).filter((o) => !(o.key === 'pro' && a.online === 'pro') && !(o.key === 'blueprint' && a.online));
+  const opts = options(a).filter((o) => o.key !== a.online && !(o.key === 'blueprint' && a.online));
   const pendingHtml = pending.map((p) => { const o = findOption(a, p.item); return `<div class="alert" style="margin:10px 0 0">Waiting for us to confirm: <b>${esc(o ? o.label : p.item)}</b> · ${money(p.amount)} by ${esc(METHODS[p.method] || p.method)}. You can book once it's confirmed.</div>`; }).join('');
   return `<div id="cash" style="margin-top:18px;border-top:1px solid #1e242b;padding-top:16px;scroll-margin-top:90px">
 <h3 style="margin-top:0">Paying with cash or Zelle?</h3>

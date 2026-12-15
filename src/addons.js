@@ -15,7 +15,7 @@ const today = () => nowLocal().date;
 const endOfMonth = (d) => { const [y, m] = d.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
 const plusYear = (d) => { const [y, m, dd] = d.split('-'); return `${+y + 1}-${m}-${dd}`; };
 
-export const hasReport = (a) => a.online === 'pro' || !!a.rc_sub_id || (!!a.rc_until && a.rc_until >= today());
+export const hasReport = (a) => a.online === 'pro' || a.online === 'track' || !!a.rc_sub_id || (!!a.rc_until && a.rc_until >= today());
 export const hasPerf = (a) => !!a.perf_until && a.perf_until >= today();
 
 // Turn on after payment. kind: 'report' (one month, cash) | 'report-sub' (card subscription) | 'perf' (one year)
@@ -83,7 +83,7 @@ ${lockWrap(samplePerf(), `See ${first}'s exit velo, bat speed and swing numbers 
 
 export function addonStatus(a) {
   const parts = [];
-  if (a.online !== 'pro' && hasReport(a)) parts.push(`Report card${a.rc_sub_id ? ` · $${REPORT_PRICE}/month by card${a.rc_cancel_at ? `, ends ${esc(a.rc_cancel_at)}` : ''}` : ` · through ${formatDate(a.rc_until, { month: 'long', day: 'numeric' })}`}${a.rc_sub_id && !a.rc_cancel_at ? ` <form class="inline" method="post" action="/portal/athletes/${a.id}/addon-report-cancel" onsubmit="return confirm('Cancel the report card? It stays active until the end of the period you paid for.')"><button class="btn small ghost">Cancel</button></form>` : ''}`);
+  if (a.online !== 'pro' && a.online !== 'track' && hasReport(a)) parts.push(`Report card${a.rc_sub_id ? ` · $${REPORT_PRICE}/month by card${a.rc_cancel_at ? `, ends ${esc(a.rc_cancel_at)}` : ''}` : ` · through ${formatDate(a.rc_until, { month: 'long', day: 'numeric' })}`}${a.rc_sub_id && !a.rc_cancel_at ? ` <form class="inline" method="post" action="/portal/athletes/${a.id}/addon-report-cancel" onsubmit="return confirm('Cancel the report card? It stays active until the end of the period you paid for.')"><button class="btn small ghost">Cancel</button></form>` : ''}`);
   if (hasPerf(a)) parts.push(`Performance data · through ${formatDate(a.perf_until, { month: 'long', day: 'numeric', year: 'numeric' })}`);
   return parts.length ? `<div class="card"><h2>Add-ons</h2>${parts.map((p) => `<div style="border-bottom:1px solid #1e242b;padding:10px 0">✓ ${p}</div>`).join('')}</div>` : '';
 }
@@ -92,7 +92,7 @@ export async function addonAction(env, url, user, a, action, startCheckout) {
   const db = env.DB;
   const back = (m, err) => redirect(`/portal?a=${a.id}&${err ? 'err' : 'msg'}=` + encodeURIComponent(m));
   if (action === 'addon-report') {
-    if (hasReport(a)) return back(a.online === 'pro' ? 'The report card is included with Online Pro.' : 'The report card is already active.', true);
+    if (hasReport(a)) return back((a.online === 'pro' || a.online === 'track') ? `The report card is included with ${a.online === 'pro' ? 'Online Pro' : 'JC College Tracker'}.` : 'The report card is already active.', true);
     return startCheckout('report');
   }
   if (action === 'addon-perf') return startCheckout('perf');

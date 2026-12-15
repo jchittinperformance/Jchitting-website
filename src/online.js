@@ -1,4 +1,4 @@
-// Online training: Online Swing Assessment ($99 one time) and Online Pro ($179/month)
+// Online training: Online Swing Assessment ($99 one time), JC College Tracker ($79/month, no calls) and Online Pro ($179/month)
 // Videos are sent as links; reviews come back as coach notes; messages, routine, hitting and game logs.
 import { one, all, run } from './db.js';
 import { emailOwner, who } from './mail.js';
@@ -10,7 +10,9 @@ import { nowLocal, formatDate, currentPeriod } from './schedule.js';
 export const ONLINE = {
   blueprint: { price: 99, name: 'Online Swing Assessment', short: 'Swing Assessment' },
   pro: { price: 179, name: 'Online Pro', short: 'Online Pro' },
+  track: { price: 79, name: 'JC College Tracker', short: 'JC College Tracker' },
 };
+export const isMonthly = (a) => a.online === 'pro' || a.online === 'track';
 const BLUEPRINT_VIDEOS = 2;
 const FEEL = ['', 'Bad', 'Off', 'OK', 'Good', 'Great'];
 const SMS = 'sms:+17865808385';
@@ -30,9 +32,9 @@ export function onlinePill(a) {
 // ---------------- Parent side
 
 export function onlineOptions(a) {
-  if (a.online === 'pro' || a.status === 'Active Member') return '';
-  const card = (kind, title, price, per, items, btn, primary) => `<form method="post" action="/portal/athletes/${a.id}/online-${kind}" class="card" style="margin:0">
-<h3>${title}</h3><p class="stat">$${price}<span class="muted" style="font-size:16px"> ${per}</span></p>
+  if (isMonthly(a) || a.status === 'Active Member') return '';
+  const card = (kind, title, price, per, items, btn, primary, tag = '') => `<form method="post" action="/portal/athletes/${a.id}/online-${kind}" class="card" style="margin:0${tag ? ';border-top:4px solid #60C9E7' : ''}">
+${tag ? '<span class="pill active" style="margin-bottom:8px;display:inline-block">JC alumni · College</span>' : ''}<h3>${title}</h3>${tag ? `<p class="muted" style="margin:0 0 6px">${tag}</p>` : ''}<p class="stat">$${price}<span class="muted" style="font-size:16px"> ${per}</span></p>
 <ul class="muted" style="padding-left:18px;margin:0 0 14px">${items.map((i) => `<li>${i}</li>`).join('')}</ul>
 <button class="btn ${primary ? '' : 'ghost'}" style="width:100%">${btn}</button></form>`;
   return `<h3 style="margin-top:22px">Or train online</h3>
@@ -40,12 +42,14 @@ export function onlineOptions(a) {
 <div class="grid">
 ${a.online === 'blueprint' ? '' : card('blueprint', 'Swing Assessment', 99, 'one time', ['Video review of the swing', 'A custom routine to follow', 'Written follow-up questions'], 'Get the Assessment', false)}
 ${card('pro', 'Online Pro', 179, '/ month', ['Weekly video reviews', '2 video calls a month', 'Daily plan / routine', 'Messages with your coach', 'Hitting and game logs', 'Monthly report and mental game'], a.online === 'blueprint' ? 'Upgrade to Online Pro' : 'Join Online Pro', true)}
+${card('track', 'JC College Tracker', 79, '/ month', ['Weekly video reviews', 'Daily plan and drills', 'Hitting and game logs', 'How you feel, tracked', 'Messages with your coach'], 'Join JC College Tracker', false, 'For our hitters who trained here and moved on to college. Stay on track with JC from campus.')}
 </div>`;
 }
 
 export async function parentOnline(db, a) {
   if (!a.online) return '';
-  const pro = a.online === 'pro';
+  const pro = isMonthly(a);
+  const P = ONLINE[a.online] || {};
   const subs = await all(db, 'SELECT * FROM submissions WHERE athlete_id = ? ORDER BY id DESC LIMIT 20', a.id);
   const msgs = await all(db, 'SELECT * FROM messages WHERE athlete_id = ? ORDER BY id DESC LIMIT 40', a.id);
   await run(db, 'UPDATE messages SET read_by_parent = 1 WHERE athlete_id = ? AND from_coach = 1 AND read_by_parent = 0', a.id);
@@ -53,9 +57,9 @@ export async function parentOnline(db, a) {
 
   const plan = `<div class="card" style="border-left:4px solid #60C9E7"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Online training</h2><span class="pill active">${ONLINE[a.online].name}</span></div>
 <p class="muted" style="margin-bottom:0">${pro
-    ? `$179/month${a.online_cancel_at ? ` · ends ${esc(a.online_cancel_at)}` : ' · renews monthly'}. Send a swing video every week, message your coach any time, and log your hitting sessions and games.`
+    ? `$${P.price}/month${a.online_cancel_at ? ` · ends ${esc(a.online_cancel_at)}` : ' · renews monthly'}. Send a video every week, log your hitting and games, and message your coach.`
     : 'One-time swing review and custom routine. Upgrade to Online Pro for weekly reviews, calls and logs.'}</p>
-${pro ? `<div class="row" style="margin-top:14px"><a class="btn small" href="${SMS}">Text us to schedule a call</a>${a.online_cancel_at ? '' : `<form class="inline" method="post" action="/portal/athletes/${a.id}/online-cancel" onsubmit="return confirm('Cancel Online Pro? It stays active until the end of the period you paid for.')"><button class="btn small danger">Cancel Online Pro</button></form>`}</div>` : ''}</div>`;
+${pro ? `<div class="row" style="margin-top:14px">${a.online === 'pro' ? `<a class="btn small" href="${SMS}">Text us to schedule a call</a>` : ''}${a.online_cancel_at ? '' : `<form class="inline" method="post" action="/portal/athletes/${a.id}/online-cancel" onsubmit="return confirm('Cancel ${P.name}? It stays active until the end of the period you paid for.')"><button class="btn small danger">Cancel ${P.name}</button></form>`}</div>` : ''}</div>`;
 
   const routine = `<div class="card"><h2>Your routine</h2>${a.routine
     ? `<div style="white-space:normal">${para(a.routine)}</div><p class="muted" style="font-size:14px;margin-bottom:0">Updated ${a.routine_updated ? esc(formatDate(a.routine_updated, { month: 'long', day: 'numeric' })) : ''}</p>`
@@ -140,21 +144,25 @@ export async function parentOnlineAction(env, url, user, a, action, f) {
     if (a.online === 'pro') return back('Already on Online Pro.', true);
     return checkout(env, url, user, a, 'online');
   }
+  if (action === 'online-track') {
+    if (isMonthly(a)) return back('You already have a monthly online plan.', true);
+    return checkout(env, url, user, a, 'track');
+  }
   if (action === 'online-cancel') {
-    if (a.online !== 'pro' || !a.online_sub_id) return back('No Online Pro plan to cancel.', true);
+    if (!isMonthly(a) || !a.online_sub_id) return back('No monthly online plan to cancel.', true);
     const sub = await stripe(env, 'POST', `subscriptions/${a.online_sub_id}`, { cancel_at_period_end: 'true' });
     const end = sub.cancel_at || sub.current_period_end || sub.items?.data?.[0]?.current_period_end;
     const endText = end ? formatDate(new Date(end * 1000).toISOString().slice(0, 10), { month: 'long', day: 'numeric', year: 'numeric' }) : 'the end of this period';
     await run(db, 'UPDATE athletes SET online_cancel_at = ? WHERE id = ?', endText, a.id);
-    emailOwner(`Online Pro cancelled: ${a.name}`, 'Online Pro cancelled', [['Ends', endText], ...(await who(db, a.id))], `/coach/athletes/${a.id}#online`, 'Open athlete');
-    return back(`Online Pro is cancelled and won't renew. It stays active until ${endText}.`);
+    emailOwner(`${ONLINE[a.online].name} cancelled: ${a.name}`, `${ONLINE[a.online].name} cancelled`, [['Ends', endText], ...(await who(db, a.id))], `/coach/athletes/${a.id}#online`, 'Open athlete');
+    return back(`${ONLINE[a.online].name} is cancelled and won't renew. It stays active until ${endText}.`);
   }
   if (!a.online && action !== 'log') return back('Join online training first.', true);
   if (action === 'video') {
     const link = clip(f.get('video_url'), 500);
     if (!isUrl(link)) return back('Paste the video link. It should start with https://', true);
     const sent = (await one(db, 'SELECT COUNT(*) AS n FROM submissions WHERE athlete_id = ?', a.id)).n;
-    if (a.online !== 'pro' && sent >= BLUEPRINT_VIDEOS) return back('Your Swing Assessment includes 2 videos. Upgrade to Online Pro to keep sending videos.', true);
+    if (!isMonthly(a) && sent >= BLUEPRINT_VIDEOS) return back('Your Swing Assessment includes 2 videos. Upgrade to Online Pro to keep sending videos.', true);
     await run(db, 'INSERT INTO submissions (athlete_id, video_url, note) VALUES (?, ?, ?)', a.id, link, clip(f.get('note'), 1000));
     return back('Video sent! Your coach will review it and post feedback here.');
   }
@@ -166,7 +174,7 @@ export async function parentOnlineAction(env, url, user, a, action, f) {
   }
   if (action === 'log') {
     const { hasReport } = await import('./addons.js');
-    if (a.online !== 'pro' && !hasReport(a)) return back('The game log is part of the report card.', true);
+    if (!isMonthly(a) && !hasReport(a)) return back('The game log is part of the report card.', true);
     const kind = f.get('kind') === 'game' ? 'game' : 'hitting';
     const date = String(f.get('date') || '');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return back('Choose a date.', true);
@@ -188,7 +196,7 @@ async function checkout(env, url, user, a, kind) {
   const done = `${origin}/portal?a=${a.id}&msg=` + encodeURIComponent('Payment received. Online training is active.');
   const params = kind === 'blueprint'
     ? { mode: 'payment', line_items: { 0: { quantity: 1, price_data: { currency: 'usd', unit_amount: ONLINE.blueprint.price * 100, product_data: { name: `Online Swing Assessment — ${a.name}` } } } }, payment_intent_data: { metadata: { athlete_id: a.id, kind } } }
-    : { mode: 'subscription', line_items: { 0: { quantity: 1, price_data: { currency: 'usd', unit_amount: ONLINE.pro.price * 100, recurring: { interval: 'month' }, product_data: { name: 'Online Pro' } } } }, subscription_data: { description: `${a.name} — Online Pro`, metadata: { athlete_id: a.id, kind } } };
+    : { mode: 'subscription', line_items: { 0: { quantity: 1, price_data: { currency: 'usd', unit_amount: ONLINE[kind === 'track' ? 'track' : 'pro'].price * 100, recurring: { interval: 'month' }, product_data: { name: ONLINE[kind === 'track' ? 'track' : 'pro'].name } } } }, subscription_data: { description: `${a.name} — ${ONLINE[kind === 'track' ? 'track' : 'pro'].name}`, metadata: { athlete_id: a.id, kind } } };
   const session = await stripe(env, 'POST', 'checkout/sessions', { ...params, customer, metadata: { athlete_id: a.id, kind }, success_url: done, cancel_url: `${origin}/portal?a=${a.id}` });
   return redirect(session.url);
 }
@@ -200,7 +208,7 @@ export async function coachOnlineCard(db, a, isOwner = true) {
   const msgs = await all(db, 'SELECT * FROM messages WHERE athlete_id = ? ORDER BY id DESC LIMIT 40', a.id);
   const logs = await all(db, 'SELECT * FROM logs WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 20', a.id);
   await run(db, 'UPDATE messages SET read_by_coach = 1 WHERE athlete_id = ? AND from_coach = 0 AND read_by_coach = 0', a.id);
-  const planForm = !isOwner ? (a.online ? `<p>${ONLINE[a.online].name}</p>` : '<p class="muted">Not online</p>') : `<form method="post" action="/coach/athletes/${a.id}/online" class="row"><select name="online" style="flex:1"><option value="">Not online</option>${Object.entries(ONLINE).map(([k, o]) => `<option value="${k}" ${a.online === k ? 'selected' : ''}>${o.name} ($${o.price}${k === 'pro' ? '/mo' : ''})</option>`).join('')}</select><button class="btn small">Save</button></form>
+  const planForm = !isOwner ? (a.online ? `<p>${ONLINE[a.online].name}</p>` : '<p class="muted">Not online</p>') : `<form method="post" action="/coach/athletes/${a.id}/online" class="row"><select name="online" style="flex:1"><option value="">Not online</option>${Object.entries(ONLINE).map(([k, o]) => `<option value="${k}" ${a.online === k ? 'selected' : ''}>${o.name} ($${o.price}${k !== 'blueprint' ? '/mo' : ''})</option>`).join('')}</select><button class="btn small">Save</button></form>
 <p class="muted" style="font-size:14px">Updates automatically with card payments. Set it here for cash or Zelle.</p>`;
   if (!a.online && !subs.length && !msgs.length) return `<div class="card"><h2>Online training</h2>${planForm}</div>`;
   return `<div class="card"><h2>Online training${a.online_cancel_at ? ` <span class="muted" style="font-size:15px">· ends ${esc(a.online_cancel_at)}</span>` : ''}</h2>${planForm}
@@ -250,22 +258,53 @@ export async function coachOnlinePage(db, P) {
   const unread = await all(db, 'SELECT a.id, a.name, COUNT(*) AS n, MAX(m.created_at) AS last FROM messages m JOIN athletes a ON a.id = m.athlete_id WHERE m.from_coach = 0 AND m.read_by_coach = 0 GROUP BY a.id ORDER BY last');
   const athletes = await all(db, `SELECT a.*, u.name AS parent, u.phone,
     (SELECT MAX(created_at) FROM submissions WHERE athlete_id = a.id) AS last_video,
-    (SELECT MAX(date) FROM logs WHERE athlete_id = a.id) AS last_log
+    (SELECT COUNT(*) FROM submissions WHERE athlete_id = a.id AND reviewed_at IS NULL) AS to_review,
+    (SELECT MAX(date) FROM logs WHERE athlete_id = a.id) AS last_log,
+    (SELECT COUNT(*) FROM logs WHERE athlete_id = a.id AND date >= date('now', '-7 days')) AS logs7,
+    (SELECT data FROM logs WHERE athlete_id = a.id AND kind = 'hitting' ORDER BY date DESC, id DESC LIMIT 1) AS last_hit,
+    (SELECT data FROM logs WHERE athlete_id = a.id AND kind = 'game' ORDER BY date DESC, id DESC LIMIT 1) AS last_game,
+    (SELECT COUNT(*) FROM messages WHERE athlete_id = a.id AND from_coach = 0 AND read_by_coach = 0) AS unread
     FROM athletes a JOIN users u ON u.id = a.parent_id WHERE a.online IS NOT NULL ORDER BY a.name`);
-  const pro = athletes.filter((a) => a.online === 'pro').length;
+  const count = (k) => athletes.filter((a) => a.online === k).length;
   const toReply = await all(db, "SELECT l.*, a.name FROM logs l JOIN athletes a ON a.id = l.athlete_id WHERE l.kind = 'game' AND l.coach_comment IS NULL AND l.date >= date('now', '-21 days') ORDER BY l.date DESC LIMIT 20");
-  return P({ title: 'Online', active: '/coach/online', body: `
+  // Tracker: one row per monthly athlete, the ones that need you first
+  const today = nowLocal().date;
+  const daysAgo = (d) => (d ? Math.round((Date.parse(today) - Date.parse(String(d).slice(0, 10))) / 864e5) : 999);
+  const parse = (x) => { try { return JSON.parse(x || '{}'); } catch { return {}; } };
+  const feelPill = (n) => (n ? `<span class="pill" style="border-color:${n >= 4 ? '#3fb27f' : n === 3 ? '#8a96a1' : '#e0a03a'};color:${n >= 4 ? '#3fb27f' : n === 3 ? '#a8b3bd' : '#e0a03a'}">${FEEL[n]}</span>` : '<span class="muted">—</span>');
+  const track = athletes.filter(isMonthly).map((a) => {
+    const quiet = Math.min(daysAgo(a.last_video), daysAgo(a.last_log));
+    const hit = parse(a.last_hit), game = parse(a.last_game);
+    const low = (hit.feel && hit.feel <= 2) || (game.confidence && game.confidence <= 2);
+    const flags = [a.to_review ? `${a.to_review} video${a.to_review === 1 ? '' : 's'} to review` : '', a.unread ? `${a.unread} message${a.unread === 1 ? '' : 's'}` : '', quiet >= 7 ? (quiet >= 999 ? 'No activity yet' : `Quiet ${quiet} days`) : '', low ? 'Feeling low' : ''].filter(Boolean);
+    const color = quiet >= 14 || low ? '#e05a4f' : flags.length ? '#e0a03a' : '#3fb27f';
+    return { a, hit, game, flags, color, rank: (color === '#e05a4f' ? 0 : color === '#e0a03a' ? 1 : 2) };
+  }).sort((x, y) => x.rank - y.rank || x.a.name.localeCompare(y.a.name));
+  const tcard = ({ a, hit, game, flags, color }) => `<a class="trk" href="/coach/athletes/${a.id}#online" style="border-left-color:${color}">
+<div class="trk-top"><b>${esc(a.name)}</b><span class="muted">${ONLINE[a.online].short}${a.online_cancel_at ? ' · ending' : ''}</span></div>
+<div class="trk-row"><span>This week</span><b>${a.logs7} log${a.logs7 === 1 ? '' : 's'}</b></div>
+<div class="trk-row"><span>Last hitting</span><span>${a.last_hit ? `${esc(String(hit.worked_on || '').slice(0, 40))} ${feelPill(hit.feel)}` : '<span class="muted">—</span>'}</span></div>
+<div class="trk-row"><span>Last game</span><span>${a.last_game ? `${game.ab != null ? `${game.h ?? 0}-for-${game.ab} ` : ''}${feelPill(game.confidence)}` : '<span class="muted">—</span>'}</span></div>
+<div class="trk-row"><span>Last video</span><span>${a.last_video ? when(a.last_video) : '<span class="muted">—</span>'}</span></div>
+${flags.length ? `<div class="trk-flags">${flags.map((f) => `<span>${esc(f)}</span>`).join('')}</div>` : '<div class="trk-ok">On track ✓</div>'}</a>`;
+  const need = track.filter((t) => t.flags.length).length;
+  return P({ title: 'Online', active: '/coach/online', body: `<style>.trk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}.trk{display:block;background:#0b0e12;border:1px solid #1e242b;border-left:6px solid;border-radius:12px;padding:14px;color:inherit;text-decoration:none}
+.trk-top{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:17px}.trk-row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid #161b21;font-size:14px}.trk-row>span:first-child{color:#8a96a1}
+.trk-flags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.trk-flags span{background:#2a1f10;color:#e0a03a;border-radius:999px;padding:3px 10px;font-size:13px}.trk-ok{color:#3fb27f;margin-top:10px;font-size:14px}</style>
 <h1>Online training</h1>
 <div class="grid">
 <div class="card"><div class="stat">${queue.length}</div><div class="muted">Videos to review</div></div>
-<div class="card"><div class="stat">${unread.length}</div><div class="muted">Athletes with new messages</div></div>
-<div class="card"><div class="stat">${pro}</div><div class="muted">Online Pro · $${(pro * ONLINE.pro.price).toLocaleString()}/mo</div></div>
-<div class="card"><div class="stat">${athletes.length - pro}</div><div class="muted">Swing Assessment</div></div>
+<div class="card"><div class="stat">${unread.length}</div><div class="muted">New messages</div></div>
+<div class="card"><div class="stat">${count('track')}</div><div class="muted">JC College Tracker · $${(count('track') * ONLINE.track.price).toLocaleString()}/mo</div></div>
+<div class="card"><div class="stat">${count('pro')}</div><div class="muted">Online Pro · $${(count('pro') * ONLINE.pro.price).toLocaleString()}/mo</div></div>
 </div>
+<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Tracker</h2><span class="muted">${need ? `${need} need you` : 'Everyone on track'}</span></div>
+<p class="muted" style="font-size:14px">Red: quiet 14+ days or feeling low. Orange: something to do. Green: on track. Tap to open.</p>
+${track.length ? `<div class="trk-grid">${track.map(tcard).join('')}</div>` : '<p class="muted">No monthly online athletes yet.</p>'}</div>
 <div class="card"><h2>Needs review</h2>${queue.map((s) => `<div style="${row}"><span><a href="/coach/athletes/${s.athlete_id}#online"><b>${esc(s.name)}</b></a> <span class="muted">· ${when(s.created_at)}${s.note ? ` · ${esc(s.note)}` : ''}</span></span><span class="row" style="gap:8px"><a class="btn small ghost" href="${esc(s.video_url)}" target="_blank" rel="noopener">Watch</a><form class="inline" method="post" action="/coach/submissions/${s.id}/reviewed"><input type="hidden" name="back" value="online"><button class="btn small">Mark reviewed</button></form></span></div>`).join('') || '<p class="muted">All caught up. No videos waiting.</p>'}</div>
 <div class="card"><h2>Game logs to reply</h2>${toReply.map((l) => { const d = JSON.parse(l.data || '{}'); return `<div class="note"><div class="row" style="justify-content:space-between"><a href="/coach/athletes/${l.athlete_id}#online"><b>${esc(l.name)}</b></a><span class="muted">${day(l.date)}${d.opponent ? ` vs ${esc(d.opponent)}` : ''}${d.ab != null ? ` · ${d.h ?? 0}-for-${d.ab}` : ''}</span></div>${d.adjust ? `<p class="muted">Adjust: ${para(d.adjust)}</p>` : ''}<form method="post" action="/coach/logs/${l.id}/comment"><input type="hidden" name="back" value="online"><textarea name="comment" rows="2" placeholder="Reply to this game…" required></textarea><div style="margin-top:6px"><button class="btn small">Reply</button></div></form></div>`; }).join('') || '<p class="muted">No game logs waiting.</p>'}</div>
 <div class="card"><h2>New messages</h2>${unread.map((u) => `<div style="${row}"><a href="/coach/athletes/${u.id}#online"><b>${esc(u.name)}</b></a><span class="muted">${u.n} new · ${when(u.last)}</span></div>`).join('') || '<p class="muted">No new messages.</p>'}</div>
-<div class="card scroll"><h2>Online athletes</h2><table><thead><tr><th>Athlete</th><th>Plan</th><th>Last video</th><th>Last log</th></tr></thead><tbody>
+<details class="card"><summary style="cursor:pointer;font-weight:600">All online athletes (${athletes.length})</summary><table style="margin-top:10px"><thead><tr><th>Athlete</th><th>Plan</th><th>Last video</th><th>Last log</th></tr></thead><tbody>
 ${athletes.map((a) => `<tr><td><a href="/coach/athletes/${a.id}#online">${esc(a.name)}</a><br><span class="muted">${esc(a.parent)}</span></td><td>${ONLINE[a.online].short}${a.online_cancel_at ? '<br><span class="muted">ending</span>' : ''}</td><td>${a.last_video ? when(a.last_video) : '—'}</td><td>${a.last_log ? day(a.last_log) : '—'}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No online athletes yet.</td></tr>'}
-</tbody></table></div>` });
+</tbody></table></details>` });
 }

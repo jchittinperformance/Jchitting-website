@@ -27,15 +27,16 @@ export async function businessPage(db, P, q) {
   if (!/^\d{4}-\d{2}$/.test(p) || p > cur) p = cur;
   const last = prevMonth(p);
   // All lookups at once (each one is a trip to the database)
-  const [pay, lastRow, statusRows, onlRows, recPlan, recPro, recRc, addons, ending, signRow, heard, sessRows, busy, coachNotes, athletes] = await Promise.all([
+  const [pay, lastRow, statusRows, onlRows, recPlan, recPro, recTrack, recRc, addons, ending, signRow, heard, sessRows, busy, coachNotes, athletes] = await Promise.all([
     all(db, 'SELECT p.*, a.name FROM payments p LEFT JOIN athletes a ON a.id = p.athlete_id WHERE substr(p.created_at,1,7) = ? ORDER BY p.created_at DESC, p.id DESC', p),
     one(db, 'SELECT COALESCE(SUM(amount),0) AS c FROM payments WHERE substr(created_at,1,7) = ?', last),
     all(db, 'SELECT status, COUNT(*) AS n FROM athletes GROUP BY status'),
     all(db, 'SELECT online, COUNT(*) AS n FROM athletes WHERE online IS NOT NULL GROUP BY online'),
     one(db, "SELECT COALESCE(SUM(plan * plan_rate),0) AS d FROM athletes WHERE status = 'Active Member' AND plan IS NOT NULL AND cancel_at IS NULL"),
     one(db, "SELECT COUNT(*) AS n FROM athletes WHERE online = 'pro' AND online_cancel_at IS NULL"),
+    one(db, "SELECT COUNT(*) AS n FROM athletes WHERE online = 'track' AND online_cancel_at IS NULL"),
     one(db, 'SELECT COUNT(*) AS n FROM athletes WHERE rc_sub_id IS NOT NULL AND rc_cancel_at IS NULL'),
-    one(db, "SELECT SUM(online = 'pro' OR rc_sub_id IS NOT NULL OR rc_until >= date('now')) AS rc, SUM(perf_until >= date('now')) AS perf FROM athletes"),
+    one(db, "SELECT SUM(online IN ('pro','track') OR rc_sub_id IS NOT NULL OR rc_until >= date('now')) AS rc, SUM(perf_until >= date('now')) AS perf FROM athletes"),
     all(db, "SELECT id, name, cancel_at, online_cancel_at FROM athletes WHERE cancel_at IS NOT NULL OR online_cancel_at IS NOT NULL ORDER BY name"),
     one(db, 'SELECT COUNT(*) AS n FROM athletes WHERE substr(created_at,1,7) = ?', p),
     all(db, "SELECT COALESCE(u.heard_from, 'Not answered') AS h, COUNT(*) AS n FROM athletes a JOIN users u ON u.id = a.parent_id WHERE substr(a.created_at,1,7) = ? GROUP BY h ORDER BY n DESC", p),
@@ -52,7 +53,7 @@ export async function businessPage(db, P, q) {
   const change = lastTotal ? Math.round(((total - lastTotal) / lastTotal) * 100) : null;
   const counts = Object.fromEntries(statusRows.map((r) => [r.status, r.n]));
   const onl = Object.fromEntries(onlRows.map((r) => [r.online, r.n]));
-  const recurring = recPlan.d + recPro.n * ONLINE.pro.price + Math.round(recRc.n * 29.99);
+  const recurring = recPlan.d + recPro.n * ONLINE.pro.price + recTrack.n * ONLINE.track.price + Math.round(recRc.n * 29.99);
   const newSignups = signRow.n;
   const sess = Object.fromEntries(sessRows.map((r) => [r.status, r.n]));
   const used = (sess.attended || 0) + (sess.booked || 0) + (sess.no_show || 0) + (sess.late_cancel || 0);
@@ -79,7 +80,7 @@ ${await pendingList(db, 'business')}
 ${pay.map((r) => `<tr><td>${formatDate(String(r.created_at).slice(0, 10))}</td><td>${r.athlete_id ? `<a href="/coach/athletes/${r.athlete_id}">${esc(r.name || '—')}</a>` : '—'}</td><td>${esc(kindName(r.kind))}</td><td class="muted">${esc(METHODS[r.method || 'card'] || r.method)}</td><td style="text-align:right">${money(r.amount)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No payments yet.</td></tr>'}
 </tbody></table></div>
 <h2>Athletes</h2>
-${grid(stat(counts['Active Member'] || 0, 'Active members') + stat(counts['Session by Session'] || 0, 'Session by session') + stat(counts['Inactive'] || 0, 'Inactive') + stat(onl.pro || 0, 'Online Pro') + stat(onl.blueprint || 0, 'Swing Assessment') + stat(addons.rc || 0, 'Report card') + stat(addons.perf || 0, 'Performance data') + stat(newSignups, 'New sign-ups', monthName))}
+${grid(stat(counts['Active Member'] || 0, 'Active members') + stat(counts['Session by Session'] || 0, 'Session by session') + stat(counts['Inactive'] || 0, 'Inactive') + stat(onl.pro || 0, 'Online Pro') + stat(onl.track || 0, 'JC College Tracker') + stat(onl.blueprint || 0, 'Swing Assessment') + stat(addons.rc || 0, 'Report card') + stat(addons.perf || 0, 'Performance data') + stat(newSignups, 'New sign-ups', monthName))}
 ${ending.length ? `<div class="card"><h3 style="margin-top:0">Plans ending</h3>${ending.map((a) => line(`<a href="/coach/athletes/${a.id}">${esc(a.name)}</a>`, [a.cancel_at ? `Membership ends ${esc(a.cancel_at)}` : '', a.online_cancel_at ? `Online Pro ends ${esc(a.online_cancel_at)}` : ''].filter(Boolean).join(' · '))).join('')}</div>` : ''}
 <div class="card"><h3 style="margin-top:0">How new families found us · ${monthName}</h3>${heard.map((h) => line(esc(h.h), h.n)).join('') || '<p class="muted">No sign-ups this month.</p>'}</div>
 <h2>Sessions</h2>

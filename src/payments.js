@@ -38,9 +38,9 @@ export async function handleWebhook(request, env) {
     } else if (kind === 'perf') {
       await grantAddon(db, athlete, 'perf');
     } else if (kind === 'blueprint') {
-      await run(db, "UPDATE athletes SET online = CASE WHEN online = 'pro' THEN 'pro' ELSE 'blueprint' END WHERE id = ?", athleteId);
-    } else if (kind === 'online') {
-      await run(db, "UPDATE athletes SET online = 'pro', online_sub_id = ?, online_cancel_at = NULL WHERE id = ?", obj.subscription, athleteId);
+      await run(db, "UPDATE athletes SET online = CASE WHEN online IN ('pro','track') THEN online ELSE 'blueprint' END WHERE id = ?", athleteId);
+    } else if (kind === 'online' || kind === 'track') {
+      await run(db, "UPDATE athletes SET online = ?, online_sub_id = ?, online_cancel_at = NULL WHERE id = ?", kind === 'track' ? 'track' : 'pro', obj.subscription, athleteId);
     } else if (kind === 'single') {
       await run(db, "UPDATE athletes SET single_credits = single_credits + 1, status = CASE WHEN status = 'Active Member' THEN status ELSE 'Session by Session' END WHERE id = ?", athleteId);
     }
@@ -56,7 +56,7 @@ export async function handleWebhook(request, env) {
     const onlineAthlete = !athlete && subId && (await one(db, 'SELECT * FROM athletes WHERE online_sub_id = ?', subId));
     if (onlineAthlete && !(await already(obj.id))) {
       await run(db, 'INSERT INTO payments (athlete_id, kind, amount, stripe_id) VALUES (?, ?, ?, ?)', onlineAthlete.id, 'online renewal', obj.amount_paid || 0, obj.id);
-      await run(db, "UPDATE athletes SET online = 'pro' WHERE id = ?", onlineAthlete.id);
+      if (!onlineAthlete.online || onlineAthlete.online === 'blueprint') await run(db, "UPDATE athletes SET online = 'pro' WHERE id = ?", onlineAthlete.id);
     }
     if (!athlete || (await already(obj.id))) return ok();
     await run(db, 'INSERT INTO payments (athlete_id, kind, amount, stripe_id) VALUES (?, ?, ?, ?)', athlete.id, 'renewal', obj.amount_paid || 0, obj.id);

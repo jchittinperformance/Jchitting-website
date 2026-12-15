@@ -3,6 +3,7 @@ import { ensureSchema } from './db.js';
 import { loadHours, hoursLines } from './schedule.js';
 import { currentUser } from './auth.js';
 import { handleParent } from './parent.js';
+import { streamVideo } from './videos.js';
 import { handleCoach, calendarFeed } from './coach.js';
 import { handleWebhook } from './payments.js';
 import { setMail } from './mail.js';
@@ -49,12 +50,14 @@ const app = {
       if (cal) return calendarFeed(env, cal[1]);
 
       // Block form posts that come from other websites
-      if (request.method === 'POST') {
+      if (request.method === 'POST' || request.method === 'PUT') {
         const origin = request.headers.get('Origin');
         if (origin && origin !== url.origin) return new Response('Forbidden', { status: 403 });
       }
 
       const user = await currentUser(env.DB, request);
+      const vm = p.match(/^\/portal\/videos\/(\d+)$/);
+      if (vm) return user ? streamVideo(env, env.DB, request, +vm[1], user, !!user.is_coach) : new Response('Log in to watch', { status: 401 });
       if (p === '/coach' || p.startsWith('/coach/')) return handleCoach(request, env, url, user);
       if (p === '/portal' || p.startsWith('/portal/')) return handleParent(request, env, url, user);
       return new Response('Not found', { status: 404 });

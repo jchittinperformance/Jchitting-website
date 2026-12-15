@@ -3,6 +3,7 @@ import { testEmail } from './mail.js';
 import { forgetLogins } from './auth.js';
 import { auditStart, changeLogCard } from './audit.js';
 import { speedCard } from './perf.js';
+import { coachVideosCard, uploadVideo, deleteVideo } from './videos.js';
 import { planEditor, savePlan, screenPage, importDailyPlan, todoPage, todoSections } from './weekplan.js';
 import { spotsOf, spotsText, spotState, spotFill, spotPicker, saveSpots, dropHomeSpots, slotOpened } from './spots.js';
 import { one, all, run, getSetting, setSetting } from './db.js';
@@ -71,6 +72,8 @@ async function handleCoachInner(request, env, url, user) {
   if (path === '/coach/tests' && method === 'GET') return testDayPage(db, P, q);
   if (path === '/coach/grades' && method === 'GET') return gradesPage(db, P);
   if (path === '/coach/schedule' && method === 'GET') return schedule(db, P, q.get('date') || nowLocal().date, isOwner, user, q.get('v'));
+  const vu = path.match(/^\/coach\/athletes\/(\d+)\/videos$/);
+  if (vu && method === 'PUT') return uploadVideo(env, db, request, +vu[1], user.name || 'Coach');
   if (path === '/coach/todo' && method === 'GET') return todoPage(db, P, isOwner);
   if (path === '/coach/screen' && method === 'GET') return new Response(await screenPage(db, /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') || '') ? q.get('date') : nowLocal().date, q.get('h') ? +q.get('h') : nowLocal().hour), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
   if (path === '/coach/settings' && method === 'GET') return settings(db, P, url, user, isOwner, owners);
@@ -80,17 +83,22 @@ async function handleCoachInner(request, env, url, user) {
     // Money, plans, statuses, closures and accounts are for the owner only
     const ownerOnly = /^\/coach\/athletes\/\d+\/(status|reviewed|credit|online)$/.test(path) || path.startsWith('/coach/closures') || /^\/coach\/bookings\/\d+\/cancel$/.test(path) || path === '/coach/settings/reset' || path === '/coach/payments' || path.startsWith('/coach/requests/');
     if (ownerOnly && !isOwner) return redirect('/coach?err=' + encodeURIComponent('Only JC can do that.'));
+    const vd = path.match(/^\/coach\/videos\/(\d+)\/delete$/);
+    if (vd) {
+      const v = await deleteVideo(env, db, +vd[1]);
+      return redirect(v ? `/coach/athletes/${v.athlete_id}?msg=${encodeURIComponent('Video deleted.')}#notes` : '/coach/athletes');
+    }
     let wm = path.match(/^\/coach\/athletes\/(\d+)\/weekplan$/);
     if (wm) {
       const a = await one(db, 'SELECT * FROM athletes WHERE id = ?', +wm[1]);
       if (!a) return redirect('/coach/athletes');
       await savePlan(db, a, f, user.name || 'Coach');
-      return redirect(`/coach/athletes/${a.id}?flash=${encodeURIComponent('Plan saved for this week.')}#plan`);
+      return redirect(`/coach/athletes/${a.id}?msg=${encodeURIComponent('Plan saved for this week.')}#plan`);
     }
     if (path === '/coach/import-plan' && isOwner) {
       try {
         const r = await importDailyPlan(db, f.get('file'));
-        return redirect('/coach/settings?flash=' + encodeURIComponent(`Imported ${r.plans} weekly plans for ${r.kids} athletes (${r.matched} already in the portal; the rest attach when they sign up) and ${r.drills} new drills.`));
+        return redirect('/coach/settings?msg=' + encodeURIComponent(`Imported ${r.plans} weekly plans for ${r.kids} athletes (${r.matched} already in the portal; the rest attach when they sign up) and ${r.drills} new drills.`));
       } catch (e) { return redirect('/coach/settings?err=' + encodeURIComponent(e.message || 'Import failed.')); }
     }
     if (path === '/coach/payments') {
@@ -218,7 +226,7 @@ async function handleCoachInner(request, env, url, user) {
     return P({ title: 'Home spot', active: '/coach/athletes', body: `<p><a href="/coach/athletes/${a.id}">← ${esc(a.name)}</a></p><h1>Home spot · ${esc(a.name)}</h1><p class="muted">As the owner you can set this any day. ${st.mode === 'change' ? 'It applies from next month (change window is open).' : 'It applies now and books the rest of this month.'}</p>${spotPicker({ a, st: { ...st, saved: st.current }, fill: await spotFill(db, target, a.id), action: `/coach/athletes/${a.id}/spot`, owner: true })}` });
   }
   const m = path.match(/^\/coach\/athletes\/(\d+)$/);
-  if (m) return athleteDetail(db, P, +m[1], isOwner, q.get('pay') === '1');
+  if (m) return athleteDetail(db, P, +m[1], isOwner, q.get('pay') === '1', env);
   return redirect('/coach');
 }
 
@@ -280,7 +288,7 @@ ${rows.map((a) => {
 </tbody></table></div><p class="muted">${rows.length} athlete${rows.length === 1 ? '' : 's'}</p>` });
 }
 
-async function athleteDetail(db, P, id, isOwner, openPay = false) {
+async function athleteDetail(db, P, id, isOwner, openPay = false, env = {}) {
   const a = await one(db, 'SELECT a.*, u.name AS parent, u.phone, u.email, u.heard_from FROM athletes a JOIN users u ON u.id = a.parent_id WHERE a.id = ?', id);
   if (!a) return redirect('/coach/athletes');
   const [bal, bookings, notes, doneRow, S] = await Promise.all([
@@ -313,7 +321,8 @@ ${S.snapshot}
 ${notes[0] ? `<button class="jump" data-go="notes"><div><b>Last note · ${formatDate(notes[0].date, { month: 'short', day: 'numeric' })}</b><br><span>${esc((notes[0].worked_on || notes[0].cues || '').slice(0, 90))}</span></div></button>` : ''}
 <div style="margin-top:14px">${S.flagsHtml}</div>`;
 
-  const notesTab = `<a class="btn" style="width:100%;text-align:center;margin-bottom:12px" href="${noteHref}">✓ Quick session note</a>
+  const vidCard = await coachVideosCard(env, db, a);
+  const notesTab = `<a class="btn" style="width:100%;text-align:center;margin-bottom:12px" href="${noteHref}">✓ Quick session note</a>${vidCard}
 <details class="card"><summary style="cursor:pointer;font-weight:600">${a.online ? 'Full note or video review' : 'Write a full note instead'}</summary>
 <form method="post" action="/coach/athletes/${a.id}/note">${todays ? `<input type="hidden" name="booking_id" value="${todays.id}">` : ''}
 <label for="date">Date</label><input id="date" name="date" type="date" value="${today}">

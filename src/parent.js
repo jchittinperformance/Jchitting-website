@@ -1,4 +1,5 @@
 import { parentPlanCard } from './weekplan.js';
+import { videosFor, videoGrid } from './videos.js';
 // Parent portal: sign up, log in, athletes, plans, booking, notes
 import { one, all, run } from './db.js';
 import { createUser, checkLogin, startSession, endSession } from './auth.js';
@@ -275,6 +276,7 @@ async function athleteView(db, a) {
   const upcoming = upcomingRaw.filter((b) => hoursUntil(b.date, b.hour) > -1);
   const doneMonth = doneMonthRow.n, doneAll = doneAllRow.n;
   const videos = notes.filter((n) => n.video_url);
+  const uploads = await videosFor(db, a.id);
   const monthName = (p) => formatDate(p + '-01', { month: 'long', year: 'numeric' });
   const shortMonth = (p) => formatDate(p + '-01', { month: 'short' });
   const member = a.status === 'Active Member';
@@ -338,7 +340,7 @@ ${lastNote ? `<button class="jump" data-go="notes"><div><b>Latest coach note · 
   const oc = a.online === 'pro' ? await onlineMonthCounts(db, a) : null;
   const onlineOnlyReport = a.online && a.status === 'Inactive';
   const notesMonth = notes.filter((n) => periodOf(n.date) === period).length;
-  const vidsMonth = videos.filter((n) => periodOf(n.date) === period).length;
+  const vidsMonth = videos.filter((n) => periodOf(n.date) === period).length + uploads.filter((v) => periodOf(v.date) === period).length;
   const stats = [...(onlineOnlyReport ? [] : [[doneMonth, 'Sessions']]), [notesMonth, onlineOnlyReport ? 'Coach reviews' : 'Coach notes'], ...(onlineOnlyReport ? [] : [[vidsMonth, 'Videos']]), ...(oc ? [[oc.videos, 'Swing videos'], [oc.hitting, 'Hitting logs'], [oc.games, 'Games']] : [])];
   let reportBody = `<div class="mini" style="grid-template-columns:repeat(${Math.min(3, stats.length)},1fr)">${stats.map(([n, l]) => `<div><b data-count="${n}">${n}</b><span>${l}</span></div>`).join('')}</div>`;
   if (report) {
@@ -373,7 +375,7 @@ ${grp('Rapsodo', 'Ball flight · Rapsodo')}${sprayRow ? `<p style="margin:10px 0
   } else if (member) dataTab = perfUpsell(a);
 
   // ---- Videos & notes
-  const videosTab = showVideos && videos.length ? `<div class="card"><h2>Videos</h2>${videoTiles(videos.slice(0, 20), (d) => formatDate(d, { month: 'short', day: 'numeric' }))}</div>` : '';
+  const videosTab = showVideos && (videos.length || uploads.length) ? `<div class="card"><h2>Videos</h2>${videoGrid(uploads)}${videos.length ? `<div style="margin-top:${uploads.length ? 14 : 0}px">${videoTiles(videos.slice(0, 20), (d) => formatDate(d, { month: 'short', day: 'numeric' }))}</div>` : ''}</div>` : '';
   const notesTab = `<div class="card"><h2>${a.online ? 'Coach reviews &amp; notes' : 'Coach notes'}</h2>${notes.length ? `<div class="nl">${notes.map((n, i) => `<details${i === 0 ? ' open' : ''}><summary><div><b>${formatDate(n.date, { weekday: 'short', month: 'short', day: 'numeric' })}</b>${n.coach ? ` <span class="muted" style="font-size:14px">· ${esc(n.coach)}</span>` : ''}<small>${esc(n.worked_on || n.cues || '')}</small></div></summary><div class="nb">
 ${n.worked_on ? `<p><b>Worked on:</b> ${esc(n.worked_on)}</p>` : ''}${n.cues ? `<p><b>Cues:</b> ${esc(n.cues)}</p>` : ''}${n.homework ? `<p><b>Homework:</b> ${esc(n.homework)}</p>` : ''}
 ${showVideos && n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch video</a></p>` : ''}</div></details>`).join('')}</div>` : `<p class="muted" style="margin:0">${a.online ? 'Your coach\'s video reviews and notes will show up here.' : 'Notes from each session will show up here.'}</p>`}</div>`;

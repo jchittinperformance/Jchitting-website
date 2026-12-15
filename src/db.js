@@ -187,6 +187,15 @@ const SCHEMA = [
     UNIQUE(athlete_key, week)
   )`,
   'CREATE INDEX IF NOT EXISTS week_plans_athlete ON week_plans(athlete_id, week)',
+  `CREATE TABLE IF NOT EXISTS videos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    athlete_id INTEGER NOT NULL,
+    r2_key TEXT NOT NULL,
+    title TEXT, size INTEGER, type TEXT, coach TEXT,
+    date TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  'CREATE INDEX IF NOT EXISTS videos_athlete ON videos(athlete_id, id)',
   `CREATE TABLE IF NOT EXISTS perf_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     path TEXT, ms INTEGER, db_ms INTEGER, queries INTEGER, colo TEXT,

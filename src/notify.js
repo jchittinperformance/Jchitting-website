@@ -117,7 +117,7 @@ export function confirmationBody(b, left) {
 <div class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:1px;margin-top:12px">When</div><div style="font:700 22px Oswald,sans-serif;color:#60C9E7">${esc(formatDate(b.date, { weekday: 'long', month: 'long', day: 'numeric' }))} · ${esc(formatHour(b.hour))}</div>
 <div class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:1px;margin-top:12px">Where</div><div><a href="${MAPS}" target="_blank" rel="noopener">${ADDRESS}</a></div></div>
 <div class="row" style="justify-content:center;margin-top:18px"><a class="btn" href="/portal/bookings/${b.id}.ics">Add to calendar</a><a class="btn ghost" href="/portal/schedule?a=${b.athlete_id}">${left ? `Book another · ${left} left` : 'See schedule'}</a></div>
-<p class="muted" style="font-size:14px;margin:18px 0 0">${late ? 'This session is less than 12 hours away, so it counts even if you cancel.' : `Need to change it? Cancel at least ${CANCEL_HOURS} hours before from your schedule.`} Bring a bat, helmet and water. Questions? <a href="${SMS}">Text us</a>.</p></div>
+<p class="muted" style="font-size:14px;margin:18px 0 0">${late ? 'Less than 12 hours away: it counts even if you cancel.' : `Change or cancel ${CANCEL_HOURS}+ hours before.`} Bring a bat, helmet and water. Questions? <a href="${SMS}">Text us</a>.</p></div>
 <p style="text-align:center"><a href="/portal?a=${b.athlete_id}">Back to ${esc(b.name.split(' ')[0])}'s page</a></p>`;
 }
 

@@ -36,7 +36,7 @@ export function onlineOptions(a) {
 <ul class="muted" style="padding-left:18px;margin:0 0 14px">${items.map((i) => `<li>${i}</li>`).join('')}</ul>
 <button class="btn ${primary ? '' : 'ghost'}" style="width:100%">${btn}</button></form>`;
   return `<h3 style="margin-top:22px">Or train online</h3>
-<p class="muted">For athletes who can't come to the facility. Send swing videos, get JC's feedback and a routine to follow at home.</p>
+<p class="muted">Send your swing, get JC's feedback and a routine for home.</p>
 <div class="grid">
 ${a.online === 'blueprint' ? '' : card('blueprint', 'Swing Assessment', 99, 'one time', ['Video review of the swing', 'A custom routine to follow', 'Written follow-up questions'], 'Get the Assessment', false)}
 ${card('pro', 'Online Pro', 179, '/ month', ['Weekly video reviews', '2 video calls a month', 'Daily plan / routine', 'Messages with your coach', 'Hitting and game logs', 'Monthly report and mental game'], a.online === 'blueprint' ? 'Upgrade to Online Pro' : 'Join Online Pro', true)}
@@ -64,7 +64,7 @@ ${pro ? `<div class="row" style="margin-top:14px"><a class="btn small" href="${S
   const send = `<div class="card"><h2>Send a swing video</h2>
 ${canSend ? `<details${subs.length ? '' : ' open'}><summary style="font-weight:600;cursor:pointer">How to film</summary><ul class="muted" style="padding-left:18px">
 <li>Film from the side (open side) and from behind or in front.</li><li>Phone horizontal, whole body in the frame, good light.</li>
-<li>3–5 swings per video, at game speed.</li><li>Upload to YouTube (unlisted), Google Drive or iCloud, and paste the share link below.</li></ul></details>
+<li>3–5 swings per video, at game speed.</li><li>Paste a YouTube (unlisted), Google Drive or iCloud link.</li></ul></details>
 <form method="post" action="/portal/athletes/${a.id}/video">
 <label for="video_url">Video link</label><input id="video_url" name="video_url" type="url" placeholder="https://" required>
 <label for="vnote">Anything we should know? (optional)</label><textarea id="vnote" name="note" placeholder="Tee work, front toss, live pitching, a game at-bat…"></textarea>
@@ -185,7 +185,7 @@ async function checkout(env, url, user, a, kind) {
   const { ensureCustomer } = await import('./parent.js');
   const customer = await ensureCustomer(env, user);
   const origin = env.SITE_URL || url.origin;
-  const done = `${origin}/portal?a=${a.id}&msg=` + encodeURIComponent('Payment received! Online training is active. It can take a few seconds to show.');
+  const done = `${origin}/portal?a=${a.id}&msg=` + encodeURIComponent('Payment received. Online training is active.');
   const params = kind === 'blueprint'
     ? { mode: 'payment', line_items: { 0: { quantity: 1, price_data: { currency: 'usd', unit_amount: ONLINE.blueprint.price * 100, product_data: { name: `Online Swing Assessment — ${a.name}` } } } }, payment_intent_data: { metadata: { athlete_id: a.id, kind } } }
     : { mode: 'subscription', line_items: { 0: { quantity: 1, price_data: { currency: 'usd', unit_amount: ONLINE.pro.price * 100, recurring: { interval: 'month' }, product_data: { name: 'Online Pro' } } } }, subscription_data: { description: `${a.name} — Online Pro`, metadata: { athlete_id: a.id, kind } } };

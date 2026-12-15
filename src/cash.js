@@ -89,11 +89,11 @@ export async function recordAndApply(db, f, back) {
 export async function parentCashBox(db, a) {
   const pending = await all(db, 'SELECT * FROM pay_requests WHERE athlete_id = ? AND confirmed_at IS NULL AND declined_at IS NULL ORDER BY id DESC', a.id);
   const opts = options(a).filter((o) => !(o.key === 'pro' && a.online === 'pro') && !(o.key === 'blueprint' && a.online));
-  const pendingHtml = pending.map((p) => { const o = findOption(a, p.item); return `<div class="alert" style="margin:10px 0 0">Waiting for us to confirm: <b>${esc(o ? o.label : p.item)}</b> · ${money(p.amount)} by ${esc(METHODS[p.method] || p.method)}. You can book as soon as it's confirmed.</div>`; }).join('');
+  const pendingHtml = pending.map((p) => { const o = findOption(a, p.item); return `<div class="alert" style="margin:10px 0 0">Waiting for us to confirm: <b>${esc(o ? o.label : p.item)}</b> · ${money(p.amount)} by ${esc(METHODS[p.method] || p.method)}. You can book once it's confirmed.</div>`; }).join('');
   return `<div id="cash" style="margin-top:18px;border-top:1px solid #1e242b;padding-top:16px;scroll-margin-top:90px">
 <h3 style="margin-top:0">Paying with cash or Zelle?</h3>
-<p class="muted" style="font-size:15px">Tell us what you're paying for and pay before your first session. Once we confirm it, your sessions show up right away.</p>
-<div style="background:#07090b;border:1px solid #1e242b;border-radius:10px;padding:12px 14px;margin-bottom:12px"><b>Zelle:</b> (786) 580-8385 · JC Hitting Performance<br><span class="muted" style="font-size:14px">Put your athlete's name in the Zelle memo. Cash is paid at the facility.</span></div>
+<p class="muted" style="font-size:15px">Pay before your first session. Your sessions show once we confirm it.</p>
+<div style="background:#07090b;border:1px solid #1e242b;border-radius:10px;padding:12px 14px;margin-bottom:12px"><b>Zelle:</b> (786) 580-8385 · JC Hitting Performance<br><span class="muted" style="font-size:14px">Zelle: add your athlete's name in the memo. Cash: pay at the facility.</span></div>
 <form method="post" action="/portal/athletes/${a.id}/cash" class="row" style="align-items:flex-end">
 <div style="flex:2;min-width:200px"><label>Paying for</label><select name="key">${opts.map((o) => `<option value="${o.key}"${a.plan && o.key === 'plan' + a.plan ? ' selected' : ''}>${esc(o.label)} · $${o.price}</option>`).join('')}</select></div>
 <div style="flex:1;min-width:120px"><label>Method</label><select name="method"><option value="zelle">Zelle</option><option value="cash">Cash</option></select></div>

@@ -50,14 +50,12 @@ section{scroll-margin-top:96px}
 .rp-pair{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:stretch}
 .rp-pair>div{padding:34px 24px 26px!important;gap:22px!important;align-content:flex-start}
 .rp-pair>div>div{flex:1 1 100%!important;min-width:0}
-@media (max-width:980px){.rp-pair{grid-template-columns:1fr}}
-@media (min-width:981px){
-.rp-pair{grid-template-rows:repeat(7,auto);row-gap:0}
-.rp-pair>div{display:grid!important;grid-row:span 7;grid-template-rows:subgrid;row-gap:14px!important}
-.rp-pair>div>div:first-of-type{display:contents!important}
-.rp-pair>div>div:first-of-type>*{margin:0}
+
+@media (min-width:761px){
+.rp-pair{grid-template-columns:1fr 1fr!important}
+.rp-pair>div{flex-direction:column!important;flex-wrap:nowrap!important}
 .rp-pair .sample-btn{display:none!important}
-.rp-pair>div>.m-sample{align-self:stretch;margin-top:10px;display:flex!important;flex-direction:column}
+.rp-pair>div>.m-sample{display:flex!important;flex-direction:column}
 }
 .tabbar.two{grid-template-columns:1fr 1fr!important}.rp-pair.on{padding-top:14px}
 @media (max-width:760px){.hero-photo{background-image:url('img/facility-900.jpg');background-position:70% center}.hero-photo::before{background:linear-gradient(0deg,rgba(0,0,0,.92) 0%,rgba(0,0,0,.7) 55%,rgba(0,0,0,.45) 100%)}.hero-photo>div{padding-top:72px!important;padding-bottom:64px!important}}
@@ -365,7 +363,7 @@ details.more summary{cursor:pointer;color:#60C9E7;font-weight:600;list-style:non
 <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 18px; text-transform: uppercase">Connection</span><span style="color: #60C9E7; font-size: 13px; font-weight: 600; white-space: nowrap">°</span></div>
 <p style="margin: 0; color: #a8b3bd; font-size: 15px">How the body and bat work together, early in the swing and at contact.</p></div></div>
 </div></details></div></div>
-<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 18px; padding-top: 6px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 44px; line-height: 1">$99</span><span style="color: #a8b3bd">per athlete, per year · about $8 a month · optional, but highly recommended · starting January 2027</span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 18px; padding-top: 6px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 44px; line-height: 1">$99</span><span style="color: #a8b3bd">per athlete, per year · about $8 a month · optional, but highly recommended</span></div>
 </div>
 <div class="m-sample" style="flex: 1 1 300px; min-width: 0; background: #000; border: 1px solid #1e242b; border-radius: 12px; padding: 22px; position: sticky; top: 100px">
 <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 2px solid #60C9E7"><div><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; text-transform: uppercase">Monthly test</div><div style="color: #a8b3bd; font-size: 13px">Sample report · 14-year-old · change since first test</div></div><img src="logo.png" alt="" style="height: 40px; width: auto"></div>
@@ -596,5 +594,11 @@ document.querySelectorAll('.m-tabs').forEach(function(box){
 </script>
 <script>(function(){document.querySelectorAll('[data-year]').forEach(function(e){e.textContent=new Date().getFullYear()});
 fetch('/api/hours').then(function(r){return r.ok?r.json():null}).then(function(d){if(!d||!d.lines||!d.lines.length)return;var h=d.lines.map(function(l){return l[0]+': '+l[1]}).join('<br>');document.querySelectorAll('[data-hours]').forEach(function(e){e.innerHTML=h})}).catch(function(){})})();</script>
+<script>(function(){var box=document.querySelector('.rp-pair');if(!box)return;
+function lvl(){var cards=[].slice.call(box.children),parts=cards.map(function(c){var t=c.querySelector(':scope>div');return t?[].slice.call(t.children).concat([c.querySelector('.m-sample')]):[]});
+parts.forEach(function(p){p.forEach(function(e){if(e)e.style.minHeight=''})});if(window.innerWidth<761)return;
+var n=Math.max.apply(null,parts.map(function(p){return p.length}));for(var k=0;k<n;k++){var h=0;parts.forEach(function(p){if(p[k])h=Math.max(h,p[k].getBoundingClientRect().height)});parts.forEach(function(p){if(p[k])p[k].style.minHeight=h+'px'})}}
+var t;function go(){clearTimeout(t);t=setTimeout(lvl,60)}window.addEventListener('resize',go);window.addEventListener('load',lvl);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(lvl);lvl();
+document.querySelectorAll('.rp-pair details').forEach(function(d){d.addEventListener('toggle',lvl)});})();</script>
 </body>
 </html>

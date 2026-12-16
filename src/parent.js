@@ -393,7 +393,7 @@ ${a.cancel_at ? `<p class="muted">Your plan ends on ${esc(a.cancel_at)}.</p>` : 
 ${a.cancel_at || cashMember ? '' : `<form class="inline" method="post" action="/portal/athletes/${a.id}/cancel-plan" onsubmit="return confirm('Cancel the monthly plan? Cancel by the 25th to avoid the next charge on the 1st.')"><button class="btn small danger">Cancel plan</button></form>`}</div>`;
   } else {
     planHtml = `<p class="muted">Monthly plans include a personal training plan. Single sessions include notes only.</p>
-<div class="grid">${Object.entries(PLANS).map(([n, rate]) => `<form method="post" action="/portal/athletes/${a.id}/plan" class="card" style="margin:0"><input type="hidden" name="plan" value="${n}"><h3>${n} sessions / month</h3><p class="stat">$${n * rate}</p><p class="muted">$${rate} per session</p><button class="btn" style="width:100%">Choose plan</button></form>`).join('')}
+<div class="grid">${Object.entries(PLANS).map(([n, rate]) => `<form method="post" action="/portal/athletes/${a.id}/plan" class="card" style="margin:0"><input type="hidden" name="plan" value="${n}"><h3>${n / 4}x week</h3><p class="stat">$${n * rate}</p><p class="muted">${n} sessions / month · $${rate} per session</p><button class="btn" style="width:100%">Choose plan</button></form>`).join('')}
 <form method="post" action="/portal/athletes/${a.id}/single" class="card" style="margin:0"><h3>Single session</h3><p class="stat">$${SINGLE_PRICE}</p><p class="muted">Pay as you go. Notes included, no training plan.</p><button class="btn ghost" style="width:100%">Buy one session</button></form></div>
 <p class="muted" style="font-size:14px">Joining mid-month? You pay only the sessions left.</p>`;
   }

@@ -47,7 +47,7 @@ section{scroll-margin-top:96px}
 }
 .hero-photo{position:relative;background:#000 url('img/facility.jpg') center right/cover no-repeat;border-bottom:1px solid #1e242b}
 .hero-photo::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.92) 0%,rgba(0,0,0,.78) 40%,rgba(0,0,0,.25) 75%,rgba(0,0,0,.1) 100%),linear-gradient(0deg,rgba(0,0,0,.6) 0%,rgba(0,0,0,0) 35%)}
-.rp-pair{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:stretch}
+.rp-pair{display:grid;grid-template-columns:1fr;gap:24px;align-items:stretch}
 .rp-pair>div{padding:34px 24px 26px!important;gap:22px!important;align-content:flex-start}
 .rp-pair>div>div{flex:1 1 100%!important;min-width:0}
 
@@ -58,6 +58,9 @@ section{scroll-margin-top:96px}
 .rp-pair>div>.m-sample{display:flex!important;flex-direction:column}
 .rp-pair>div>div:first-of-type>div:last-child{flex-direction:column!important;align-items:flex-start!important;gap:6px!important}
 }
+
+@media (max-width:760px){.co-swipe .cc{flex-direction:column!important}.cb{display:flex!important;flex-wrap:wrap;padding:0!important;margin:6px 0!important;list-style:none}.cb li{display:inline;margin:0!important;padding:0!important}.cb li::before{display:none!important}.cb li:not(:last-child)::after{content:" · ";color:#60C9E7;white-space:pre}
+iframe[title^="Map"]{min-height:170px!important;height:170px!important}section[aria-label="Location"]>div:last-child{min-height:170px!important}}
 .tabbar.two{grid-template-columns:1fr 1fr!important}.rp-pair.on{padding-top:14px}
 @media (max-width:760px){.hero-photo{background-image:url('img/facility-900.jpg');background-position:70% center}.hero-photo::before{background:linear-gradient(0deg,rgba(0,0,0,.92) 0%,rgba(0,0,0,.7) 55%,rgba(0,0,0,.45) 100%)}.hero-photo>div{padding-top:72px!important;padding-bottom:64px!important}}
 .price-grid{grid-template-columns:repeat(4,1fr)}@media (max-width:1100px){.price-grid{grid-template-columns:repeat(2,1fr)}}@media (max-width:560px){.price-grid{grid-template-columns:1fr}}
@@ -81,7 +84,7 @@ section[style*="gap: 36px"],section>div[style*="gap: 36px"]{gap:22px!important}
 .m-nodesc>*{flex-basis:76%!important;max-width:76%}
 .m-sample{display:none!important}.show-sample .m-sample{display:block!important}
 #report-card,#performance{padding:30px 20px!important}
-iframe[title^="Map"]{min-height:220px!important;height:220px!important}
+iframe[title^="Map"]{min-height:170px!important;height:170px!important}
 }
 .swipe-hint,.sample-btn{display:none}
 @media (max-width:760px){.swipe-hint{display:flex;justify-content:space-between;align-items:center;color:#a8b3bd;font-size:13px;font-weight:600;letter-spacing:.5px;margin:-6px 0 -10px}.swipe-hint b{color:#60C9E7}
@@ -120,7 +123,13 @@ footer{padding:36px 24px 24px!important;gap:22px!important}
 .hero-vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;pointer-events:none}.hero-photo::before{z-index:1}.hero-photo>div{position:relative;z-index:2}
 .hero-photo{background:#000 url('img/hero-desk.jpg') center/cover no-repeat!important}@media (max-width:760px){.hero-photo{background-image:url('img/hero-phone.jpg')!important}}
 .hero-vid{opacity:0;transition:opacity .4s}
-details.more summary{cursor:pointer;color:#60C9E7;font-weight:600;list-style:none}details.more summary::-webkit-details-marker{display:none}details.more summary::after{content:" +"}details.more[open] summary::after{content:" −"}
+details.more>summary{cursor:pointer;color:#60C9E7;font-weight:600;list-style:none}details.more>summary::-webkit-details-marker{display:none}details.more>summary::after{content:" +"}details.more[open]>summary::after{content:" −"}
+@media (max-width:760px){.on-stack.m-swipe{flex-direction:row!important;padding-top:18px!important}.on-stack.m-swipe>div{flex:0 0 84%!important;max-width:84%;align-self:stretch}}
+#faq{display:none!important}
+#faq.open{display:block!important;position:fixed;inset:0;max-width:none!important;margin:0!important;z-index:5000;overflow-y:auto;background:rgba(0,0,0,.88);padding:24px 16px!important;-webkit-overflow-scrolling:touch}
+#faq.open>div{max-width:760px!important;margin:0 auto!important;background:#0d1014;border:1px solid #2a323b;padding:28px 24px!important}#faq.open>div:first-of-type{margin-top:40px!important;border-radius:16px 16px 0 0;border-bottom:0;padding-bottom:4px!important}#faq.open>div:last-of-type{margin-bottom:40px!important;border-radius:0 0 16px 16px;border-top:0;padding-top:4px!important}
+.faq-x{display:none}#faq.open .faq-x{display:block;position:fixed;top:16px;right:16px;z-index:5001;width:46px;height:46px;border-radius:50%;border:1px solid #60C9E7;background:#000;color:#60C9E7;font-size:20px;cursor:pointer}
+body.faq-lock{overflow:hidden}
 </style>
 </head>
 <body>
@@ -158,7 +167,7 @@ details.more summary{cursor:pointer;color:#60C9E7;font-weight:600;list-style:non
 <a href="#coaches">Coaches</a>
 
 <a href="#faq">FAQ</a>
-<a href="#contact">Contact</a>
+<a href="/portal/signup">Contact</a>
 <a href="sms:+17865808385" style="color: #60C9E7">Text us · (786) 580-8385</a>
 </div>
 </details>
@@ -240,17 +249,7 @@ details.more summary{cursor:pointer;color:#60C9E7;font-weight:600;list-style:non
 <p style="margin: 0; color: #a8b3bd; font-size: 16px">Short memory. Learn from it. There's always another chance.</p>
 </div>
 </div>
-</div>
-</section>
-
-<!-- OUR SYSTEM -->
-<section id="system" style="max-width: 1240px; margin: 0 auto; padding: 88px 24px; display: flex; flex-direction: column; gap: 36px">
-<div style="display: flex; flex-direction: column; gap: 12px; max-width: 780px">
-<div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 16px; letter-spacing: 3px; text-transform: uppercase; color: #60C9E7">Our system</div>
-<h2 style="margin: 0; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 56px; line-height: 1; text-transform: uppercase">How it works</h2>
-<p style="margin: 0; color: #c9d2da">Training is never random, and progress is always tracked.</p>
-</div>
-<div class="m-tabs" data-tabs="Blueprint|Plan|Logged|Report" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px">
+<div id="system" style="scroll-margin-top:96px;display:flex;flex-direction:column;gap:18px;margin-top:28px;padding-top:28px;border-top:1px solid #1e242b"><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 16px; letter-spacing: 3px; text-transform: uppercase; color: #60C9E7">How it works</div><h3 style="margin:0;font-family:'Oswald',sans-serif;font-weight:700;font-size:32px;line-height:1;text-transform:uppercase">Training is never random</h3><div class="m-tabs" data-tabs="Blueprint|Plan|Logged|Report" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px">
 <div style="background: #0d1014; border: 1px solid #1e242b; border-top: 3px solid #60C9E7; border-radius: 0 0 12px 12px; padding: 24px; display: flex; flex-direction: column; gap: 10px">
 <div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 15px; letter-spacing: 2px; color: #60C9E7">1</div>
 <h3 style="margin: 0; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 26px; line-height: 1.1; text-transform: uppercase">First session: swing blueprint</h3>
@@ -268,8 +267,12 @@ details.more summary{cursor:pointer;color:#60C9E7;font-weight:600;list-style:non
 <h3 style="margin: 0; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 26px; line-height: 1.1; text-transform: uppercase">Monthly report card</h3>
 <p style="margin: 0; color: #a8b3bd; font-size: 16px">Goals, grades and your coach's comment every month.</p></div>
 </div>
-<div style="display: flex; flex-wrap: wrap; gap: 14px"><a href="#pricing" style="background: #60C9E7; color: #000; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; padding: 14px 24px; border-radius: 6px">View memberships</a></div>
+
+</div></div>
 </section>
+
+<!-- OUR SYSTEM -->
+
 
 <!-- PRICING -->
 <section id="pricing" style="border-top: 1px solid #1e242b">
@@ -311,7 +314,7 @@ details.more summary{cursor:pointer;color:#60C9E7;font-weight:600;list-style:non
 <div style="font-weight: 600; color: #e0a03a">No training plan</div>
 <p style="margin: 0 0 8px; color: #a8b3bd; font-size: 16px">Session notes included. Without a set schedule, we can't build and track an individual plan.</p>
 <a href="/portal/signup" style="margin-top: auto; text-align: center; background: transparent; color: #a8b3bd; border: 2px solid #2a323b; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; padding: 14px 20px; border-radius: 6px">Book a session</a></div></div>
-<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 24px; background: #07090b; border: 1px solid #1e242b; border-radius: 12px; padding: 24px"><div class="m-hide" style="display: flex; flex-direction: column; gap: 4px"><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; text-transform: uppercase">Report card · $29.99</div><div style="color: #a8b3bd; font-size: 15px">Optional, but highly recommended: it's how we track and show your athlete's results. Monthly goals, grades, coach comment, progress month by month and game log.</div></div></div>
+
 <div class="m-tabs rp-pair" data-tabs="Report card|Performance data" data-nonum>
 <div id="report-card" style="scroll-margin-top: 96px; position: relative; background: linear-gradient(135deg, #0f2a33 0%, #0d1014 60%); border: 2px solid #60C9E7; border-radius: 16px; padding: 36px 32px; display: flex; flex-wrap: wrap; gap: 36px; align-items: flex-start">
 <span style="position: absolute; top: -14px; left: 28px; background: #60C9E7; color: #000; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 13px; letter-spacing: 1px; text-transform: uppercase; padding: 4px 12px; border-radius: 4px">Highly recommended</span>
@@ -388,7 +391,7 @@ details.more summary{cursor:pointer;color:#60C9E7;font-weight:600;list-style:non
 <h2 style="margin: 0; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 56px; line-height: 1; text-transform: uppercase">Train with JC from anywhere</h2>
 <p style="margin: 0; color: #c9d2da">Not in Miami? Send your swing, get JC's feedback and a daily plan.</p>
 
-<div class="on-stack" style="display: flex; flex-wrap: wrap; gap: 18px; padding-top: 10px"><div style="position: relative; flex: 1 1 240px; min-width: 0; background: #0d1014; border: 1px solid #1e242b; border-radius: 12px; padding: 24px 22px; display: flex; flex-direction: column; gap: 8px">
+<div class="on-stack m-swipe" style="display: flex; flex-wrap: wrap; gap: 18px; padding-top: 10px"><div style="position: relative; flex: 1 1 240px; min-width: 0; background: #0d1014; border: 1px solid #1e242b; border-radius: 12px; padding: 24px 22px; display: flex; flex-direction: column; gap: 8px">
 <div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 22px; text-transform: uppercase">Online Swing Assessment</div>
 <div style="display: flex; align-items: baseline; gap: 6px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 40px; line-height: 1">$99</span><span style="color: #a8b3bd">one time</span></div>
 <div style="flex: 1"><div style="display: flex; gap: 10px; margin: 6px 0; color: #c9d2da; font-size: 16px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>Video review of your swing</span></div><div style="display: flex; gap: 10px; margin: 6px 0; color: #c9d2da; font-size: 16px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>A custom routine to follow</span></div><div style="display: flex; gap: 10px; margin: 6px 0; color: #c9d2da; font-size: 16px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>Written follow-up questions</span></div></div>
@@ -396,7 +399,7 @@ details.more summary{cursor:pointer;color:#60C9E7;font-weight:600;list-style:non
 <div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 22px; text-transform: uppercase">Online Pro</div>
 <div style="display: flex; align-items: baseline; gap: 6px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 40px; line-height: 1">$179</span><span style="color: #a8b3bd">/month</span></div>
 <div style="flex: 1"><div style="display: flex; gap: 10px; margin: 6px 0; color: #c9d2da; font-size: 16px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>Weekly swing video reviews</span></div><div style="display: flex; gap: 10px; margin: 6px 0; color: #c9d2da; font-size: 16px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>2 video calls with your coach a month</span></div><div style="display: flex; gap: 10px; margin: 6px 0; color: #c9d2da; font-size: 16px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>Personalized daily plan</span></div><div style="display: flex; gap: 10px; margin: 6px 0; color: #c9d2da; font-size: 16px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>Messages with your coach</span></div><div style="display: flex; gap: 10px; margin: 6px 0; color: #c9d2da; font-size: 16px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>Hitting and game logs</span></div><div style="display: flex; gap: 10px; margin: 6px 0; color: #c9d2da; font-size: 16px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>Monthly report and mental game coaching</span></div></div>
-<a href="/portal/signup" style="text-align: center; background: #60C9E7; color: #000; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 17px; letter-spacing: 1px; text-transform: uppercase; padding: 12px 18px; border-radius: 6px; margin-top: 8px">Join Online Pro</a></div></div>
+<a href="/portal/signup" style="text-align: center; background: #60C9E7; color: #000; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 17px; letter-spacing: 1px; text-transform: uppercase; padding: 12px 18px; border-radius: 6px; margin-top: 8px">Join Online Pro</a></div><div style="position: relative; flex: 1 1 240px; min-width: 0; background: #0d1014; border: 1px solid #1e242b; border-radius: 12px; padding: 24px 22px; display: flex; flex-direction: column; gap: 8px"><span style="position: absolute; top: -12px; left: 20px; background: #0f2a33; color: #60C9E7; border:1px solid #60C9E7; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; padding: 4px 10px; border-radius: 4px">JC alumni · College</span><div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 22px; text-transform: uppercase">JC College Tracker</div><div style="display: flex; align-items: baseline; gap: 6px"><span style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 40px; line-height: 1">$79</span><span style="color: #a8b3bd">/month</span></div><p style="margin:0;color:#a8b3bd;font-size:15px">For our hitters who trained here and moved on to college.</p><div style="flex: 1"><div style="display: flex; gap: 10px; margin: 6px 0; color: #c9d2da; font-size: 16px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>Weekly video reviews</span></div><div style="display: flex; gap: 10px; margin: 6px 0; color: #c9d2da; font-size: 16px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>Daily plan and drills</span></div><div style="display: flex; gap: 10px; margin: 6px 0; color: #c9d2da; font-size: 16px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60C9E7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; margin-top: 3px"><path d="M5 12l5 5L20 7"></path></svg><span>Hitting and game logs, how you feel</span></div></div> <a href="/portal/signup" style="text-align: center; border: 2px solid #60C9E7; color: #60C9E7; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 17px; letter-spacing: 1px; text-transform: uppercase; padding: 12px 18px; border-radius: 6px; margin-top: 8px">Join the Tracker</a></div></div>
 <p style="margin: 0; color: #a8b3bd; font-size: 15px">Create an account, then choose your online plan in the athlete portal. Questions? <a href="sms:+17865808385">Text us</a>.</p>
 </div>
 <div class="m-sample" style="flex: 1 1 400px; min-width: 0; background: #0d1014; border: 1px solid #1e242b; border-radius: 14px; padding: 28px; display: flex; flex-direction: column; gap: 6px">
@@ -469,7 +472,7 @@ details.more summary{cursor:pointer;color:#60C9E7;font-weight:600;list-style:non
 <div style="background: #0d1014; border: 1px solid #1e242b; border-radius: 12px; padding: 22px 24px; display: flex; flex-direction: column; gap: 8px"><p style="margin: 0; font-size: 20px; line-height: 1.5; color: #fff; font-weight: 500">"No two hitters swing or learn the same way. My job is to help each one find what works for them."</p><div style="font-family: 'Oswald', sans-serif; font-weight: 600; font-size: 15px; letter-spacing: 2px; text-transform: uppercase; color: #a8b3bd">— JC</div></div>
 </div>
 </div>
-<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px">
+<div class="m-swipe co-swipe" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px">
 <div class="cc" style="background: #0d1014; border: 1px solid #1e242b; border-radius: 12px; padding: 20px; display: flex; gap: 18px; align-items: center"><img src="img/coach-cleo.jpg" alt="Coach Cleo (Cleuluis Rondon) in the batting cage at JC Hitting Performance" width="112" height="140" loading="lazy" style="width: 112px; height: 140px; flex-shrink: 0; object-fit: cover; object-position: center 20%; border-radius: 10px; border: 2px solid #60C9E7"><div><h3 style="margin: 0; font-family: 'Oswald', sans-serif; font-size: 28px; text-transform: uppercase">Coach Cleo</h3><div style="color: #60C9E7; font-weight: 600; font-size: 15px; margin-bottom: 4px">Cleuluis Rondon · Hitting coach</div><a class="ig" href="https://www.instagram.com/cleuluisrondon/" target="_blank" rel="noopener" aria-label="cleuluisrondon on Instagram"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="vertical-align:-2px;margin-right:5px"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>@cleuluisrondon</a><ul class="cb"><li>8 years of pro baseball</li><li>Boston Red Sox</li><li>Chicago White Sox</li><li>Atlanta Braves</li><li>Miami Marlins</li><li>Leones del Caracas (Venezuela)</li></ul><p style="margin: 0; color: #a8b3bd; font-size: 16px">From the minor leagues to winter ball in Venezuela, he knows what the next level takes.</p></div></div>
 <div class="cc" style="background: #0d1014; border: 1px solid #1e242b; border-radius: 12px; padding: 20px; display: flex; gap: 18px; align-items: center"><img src="img/coach-lucas.jpg" alt="Coach Lucas at home plate in the batting cage at JC Hitting Performance" width="112" height="140" loading="lazy" style="width: 112px; height: 140px; flex-shrink: 0; object-fit: cover; object-position: center 20%; border-radius: 10px; border: 2px solid #60C9E7"><div><h3 style="margin: 0; font-family: 'Oswald', sans-serif; font-size: 28px; text-transform: uppercase">Coach Lucas</h3><div style="color: #60C9E7; font-weight: 600; font-size: 15px; margin-bottom: 4px">Lucas Moreno · Hitting coach</div><a class="ig" href="https://www.instagram.com/_lucasmoreno09/" target="_blank" rel="noopener" aria-label="_lucasmoreno09 on Instagram"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="vertical-align:-2px;margin-right:5px"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>@_lucasmoreno09</a><ul class="cb"><li>Atlantis University (college)</li><li>ASA College (college)</li><li>Barton College (college)</li><li>Miami Springs High School</li><li>Miami native</li></ul><p style="margin: 0; color: #a8b3bd; font-size: 16px">He knows the path from South Florida youth ball to college.</p></div></div>
 </div>
@@ -480,13 +483,13 @@ details.more summary{cursor:pointer;color:#60C9E7;font-weight:600;list-style:non
 
 
 <!-- FAQ -->
-<section id="faq" style="max-width: 900px; margin: 0 auto; padding: 88px 24px; display: flex; flex-direction: column; gap: 28px">
+<section id="faq" style="max-width: 900px; margin: 0 auto; padding: 88px 24px; display: flex; flex-direction: column; gap: 28px"><button type="button" class="faq-x" aria-label="Close questions">✕</button>
 <div style="display: flex; flex-direction: column; gap: 12px">
 <div style="font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 16px; letter-spacing: 3px; text-transform: uppercase; color: #60C9E7">FAQ</div>
 <h2 style="margin: 0; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 56px; line-height: 1; text-transform: uppercase">Questions from parents</h2>
 </div>
 <div style="display: flex; flex-direction: column; border-top: 1px solid #1e242b">
-<details style="border-bottom: 1px solid #1e242b; padding: 20px 0"><summary style="font-weight: 600; font-size: 19px">What happens in the first session?</summary><p style="margin: 12px 0 0; color: #a8b3bd">We study the swing and build your athlete's monthly plan.</p></details>
+<div id="faq-list"><details style="border-bottom: 1px solid #1e242b; padding: 20px 0"><summary style="font-weight: 600; font-size: 19px">What happens in the first session?</summary><p style="margin: 12px 0 0; color: #a8b3bd">We study the swing and build your athlete's monthly plan.</p></details>
 <details style="border-bottom: 1px solid #1e242b; padding: 20px 0"><summary style="font-weight: 600; font-size: 19px">What ages and levels do you train?</summary><p style="margin: 12px 0 0; color: #a8b3bd">Every level, from first swings to pro.</p></details>
 <details style="border-bottom: 1px solid #1e242b; padding: 20px 0"><summary style="font-weight: 600; font-size: 19px">How will I know my child is improving?</summary><p style="margin: 12px 0 0; color: #a8b3bd">Notes and video after every session in the athlete portal, plus a monthly report card if you add it.</p></details>
 <details style="border-bottom: 1px solid #1e242b; padding: 20px 0"><summary style="font-weight: 600; font-size: 19px">What if we need to cancel or move a session?</summary><p style="margin: 12px 0 0; color: #a8b3bd">Change or cancel 12+ hours ahead. Later, you can move it once, same day, up to 4 hours before. Late cancels and no-shows use the session.</p></details>
@@ -494,24 +497,12 @@ details.more summary{cursor:pointer;color:#60C9E7;font-weight:600;list-style:non
 <details style="border-bottom: 1px solid #1e242b; padding: 20px 0"><summary style="font-weight: 600; font-size: 19px">How do we pay?</summary><p style="margin: 12px 0 0; color: #a8b3bd">Monthly, by card, cash or Zelle (786) 580-8385, before the first session.</p></details>
 <details style="border-bottom: 1px solid #1e242b; padding: 20px 0"><summary style="font-weight: 600; font-size: 19px">Can I sign up more than one child?</summary><p style="margin: 12px 0 0; color: #a8b3bd">Yes. Each athlete gets their own plan and sessions.</p></details>
 <details style="border-bottom: 1px solid #1e242b; padding: 20px 0"><summary style="font-weight: 600; font-size: 19px">Who can see my athlete's videos?</summary><p style="margin: 12px 0 0; color: #a8b3bd">Only your family and our coaches. We post publicly only with your permission.</p></details>
-<details style="border-bottom: 1px solid #1e242b; padding: 20px 0"><summary style="font-weight: 600; font-size: 19px">Do I have to live in Miami to train with you?</summary><p style="margin: 12px 0 0; color: #a8b3bd">No. Online training works from anywhere.</p></details>
+<details style="border-bottom: 1px solid #1e242b; padding: 20px 0"><summary style="font-weight: 600; font-size: 19px">Do I have to live in Miami to train with you?</summary><p style="margin: 12px 0 0; color: #a8b3bd">No. Online training works from anywhere.</p></details></div>
 </div>
 </section>
 
 <!-- CTA + CONTACT -->
-<section id="contact" style="background: #60C9E7; color: #000">
-<div style="max-width: 1240px; margin: 0 auto; padding: 72px 24px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 32px">
-<div style="flex: 1 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 10px">
-<h2 style="margin: 0; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 64px; line-height: 0.95; text-transform: uppercase">I want my kid to train here</h2>
-<p style="margin: 0; font-size: 18px">Create an account and book your first session.</p>
-</div>
-<div style="display: flex; flex-wrap: wrap; gap: 14px">
-<a href="/portal" style="background: #000; color: #60C9E7; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; padding: 16px 28px; border-radius: 6px">Athlete portal</a>
-<a href="tel:+17865808385" style="background: transparent; border: 2px solid #000; color: #000; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; padding: 14px 26px; border-radius: 6px">Call us</a>
-<a href="sms:+17865808385" style="border: 2px solid #000; color: #000; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 20px; letter-spacing: 1px; text-transform: uppercase; padding: 14px 26px; border-radius: 6px">Text us</a>
-</div>
-</div>
-</section>
+
 
 <section aria-label="Location" style="max-width: 1240px; margin: 0 auto; padding: 56px 24px 0; display: flex; flex-wrap: wrap; gap: 32px; align-items: stretch">
 <div style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 12px; justify-content: center">
@@ -520,8 +511,8 @@ details.more summary{cursor:pointer;color:#60C9E7;font-weight:600;list-style:non
 <p data-hours style="margin: 0; color: #a8b3bd">Mon–Fri: 1:00 PM – 10:00 PM<br>Saturday: 9:00 AM – 2:00 PM</p>
 <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px"><a href="https://www.google.com/maps/dir/?api=1&amp;destination=2469+W+80th+St+Hialeah+FL" style="background: #60C9E7; color: #000; text-decoration: none; font-family: 'Oswald', sans-serif; font-weight: 700; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; padding: 14px 24px; border-radius: 6px">Get directions</a></div>
 </div>
-<div style="flex: 2 1 420px; min-width: 0; min-height: 300px; border-radius: 12px; overflow: hidden; border: 1px solid #1e242b">
-<iframe title="Map to JC Hitting Performance" src="https://www.google.com/maps?q=2469+W+80th+St,+Hialeah,+FL+33016&amp;output=embed" style="border: 0; width: 100%; height: 100%; min-height: 300px; display: block" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+<div style="flex: 2 1 420px; min-width: 0; min-height: 220px; border-radius: 12px; overflow: hidden; border: 1px solid #1e242b">
+<iframe title="Map to JC Hitting Performance" src="https://www.google.com/maps?q=2469+W+80th+St,+Hialeah,+FL+33016&amp;output=embed" style="border: 0; width: 100%; height: 100%; min-height: 220px; display: block" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
 </div>
 </section>
 <footer style="max-width: 1240px; margin: 0 auto; padding: 48px 24px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 32px; color: #a8b3bd; font-size: 15px">
@@ -601,5 +592,11 @@ parts.forEach(function(p){p.forEach(function(e){if(e)e.style.minHeight=''})});if
 var n=Math.max.apply(null,parts.map(function(p){return p.length}));for(var k=0;k<n;k++){var h=0;parts.forEach(function(p){if(p[k])h=Math.max(h,p[k].getBoundingClientRect().height)});parts.forEach(function(p){if(p[k])p[k].style.minHeight=h+'px'})}}
 var t;function go(){clearTimeout(t);t=setTimeout(lvl,60)}window.addEventListener('resize',go);window.addEventListener('load',lvl);if(document.fonts&&document.fonts.ready)document.fonts.ready.then(lvl);lvl();
 document.querySelectorAll('.rp-pair details').forEach(function(d){d.addEventListener('toggle',lvl)});})();</script>
+<script>(function(){var f=document.getElementById('faq');if(!f)return;
+function open(e){if(e)e.preventDefault();f.classList.add('open');document.body.classList.add('faq-lock');f.scrollTop=0}
+function close(){f.classList.remove('open');document.body.classList.remove('faq-lock');if(location.hash==='#faq')history.replaceState(null,'',location.pathname)}
+document.querySelectorAll('a[href="#faq"]').forEach(function(a){a.addEventListener('click',function(e){var m=document.querySelector('[aria-expanded="true"]');if(m&&m.click&&m!==a)try{m.click()}catch(x){}open(e)})});
+f.querySelector('.faq-x').addEventListener('click',close);f.addEventListener('click',function(e){if(e.target===f)close()});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')close()});if(location.hash==='#faq')open();})();</script>
 </body>
 </html>

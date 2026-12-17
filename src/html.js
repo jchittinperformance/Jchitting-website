@@ -82,7 +82,7 @@ export function page({ title, user, tabs = [], active = '', body, flash, error, 
 <link rel="icon" href="/logo.png"><link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'"><noscript><link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet"></noscript>
 <style>${CSS}</style>${head}</head><body>
-<div class="top"><div class="top-in"><a class="brand" href="/"><img src="/logo.png" alt="JC Hitting Performance"><b>JC Hitting<br><span>Performance</span></b></a>
+<div class="top"><div class="top-in"><a class="brand" href="/"><img src="/logo.png" alt="JC Hitting Performance"><b>JC Hitting<br><span>Performance</span></b></a>${coach ? '' : '<!--LANG-->'}
 <nav class="tabs">${tabHtml}${user ? `<form class="inline" method="post" action="/portal/logout"><button class="btn ghost small">Log out</button></form>` : ''}</nav></div></div>
 <main>${body}</main>${error ? popup(null, error) : flash ? (coach ? toast(flash) : popup(flash)) : ''}<div id="tapbar"></div><style>#tapbar{position:fixed;top:0;left:0;height:3px;width:0;background:#60C9E7;z-index:99;box-shadow:0 0 8px #60C9E7;opacity:0}#tapbar.go{opacity:1;width:85%;transition:width 2.5s cubic-bezier(.1,.7,.3,1)}</style>
 <script>(function(){var b=document.getElementById('tapbar');function go(){b.classList.remove('go');void b.offsetWidth;b.classList.add('go')}

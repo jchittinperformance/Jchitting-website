@@ -31,10 +31,11 @@ p{color:#dfe6ec}
 .notice p:first-child{font-weight:700;color:#60C9E7}
 .notice p:last-child{margin:0}
 section{scroll-margin-top:90px}
+.lang-sw{color:#fff;text-decoration:none;font-weight:700;font-size:15px;border:1px solid #2a323b;border-radius:6px;padding:9px 11px}
 </style>
 </head>
 <body>
-<header><div class="top"><a href="/"><img src="logo.png" alt="JC Hitting Performance"></a><a class="btn" href="/portal">Athlete portal</a></div></header>
+<header><div class="top"><a href="/"><img src="logo.png" alt="JC Hitting Performance"></a><span style="display:flex;gap:8px;align-items:center"><a class="lang-sw" href="/es/policies" data-lang="es" hreflang="es" aria-label="Ver en español">ES</a><a class="btn" href="/portal">Athlete portal</a></span></div></header>
 <main>
 <h1>Membership policies &amp; waiver</h1>
 <p class="muted">JC Hitting Performance · 2469 W 80th Street, Hialeah, FL · (786) 580-8385 · jc@jchitting.com</p>
@@ -115,5 +116,6 @@ section{scroll-margin-top:90px}
 <p class="muted">Last updated December 2026.</p>
 </section>
 </main>
+<script>(function(){function c(l){document.cookie="lang="+l+";path=/;max-age=31536000;samesite=lax"}document.querySelectorAll("[data-lang]").forEach(function(a){a.addEventListener("click",function(){c(a.getAttribute("data-lang"))})});if(document.documentElement.lang==="en"&&/(?:^|; )lang=es/.test(document.cookie)&&!/[?&]en\b/.test(location.search))location.replace("/es"+(location.pathname==="/"?"/":location.pathname)+location.hash)})();</script>
 </body>
 </html>

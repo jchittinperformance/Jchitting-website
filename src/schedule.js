@@ -148,8 +148,10 @@ export async function closedSet(db, fromDate, toDate) {
 export const isClosed = (set, date, hour) => set.has(`${date}|all`) || set.has(`${date}|${hour}`);
 
 // Homepage hours lines, e.g. [["Mon–Fri", "1:00 PM – 10:00 PM"], ["Saturday", "9:00 AM – 2:00 PM"]]
-export function hoursLines(H = HOURS) {
-  const NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export function hoursLines(H = HOURS, lang = 'en') {
+  const es = lang === 'es';
+  const NAMES = es ? ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'] : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const SHORT = es ? ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'] : DAY_NAMES;
   const t = (h) => `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`;
   const label = (d) => { const l = H[d] || []; return l.length ? `${t(l[0])} – ${t(l[l.length - 1] + 1)}` : ''; };
   const order = [1, 2, 3, 4, 5, 6, 0], out = [];
@@ -157,7 +159,7 @@ export function hoursLines(H = HOURS) {
     const lab = label(order[i]);
     let j = i;
     while (j + 1 < order.length && label(order[j + 1]) === lab) j++;
-    if (lab) out.push([j > i ? `${DAY_NAMES[order[i]]}–${DAY_NAMES[order[j]]}` : NAMES[order[i]], lab]);
+    if (lab) out.push([j > i ? `${SHORT[order[i]]}–${SHORT[order[j]]}` : NAMES[order[i]], lab]);
     i = j + 1;
   }
   return out;

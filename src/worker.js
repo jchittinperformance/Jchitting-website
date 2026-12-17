@@ -8,6 +8,7 @@ import { handleCoach, calendarFeed } from './coach.js';
 import { handleWebhook } from './payments.js';
 import { setMail } from './mail.js';
 import { timedDB, logPerf } from './perf.js';
+import { langOf, langCookie, translateHtml, langSwitch } from './i18n.js';
 
 // Security rules sent with every page: no framing by other sites, no content-type tricks, HTTPS only,
 // forms may only post to us or Stripe checkout, and the browser's camera/mic/location stay off.
@@ -44,7 +45,7 @@ const app = {
       await ensureSchema(env.DB);
       await loadHours(env.DB);
       if (p === '/api/stripe/webhook' && request.method === 'POST') return handleWebhook(request, env);
-      if (p === '/api/hours') return new Response(JSON.stringify({ lines: hoursLines() }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' } });
+      if (p === '/api/hours') return new Response(JSON.stringify({ lines: hoursLines(undefined, url.searchParams.get('lang') === 'es' ? 'es' : 'en') }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' } });
 
       const cal = p.match(/^\/calendar\/([a-f0-9]+)\.ics$/);
       if (cal) return calendarFeed(env, cal[1]);
@@ -59,7 +60,17 @@ const app = {
       const vm = p.match(/^\/portal\/videos\/(\d+)$/);
       if (vm) return user ? streamVideo(env, env.DB, request, +vm[1], user, !!user.is_coach) : new Response('Log in to watch', { status: 401 });
       if (p === '/coach' || p.startsWith('/coach/')) return handleCoach(request, env, url, user);
-      if (p === '/portal' || p.startsWith('/portal/')) return handleParent(request, env, url, user);
+      if (p === '/portal/lang') {
+        const l = url.searchParams.get('l') === 'es' ? 'es' : 'en';
+        const r = url.searchParams.get('r') || '/portal';
+        if (user) await env.DB.prepare('UPDATE users SET lang = ? WHERE id = ?').bind(l, user.id).run();
+        return new Response(null, { status: 303, headers: { Location: /^\/(?!\/)/.test(r) ? r : '/portal', 'Set-Cookie': langCookie(l) } });
+      }
+      if (p === '/portal' || p.startsWith('/portal/')) {
+        const picked = langOf(request);
+        if (user && picked && user.lang !== picked) await env.DB.prepare('UPDATE users SET lang = ? WHERE id = ?').bind(picked, user.id).run(), (user.lang = picked);
+        return localize(await handleParent(request, env, url, user), picked || user?.lang || 'en', p + url.search);
+      }
       return new Response('Not found', { status: 404 });
     } catch (e) {
       console.error(e);
@@ -67,6 +78,13 @@ const app = {
     }
   },
 };
+// Parent pages in the language the parent picked (coach pages stay in English)
+async function localize(res, lang, path) {
+  if (!res || !(res.headers.get('Content-Type') || '').startsWith('text/html')) return res;
+  let html = await res.text();
+  if (lang === 'es') html = translateHtml(html);
+  return new Response(langSwitch(html, lang, path), res);
+}
 // Time app pages (coach + portal) on the server; static files are skipped
 async function handle(request, env, ctx) {
   const p = new URL(request.url).pathname;

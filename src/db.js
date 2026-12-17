@@ -273,6 +273,7 @@ const MIGRATIONS = [
   'ALTER TABLE athletes ADD COLUMN carry_n INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE athletes ADD COLUMN carry_period TEXT',
   'ALTER TABLE closures ADD COLUMN spots INTEGER',
+  'ALTER TABLE users ADD COLUMN lang TEXT',
 ];
 
 // The setup below only runs when the tables change. A fingerprint of SCHEMA + MIGRATIONS

@@ -289,6 +289,8 @@ const MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS signup_ips (ip TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')))`,
   'CREATE INDEX IF NOT EXISTS signup_ips_ip ON signup_ips(ip, at)',
   `CREATE TABLE IF NOT EXISTS crm_imports (id INTEGER PRIMARY KEY AUTOINCREMENT, file TEXT, rows TEXT NOT NULL, created_by TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  'ALTER TABLE athletes ADD COLUMN photo_key TEXT',
+  'ALTER TABLE athletes ADD COLUMN photo_at TEXT',
 ];
 
 // The setup below only runs when the tables change. A fingerprint of SCHEMA + MIGRATIONS

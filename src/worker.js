@@ -4,6 +4,7 @@ import { loadHours, hoursLines } from './schedule.js';
 import { currentUser } from './auth.js';
 import { handleParent } from './parent.js';
 import { streamVideo } from './videos.js';
+import { handlePhoto } from './photos.js';
 import { handleCoach, calendarFeed } from './coach.js';
 import { handleWebhook } from './payments.js';
 import { setMail } from './mail.js';
@@ -59,6 +60,8 @@ const app = {
       const user = await currentUser(env.DB, request);
       const vm = p.match(/^\/portal\/videos\/(\d+)$/);
       if (vm) return user ? streamVideo(env, env.DB, request, +vm[1], user, !!user.is_coach) : new Response('Log in to watch', { status: 401 });
+      const phm = p.match(/^\/portal\/athletes\/(\d+)\/photo(\/delete)?$/);
+      if (phm) return user ? handlePhoto(env, env.DB, request, +phm[1], user, !!phm[2]) : new Response('Log in first', { status: 401 });
       if (p === '/coach' || p.startsWith('/coach/')) return handleCoach(request, env, url, user);
       if (p === '/portal/lang') {
         const l = url.searchParams.get('l') === 'es' ? 'es' : 'en';

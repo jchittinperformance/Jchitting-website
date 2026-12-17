@@ -1,3 +1,4 @@
+import { avatar } from './photos.js';
 // Weekly plan for every athlete (moved in from the JC Daily Plan app).
 // One plan per athlete per week (week = that Monday). If a week has no plan yet, last week's plan carries forward.
 // Plans are keyed by the athlete's name too, so plans imported from the Daily Plan attach when that kid signs up.
@@ -84,7 +85,7 @@ export async function screenPage(db, date, hour) {
   const rows = hour == null ? [] : await all(db, "SELECT a.* FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.hour = ? AND b.status IN ('booked','attended') ORDER BY a.name", date, hour);
   const plans = await Promise.all(rows.map((a) => planFor(db, a, mondayOf(date))));
   const i = H.indexOf(hour), prev = H[i - 1], next = H[i + 1];
-  const card = (a, p) => `<div class="sc-card"><div class="sc-name">${esc(a.name)}</div>${p ? `${p.cue ? `<div class="sc-cue">${esc(p.cue)}</div>` : ''}${p.goal ? `<div class="sc-goal">${esc(p.goal)}</div>` : ''}<ol class="sc-steps">${p.steps.map((s) => `<li><b>${esc(fixStation(s.k))}</b><span>${esc(s.v)}</span></li>`).join('')}</ol>` : '<div class="sc-none">Needs plan</div>'}</div>`;
+  const card = (a, p) => `<div class="sc-card"><div class="sc-name" style="display:flex;align-items:center;gap:14px">${avatar(a, 72)}<span>${esc(a.name)}</span></div>${p ? `${p.cue ? `<div class="sc-cue">${esc(p.cue)}</div>` : ''}${p.goal ? `<div class="sc-goal">${esc(p.goal)}</div>` : ''}<ol class="sc-steps">${p.steps.map((s) => `<li><b>${esc(fixStation(s.k))}</b><span>${esc(s.v)}</span></li>`).join('')}</ol>` : '<div class="sc-none">Needs plan</div>'}</div>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Screen · ${hour == null ? 'Closed' : formatHour(hour)}</title><meta http-equiv="refresh" content="60">
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>body{margin:0;background:#000;color:#fff;font-family:Inter,sans-serif;padding:18px 22px}.sc-top{display:flex;align-items:center;gap:14px;margin-bottom:16px}.sc-top img{height:56px}.sc-top h1{font:700 40px Oswald,sans-serif;margin:0;flex:1}.sc-top a{color:#60C9E7;font:700 22px Oswald,sans-serif;text-decoration:none;border:1px solid #22313a;border-radius:10px;padding:8px 16px}

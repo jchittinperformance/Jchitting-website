@@ -172,6 +172,7 @@ export const EXACT = {
   'Coach accounts are created by JC from the coach page.': 'JC crea las cuentas de coach desde la página de coaches.',
   '1st: 2-1 fastball, line drive to left\n2nd: …': '1ro: recta en 2-1, línea a la izquierda\n2do: …',
   'Upload failed. Check the internet and try again.': 'No se pudo subir. Revisa el internet e intenta otra vez.',
+  'Change photo': 'Cambiar foto', 'Add photo': 'Agregar foto', 'Remove photo': 'Quitar foto', '+ Photo': '+ Foto',
 };
 
 const WD = { Monday: 'Lunes', Tuesday: 'Martes', Wednesday: 'Miércoles', Thursday: 'Jueves', Friday: 'Viernes', Saturday: 'Sábado', Sunday: 'Domingo', Mon: 'Lun', Tue: 'Mar', Wed: 'Mié', Thu: 'Jue', Fri: 'Vie', Sat: 'Sáb', Sun: 'Dom' };
@@ -265,6 +266,8 @@ export const RULES = [
 
 // Small strings inside page scripts and confirm() boxes
 export const SCRIPT = [
+  ['Remove this photo?', '¿Quitar esta foto?'],
+  ["say('Uploading photo…')", "say('Subiendo foto…')"], ["'Upload failed. Try again.'", "'No se pudo subir. Intenta otra vez.'"], ["say('Upload failed. Check the internet and try again.')", "say('No se pudo subir. Revisa el internet e intenta otra vez.')"], ["say('We could not open that photo. Try another one.')", "say('No pudimos abrir esa foto. Prueba con otra.')"],
   ["b.textContent='Show'", "b.textContent='Ver'"], ["'Show password'", "'Ver contraseña'"], ["s?'Hide':'Show'", "s?'Ocultar':'Ver'"], ["s?'Hide password':'Show password'", "s?'Ocultar contraseña':'Ver contraseña'"],
   ['Cancel the monthly plan? Cancel by the 25th to avoid the next charge on the 1st.', '¿Cancelar el plan mensual? Cancela antes del 25 para evitar el próximo cobro del día 1.'],
   ['It stays active until the end of the period you paid for.', 'Sigue activo hasta el final del periodo que pagaste.'],

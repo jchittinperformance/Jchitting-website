@@ -7,6 +7,7 @@ import { assistantPage } from './assistant.js';
 import { coachVideosCard, uploadVideo, deleteVideo } from './videos.js';
 import { deleteAthlete } from './antispam.js';
 import { contactsPage, crmCard, saveCrm, addPage, saveNew, importPage, startImport, previewImport, finishImport, exportCsv, phoneShow } from './crm.js';
+import { avatar, photoScript, photoRemove } from './photos.js';
 import { planEditor, savePlan, screenPage, importDailyPlan, todoPage, todoSections } from './weekplan.js';
 import { spotsOf, spotsText, spotState, spotFill, spotPicker, saveSpots, dropHomeSpots, slotOpened } from './spots.js';
 import { one, all, run, getSetting, setSetting } from './db.js';
@@ -328,7 +329,7 @@ async function athleteDetail(db, P, id, isOwner, openPay = false, env = {}) {
   const noteHref = todays ? `/coach/quick?b=${todays.id}` : `/coach/quick?a=${a.id}`;
   const meta = [a.age ? `Age ${a.age}` : '', a.grad_year ? `Class of ${a.grad_year}` : '', a.bats ? `Bats ${a.bats === 'R' ? 'R' : a.bats === 'L' ? 'L' : 'S'}` : '', esc(a.level || '')].filter(Boolean).join(' · ');
 
-  const header = `<p style="margin:0 0 10px"><a href="/coach/athletes">← Athletes</a></p><div class="pc"><div class="pc-top"><div><h1>${esc(a.name)}</h1><div style="margin-top:6px">${statusPill(a.status, a.reviewed)}${onlinePill(a)}${coachAddonPills(a)}</div></div></div>
+  const header = `<p style="margin:0 0 10px"><a href="/coach/athletes">← Athletes</a></p><div class="pc"><div class="pc-top"><div style="display:flex;gap:14px;align-items:center;min-width:0">${avatar(a, 64, true)}<div style="min-width:0"><h1>${esc(a.name)}</h1><div style="margin-top:6px">${statusPill(a.status, a.reviewed)}${onlinePill(a)}${coachAddonPills(a)}</div></div></div></div>${photoRemove(a)}${photoScript}
 <p class="muted" style="margin:10px 0 0;position:relative;font-size:14px">${meta}${meta ? ' · ' : ''}${a.media_consent ? '✓ OK to post' : 'No photo/video consent'}</p>
 <p class="pc-next" style="margin:8px 0 0;position:relative">${todays ? `<b>Today ${formatHour(todays.hour)}</b>` : next ? `Next: <b>${formatDate(next.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(next.hour)}</b>` : 'No session booked'} · ${doneMonth} done this month · ${bal.total} left to book</p>
 <div class="qa"><a class="p" href="${noteHref}"><i>✓</i>Session note</a><button type="button" data-go="report"><i>★</i>Grade</button><button type="button" data-go="data"><i>⚡</i>Test</button><button type="button" data-go="plan"><i>☰</i>Plan</button></div></div>`;

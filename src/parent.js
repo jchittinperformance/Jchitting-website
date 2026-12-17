@@ -16,6 +16,7 @@ import { groupFor, rate } from './benchmarks.js';
 import { emailOwner, who } from './mail.js';
 import { homeSpotCard, spotPage, saveSpots, bookHomeSpots, dropHomeSpots, manageBookingBody, moveBooking, cancelWithReason, rescheduleTab, joinWaitlist, leaveWaitlist, openedForParent, slotOpened, spotsOf, spotsText, prevPeriod, nextPeriod } from './spots.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
+import { avatar, photoScript, photoRemove } from './photos.js';
 import {
   PLANS, SINGLE_PRICE, CAPACITY, CANCEL_HOURS, BOOK_DAYS_AHEAD, nowLocal, currentPeriod, addDays, hoursFor,
   hoursUntil, nextFirstUnix, formatHour, formatDate, sessionBalance, mondayOf, hoursSummary, slotCounts, closedSet, isClosed, daysInMonth, periodOf,
@@ -314,7 +315,7 @@ async function athleteView(db, a) {
   const cardShare = { k: monthName(period), t: a.name, s: a.level ? `${a.level} · JC Hitting Performance` : 'JC Hitting Performance',
     stats: [[String(doneMonth), 'Sessions this month'], [String(doneAll), 'Total sessions'], ...(keyMetric && perf ? [[keyMetric.v, keyMetric.m[1]]] : [])],
     ...(report && gradeRow(grades) ? { bars: AREAS.filter(([k]) => grades[k]).map(([k, l]) => [l, grades[k], GRADE[grades[k]]]) } : {}) };
-  const hero = `<div class="pc"><div class="pc-top"><div><h1>${esc(a.name)}</h1><div style="margin-top:6px">${onlineOnly ? '' : statusPill(a.status)}${onlinePill(a)}</div></div>${shareBtn(cardShare)}</div>
+  const hero = `<div class="pc"><div class="pc-top"><div style="display:flex;gap:14px;align-items:center;min-width:0">${avatar(a, 64, true)}<div style="min-width:0"><h1>${esc(a.name)}</h1><div style="margin-top:6px">${onlineOnly ? '' : statusPill(a.status)}${onlinePill(a)}</div></div></div>${shareBtn(cardShare)}</div>${photoRemove(a)}${photoScript}
 <div class="pc-body">${member && a.period === period ? ring(doneMonth, allowed, 'done') : bigNumber(bal.total, bal.total === 1 ? 'session to book' : 'sessions to book')}
 <div class="pc-side"><p class="pc-next">${next ? `Next: <b>${formatDate(next.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(next.hour)}</b>` : onlineOnly ? 'Online training' : 'No session booked yet'}</p>
 ${member && a.period === period ? `<p class="pc-next" style="margin-top:-6px">${bal.planLeft} left to book this month</p>` : ''}

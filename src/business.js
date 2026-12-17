@@ -70,6 +70,7 @@ export async function businessPage(db, P, q) {
 <div class="row" style="justify-content:space-between;align-items:center"><h1 style="margin:0">Business</h1>
 <div class="row"><a class="btn small ghost" href="?m=${last}">←</a><b>${monthName}</b>${p < cur ? `<a class="btn small ghost" href="?m=${nextMonth(p)}">→</a>` : ''}</div></div>
 <p class="muted">Only you can see this page.</p>
+<a class="btn" href="/coach/assistant" style="display:block;text-align:center;margin-bottom:14px">Asistente · domingo, pagos, espacios</a>
 <h2>Money</h2>
 ${grid(stat(money(total), 'Collected', change == null ? '' : `${change >= 0 ? '▲' : '▼'} ${Math.abs(change)}% vs ${formatDate(`${last}-01`, { month: 'long' })}`) + stat(money(card), 'By card') + stat(money(total - card), 'Cash &amp; Zelle') + stat('$' + recurring.toLocaleString('en-US'), 'Expected each month', 'Memberships + Online Pro + report cards'))}
 <div class="card"><h3 style="margin-top:0">By type</h3>${Object.entries(byKind).sort((a, b) => b[1] - a[1]).map(([k, v]) => line(esc(kindName(k)), money(v))).join('') || '<p class="muted">No payments this month.</p>'}</div>

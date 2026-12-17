@@ -46,6 +46,7 @@ const DAYS = 60;
 export async function startSession(db, userId) {
   const token = randomToken();
   await run(db, 'INSERT INTO logins (token, user_id, expires_at) VALUES (?, ?, ?)', token, userId, Date.now() + DAYS * 864e5);
+  await run(db, 'DELETE FROM logins WHERE expires_at < ?', Date.now()); // clear old logins
   return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${DAYS * 86400}`;
 }
 

@@ -3,6 +3,7 @@ import { testEmail } from './mail.js';
 import { forgetLogins } from './auth.js';
 import { auditStart, changeLogCard } from './audit.js';
 import { speedCard } from './perf.js';
+import { assistantPage } from './assistant.js';
 import { coachVideosCard, uploadVideo, deleteVideo } from './videos.js';
 import { planEditor, savePlan, screenPage, importDailyPlan, todoPage, todoSections } from './weekplan.js';
 import { spotsOf, spotsText, spotState, spotFill, spotPicker, saveSpots, dropHomeSpots, slotOpened } from './spots.js';
@@ -66,6 +67,7 @@ async function handleCoachInner(request, env, url, user) {
 
   if (path === '/coach') return overview(db, P, isOwner, user);
   if (path === '/coach/business') return isOwner ? businessPage(db, P, q) : redirect('/coach');
+  if (path === '/coach/assistant') return isOwner ? assistantPage(db, P, q) : redirect('/coach');
   if (path === '/coach/athletes') return athleteList(db, P, q, isOwner);
   if (path === '/coach/online' && method === 'GET') return coachOnlinePage(db, P);
   if (path === '/coach/quick' && method === 'GET') return quickNotePage(db, P, q);

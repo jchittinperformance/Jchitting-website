@@ -196,6 +196,23 @@ const SCHEMA = [
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
   'CREATE INDEX IF NOT EXISTS videos_athlete ON videos(athlete_id, id)',
+  'CREATE INDEX IF NOT EXISTS notes_athlete ON notes(athlete_id, date)',
+  'CREATE INDEX IF NOT EXISTS notes_date ON notes(date)',
+  'CREATE INDEX IF NOT EXISTS logs_athlete ON logs(athlete_id, date)',
+  'CREATE INDEX IF NOT EXISTS messages_athlete ON messages(athlete_id, id)',
+  'CREATE INDEX IF NOT EXISTS submissions_athlete ON submissions(athlete_id, id)',
+  'CREATE INDEX IF NOT EXISTS goals_athlete ON goals(athlete_id, period)',
+  'CREATE INDEX IF NOT EXISTS grades_athlete ON grades(athlete_id, period)',
+  'CREATE INDEX IF NOT EXISTS payments_athlete ON payments(athlete_id)',
+  'CREATE INDEX IF NOT EXISTS payments_created ON payments(created_at)',
+  'CREATE INDEX IF NOT EXISTS rapsodo_athlete ON rapsodo(athlete_id, date)',
+  'CREATE INDEX IF NOT EXISTS waitlist_slot ON waitlist(date, hour)',
+  'CREATE INDEX IF NOT EXISTS athletes_parent ON athletes(parent_id)',
+  'CREATE INDEX IF NOT EXISTS pay_requests_athlete ON pay_requests(athlete_id)',
+  'CREATE INDEX IF NOT EXISTS blueprints_athlete ON blueprints(athlete_id)',
+  'CREATE INDEX IF NOT EXISTS flags_athlete ON flags(athlete_id)',
+  'CREATE INDEX IF NOT EXISTS logins_user ON logins(user_id)',
+  'CREATE INDEX IF NOT EXISTS bookings_status_date ON bookings(status, date)',
   `CREATE TABLE IF NOT EXISTS perf_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     path TEXT, ms INTEGER, db_ms INTEGER, queries INTEGER, colo TEXT,
@@ -210,6 +227,7 @@ const SCHEMA = [
     details TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
+  'CREATE INDEX IF NOT EXISTS audit_created ON audit_log(created_at)',
 ];
 
 // Columns added after launch (safe to run again)

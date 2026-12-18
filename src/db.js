@@ -274,6 +274,19 @@ const MIGRATIONS = [
   'ALTER TABLE athletes ADD COLUMN carry_period TEXT',
   'ALTER TABLE closures ADD COLUMN spots INTEGER',
   'ALTER TABLE users ADD COLUMN lang TEXT',
+  // CRM fields (contacts imported from the facility list or added by hand have parent_id = 0 until a parent signs up)
+  'ALTER TABLE athletes ADD COLUMN phone TEXT',
+  'ALTER TABLE athletes ADD COLUMN phone_digits TEXT',
+  'ALTER TABLE athletes ADD COLUMN facility INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE athletes ADD COLUMN tier TEXT',
+  'ALTER TABLE athletes ADD COLUMN membership TEXT',
+  'ALTER TABLE athletes ADD COLUMN crm_sessions INTEGER',
+  'ALTER TABLE athletes ADD COLUMN crm_paused INTEGER NOT NULL DEFAULT 0',
+  'ALTER TABLE athletes ADD COLUMN crm_notes TEXT',
+  'ALTER TABLE athletes ADD COLUMN source TEXT',
+  'CREATE INDEX IF NOT EXISTS athletes_phone ON athletes(phone_digits)',
+  'CREATE INDEX IF NOT EXISTS athletes_crm ON athletes(facility, tier, membership)',
+  `CREATE TABLE IF NOT EXISTS crm_imports (id INTEGER PRIMARY KEY AUTOINCREMENT, file TEXT, rows TEXT NOT NULL, created_by TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
 ];
 
 // The setup below only runs when the tables change. A fingerprint of SCHEMA + MIGRATIONS

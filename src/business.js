@@ -30,7 +30,7 @@ export async function businessPage(db, P, q) {
   const [pay, lastRow, statusRows, onlRows, recPlan, recPro, recTrack, recRc, addons, ending, signRow, heard, sessRows, busy, coachNotes, athletes] = await Promise.all([
     all(db, 'SELECT p.*, a.name FROM payments p LEFT JOIN athletes a ON a.id = p.athlete_id WHERE substr(p.created_at,1,7) = ? ORDER BY p.created_at DESC, p.id DESC', p),
     one(db, 'SELECT COALESCE(SUM(amount),0) AS c FROM payments WHERE substr(created_at,1,7) = ?', last),
-    all(db, 'SELECT status, COUNT(*) AS n FROM athletes GROUP BY status'),
+    all(db, 'SELECT status, COUNT(*) AS n FROM athletes WHERE parent_id <> 0 GROUP BY status'),
     all(db, 'SELECT online, COUNT(*) AS n FROM athletes WHERE online IS NOT NULL GROUP BY online'),
     one(db, "SELECT COALESCE(SUM(plan * plan_rate),0) AS d FROM athletes WHERE status = 'Active Member' AND plan IS NOT NULL AND cancel_at IS NULL"),
     one(db, "SELECT COUNT(*) AS n FROM athletes WHERE online = 'pro' AND online_cancel_at IS NULL"),

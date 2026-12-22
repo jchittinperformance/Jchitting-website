@@ -138,6 +138,10 @@ ${uploader({ url: `/coach/submissions/${s.id}/reply`, done: '', button: 'Send re
 // ---------------- Free swing check (public)
 
 const LIMIT_PER_HOUR = 3;
+// Close enough to train in person (Miami-Dade and Broward). Anything else is the online route.
+const LOCAL = /\b(miami|hialeah|doral|kendall|medley|sweetwater|opa[- ]?locka|westchester|coral gables|homestead|florida city|cutler bay|palmetto bay|pinecrest|south miami|key biscayne|aventura|sunny isles|north bay village|bal harbour|surfside|el portal|biscayne park|virginia gardens|fontainebleau|tamiami|westwood lakes|olympia heights|richmond heights|fort lauderdale|ft\.? lauderdale|pembroke pines|miramar|hollywood|hallandale|davie|weston|plantation|sunrise|cooper city|southwest ranches|dania|lauderhill|tamarac|coral springs|margate|coconut creek|parkland|pompano|deerfield|broward|dade)\b/i;
+const areaOf = (city) => (LOCAL.test(city) ? 'miami' : 'outside');
+const where = (c) => `${c.city || 'Not given'}${c.area === 'miami' ? ' (in person)' : c.area === 'outside' ? ' (online)' : ''}`;
 const okName = (s) => s && !looksLikeSpam(s);
 
 export async function handleSwingCheck(request, env, url, user) {
@@ -163,6 +167,7 @@ function checkPage(err) {
 <label for="sc_athlete">Athlete's full name</label><input id="sc_athlete" name="athlete" required maxlength="80" autocomplete="off">
 <div class="grid" style="gap:12px"><div><label for="sc_age">Age</label><input id="sc_age" name="age" type="number" min="5" max="40" inputmode="numeric"></div>
 <div><label for="sc_level">Level</label><select id="sc_level" name="level"><option>Rec</option><option>Travel</option><option>High school</option><option>College</option><option>Pro</option></select></div></div>
+<label for="sc_city">City / State</label><input id="sc_city" name="city" required maxlength="80" placeholder="Hialeah, FL" autocomplete="address-level2">
 <label for="sc_name">Parent's name (or yours, if you're 18+)</label><input id="sc_name" name="name" required maxlength="80" autocomplete="name">
 <label for="sc_phone">Phone</label><input id="sc_phone" name="phone" type="tel" required autocomplete="tel" placeholder="(305) 555-0142">
 <label for="sc_email">Email (optional)</label><input id="sc_email" name="email" type="email" autocomplete="email">
@@ -187,6 +192,10 @@ async function startCheck(db, request) {
   if (!phoneOk(phone)) return bad('Please enter a real phone number, like (305) 555-0142.');
   if (email && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) return bad('Please check the email address.');
   if (f.get('agree') !== 'yes') return bad('Please check the box to continue.');
+  const city = clip(f.get('city'), 80);
+  if (!city) return bad('Please enter your city and state.');
+  if (looksLikeSpam(city)) return bad('Please check the city and state.');
+  const area = areaOf(city);
   const digits = phoneDigits(phone);
   const prior = await one(db, 'SELECT id FROM swing_checks WHERE phone_digits = ? AND lower(athlete) = lower(?) AND video_key IS NOT NULL', digits, athlete);
   if (prior) return bad('This athlete already has a free swing check. Text us at (786) 580-8385 for the full Swing Assessment.');
@@ -198,8 +207,8 @@ async function startCheck(db, request) {
   }
   const ageN = parseInt(f.get('age'), 10);
   const tok = token();
-  const r = await run(db, 'INSERT INTO swing_checks (athlete, age, level, name, phone, phone_digits, email, upload_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    athlete, ageN >= 5 && ageN <= 40 ? ageN : null, clip(f.get('level'), 30), name, phone, digits, email || null, tok);
+  const r = await run(db, 'INSERT INTO swing_checks (athlete, age, level, name, phone, phone_digits, email, upload_token, area, city) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    athlete, ageN >= 5 && ageN <= 40 ? ageN : null, clip(f.get('level'), 30), name, phone, digits, email || null, tok, area, city || null);
   return json({ ok: true, id: r.meta?.last_row_id, t: tok });
 }
 
@@ -213,13 +222,13 @@ async function checkVideoUpload(env, db, request, id, tok) {
   const note = clip(new URL(request.url).searchParams.get('note'));
   const athleteId = await linkToCrm(db, c, note);
   await run(db, 'UPDATE swing_checks SET video_key = ?, video_type = ?, note = ?, athlete_id = ?, upload_token = NULL WHERE id = ?', key, v.type, note || null, athleteId, c.id);
-  emailOwner(`Free swing check: ${c.athlete}`, 'New free swing check', [['Athlete', `${c.athlete}${c.age ? ` · ${c.age}` : ''}${c.level ? ` · ${c.level}` : ''}`], ['Parent', c.name], ['Phone', phoneShow(c.phone)], ['Email', c.email || '—'], ['Note', note || '—']], '/coach/swing-checks', 'Watch and reply');
+  emailOwner(`Free swing check: ${c.athlete}`, 'New free swing check', [['Athlete', `${c.athlete}${c.age ? ` · ${c.age}` : ''}${c.level ? ` · ${c.level}` : ''}`], ['Parent', c.name], ['Phone', phoneShow(c.phone)], ['Email', c.email || '—'], ['Location', where(c)], ['Note', note || '—']], '/coach/swing-checks', 'Watch and reply');
   return json({ ok: true, html: `<div class="card"><div class="alert ok" style="margin:0"><b>Got it!</b> JC will watch ${esc(c.athlete.split(' ')[0])}'s swing and text you a video reply at ${esc(phoneShow(c.phone))}, usually within 2–3 days.</div></div>` });
 }
 
 // Put the lead in the CRM (or note it on the contact that already has this phone). No messages are sent.
 async function linkToCrm(db, c, note) {
-  const stamp = `Free swing check ${formatDate(nowLocal().date, { month: 'short', day: 'numeric', year: 'numeric' })}${note ? `: ${note}` : ''}`;
+  const stamp = `Free swing check ${formatDate(nowLocal().date, { month: 'short', day: 'numeric', year: 'numeric' })} · ${where(c)}${note ? `: ${note}` : ''}`;
   const existing = await one(db, 'SELECT id, crm_notes FROM athletes WHERE phone_digits = ? AND lower(name) = lower(?)', c.phone_digits, c.athlete)
     || await one(db, "SELECT a.id, a.crm_notes FROM athletes a JOIN users u ON u.id = a.parent_id WHERE lower(a.name) = lower(?) AND replace(replace(replace(replace(replace(u.phone, '(', ''), ')', ''), '-', ''), ' ', ''), '+', '') LIKE ?", c.athlete, '%' + c.phone_digits.slice(-10));
   if (existing) {
@@ -236,10 +245,15 @@ function replyPage(c, user) {
   return page({ title: 'Your swing check', user, body: `${UPLOAD_CSS}<h1>${esc(first)}'s swing check</h1>
 <div class="card"><div class="vv2"><video controls playsinline preload="metadata" src="/portal/swing-check/r/${c.reply_token}/video#t=0.1"></video></div>
 ${c.reply_note ? `<p style="margin-top:12px">${para(c.reply_note)}</p>` : ''}<p class="muted" style="font-size:14px;margin-bottom:0">${esc(c.reply_by || 'JC')} · JC Hitting Performance</p></div>
-<div class="card" style="border-top:4px solid #60C9E7"><h2>Want the full plan?</h2>
-<p>The <b>Online Swing Assessment ($99, one time)</b> includes a full video review of the swing, a custom routine to follow at home, and written follow-up questions.</p>
-<p class="muted" style="font-size:14px">Create an account, then choose the Swing Assessment in the portal. In Miami? Train with us in person in Hialeah.</p>
-<div class="row" style="gap:10px;flex-wrap:wrap"><a class="btn" href="/portal/signup">Get the Swing Assessment</a><a class="btn ghost" href="sms:+17865808385">Text us</a></div></div>` });
+${c.area === 'miami' ? `<div class="card" style="border-top:4px solid #60C9E7"><h2>Train with JC in person</h2>
+<p>You're close by. Come train at our facility in Hialeah (2469 W 80th St): small groups of 2 hitters per cage, a plan built for ${esc(first)}, coach notes after every session, plus monthly report cards and performance data.</p>
+<p class="muted" style="font-size:14px">Create an account to see plans and book a session. Questions? Text us.</p>
+<div class="row" style="gap:10px;flex-wrap:wrap"><a class="btn" href="/portal/signup">Book a session</a><a class="btn ghost" href="sms:+17865808385">Text us</a></div>
+<p class="muted" style="font-size:14px;margin:14px 0 0">Can't come in? The <b>Online Swing Assessment ($99, one time)</b> is in the portal too.</p></div>`
+  : `<div class="card" style="border-top:4px solid #60C9E7"><h2>Want the full plan?</h2>
+<p>The <b>Online Swing Assessment ($99, one time)</b> includes a full video review of the swing, a custom routine to follow at home, and written follow-up questions. Want weekly coaching? <b>Online Pro</b> is $179/month.</p>
+<p class="muted" style="font-size:14px">Create an account, then choose your online plan in the portal.</p>
+<div class="row" style="gap:10px;flex-wrap:wrap"><a class="btn" href="/portal/signup">Get the Swing Assessment</a><a class="btn ghost" href="sms:+17865808385">Text us</a></div></div>`}` });
 }
 
 // ---------------- Coach: free swing checks list
@@ -279,9 +293,10 @@ export async function handleCoachChecks(env, db, request, path, P, user, isOwner
   const card = (c) => {
     const first = c.athlete.split(' ')[0];
     const link = c.reply_token ? `${site}/portal/swing-check/r/${c.reply_token}` : '';
-    const sms = link ? `sms:${'+' + (c.phone_digits.length === 10 ? '1' + c.phone_digits : c.phone_digits)}?&body=${encodeURIComponent(`Hi ${c.name.split(' ')[0]}, this is JC from JC Hitting Performance. Here's ${first}'s free swing check: ${link}`)}` : '';
+    const sms = link ? `sms:${'+' + (c.phone_digits.length === 10 ? '1' + c.phone_digits : c.phone_digits)}?&body=${encodeURIComponent(`Hi ${c.name.split(' ')[0]}, this is JC from JC Hitting Performance. Here's ${first}'s free swing check: ${link}${c.area === 'miami' ? ' Come see us in Hialeah anytime.' : ''}`)}` : '';
     return `<div class="card" id="c${c.id}" style="border-left:4px solid ${c.reply_key ? '#3fb27f' : '#e0a03a'}">
 <div class="row" style="justify-content:space-between;gap:10px"><h2 style="margin:0">${esc(c.athlete)}</h2><span class="pill${c.reply_key ? ' active' : ''}">${c.reply_key ? 'Replied ✓' : 'To reply'}</span></div>
+<p style="margin:8px 0 0"><span class="pill${c.area === 'miami' ? ' active' : ''}">${c.area === 'miami' ? '📍 Miami · invite in person' : c.area === 'outside' ? '🌎 Online route' : 'Location not given'}</span>${c.city ? ` <span class="muted">${esc(c.city)}</span>` : ''}</p>
 <p class="muted" style="margin:6px 0 10px">${[c.age ? `Age ${c.age}` : '', esc(c.level || ''), when(c.created_at)].filter(Boolean).join(' · ')}<br>${esc(c.name)} · <a href="tel:${esc(c.phone_digits)}">${esc(phoneShow(c.phone))}</a>${c.email ? ` · ${esc(c.email)}` : ''}${c.athlete_id ? ` · <a href="/coach/athletes/${c.athlete_id}">CRM contact</a>` : ''}</p>
 ${c.note ? `<p><b>They asked:</b> ${esc(c.note)}</p>` : ''}
 <div class="vv2"><video controls playsinline preload="metadata" src="/coach/swing-checks/${c.id}/video#t=0.1"></video></div>

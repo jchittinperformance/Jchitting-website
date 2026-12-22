@@ -6,6 +6,7 @@ import { speedCard } from './perf.js';
 import { assistantPage } from './assistant.js';
 import { coachVideosCard, uploadVideo, deleteVideo } from './videos.js';
 import { deleteAthlete } from './antispam.js';
+import { progressTab } from './progress.js';
 import { contactsPage, crmCard, saveCrm, addPage, saveNew, importPage, startImport, previewImport, finishImport, exportCsv, phoneShow } from './crm.js';
 import { avatar, photoScript, photoRemove } from './photos.js';
 import { planEditor, savePlan, screenPage, importDailyPlan, todoPage, todoSections } from './weekplan.js';
@@ -376,6 +377,7 @@ ${await athletePayments(db, { ...a, _openPay: openPay })}` : '';
 
   return P({ title: a.name, active: '/coach/athletes', body: UI_CSS + COACH_UI_CSS + header + tabsShell(`c${a.id}`, [
     { id: 'overview', label: 'Overview', html: overview, dot: S.flagCount > 0 },
+    { id: 'progress', label: 'Progress', html: await progressTab(db, a, { report: true, perf: true, videos: true }) },
     { id: 'notes', label: 'Notes', html: notesTab },
     { id: 'report', label: 'Goals & grades', html: S.reportHtml, dot: S.needsGrades },
     { id: 'data', label: 'Data', html: S.dataHtml },

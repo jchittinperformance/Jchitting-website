@@ -1,3 +1,4 @@
+import { progressTab } from './progress.js';
 import { trapFields, checkSignup, noteSignup, looksLikeSpam } from './antispam.js';
 import { parentPlanCard } from './weekplan.js';
 import { videosFor, videoGrid } from './videos.js';
@@ -415,6 +416,7 @@ ${a.cancel_at || cashMember ? '' : `<form class="inline" method="post" action="/
   const rs = await rescheduleTab(db, a);
   return UI_CSS + hero + tabsShell(`a${a.id}`, [
     { id: 'home', label: 'Home', html: home.trim() || '<div class="card"><p class="muted" style="margin:0">Nothing here yet.</p></div>' },
+    { id: 'progress', label: 'Progress', html: await progressTab(db, a, { report, perf, videos: showVideos }) },
     { id: 'training', label: a.online ? 'Online' : 'Training', html: training },
     { id: 'report', label: 'Report', html: reportTab },
     { id: 'data', label: 'Data', html: dataTab },

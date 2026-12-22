@@ -1,5 +1,6 @@
 // Online training: Online Swing Assessment ($99 one time), JC College Tracker ($79/month, no calls) and Online Pro ($179/month)
 // Videos are sent as links; reviews come back as coach notes; messages, routine, hitting and game logs.
+import { parentSendCard, coachSubsHtml, swingChecksCount } from './swings.js';
 import { one, all, run } from './db.js';
 import { emailOwner, who } from './mail.js';
 import { esc, redirect } from './html.js';
@@ -65,17 +66,7 @@ ${pro ? `<div class="row" style="margin-top:14px">${a.online === 'pro' ? `<a cla
     ? `<div style="white-space:normal">${para(a.routine)}</div><p class="muted" style="font-size:14px;margin-bottom:0">Updated ${a.routine_updated ? esc(formatDate(a.routine_updated, { month: 'long', day: 'numeric' })) : ''}</p>`
     : '<p class="muted" style="margin:0">Your coach will post your routine here after reviewing your swing.</p>'}</div>`;
 
-  const send = `<div class="card"><h2>Send a swing video</h2>
-${canSend ? `<details${subs.length ? '' : ' open'}><summary style="font-weight:600;cursor:pointer">How to film</summary><ul class="muted" style="padding-left:18px">
-<li>Film from the side (open side) and from behind or in front.</li><li>Phone horizontal, whole body in the frame, good light.</li>
-<li>3–5 swings per video, at game speed.</li><li>Paste a YouTube (unlisted), Google Drive or iCloud link.</li></ul></details>
-<form method="post" action="/portal/athletes/${a.id}/video">
-<label for="video_url">Video link</label><input id="video_url" name="video_url" type="url" placeholder="https://" required>
-<label for="vnote">Anything we should know? (optional)</label><textarea id="vnote" name="note" placeholder="Tee work, front toss, live pitching, a game at-bat…"></textarea>
-<div style="margin-top:14px"><button class="btn">Send video</button></div></form>`
-    : `<p class="muted">Your Swing Assessment includes ${BLUEPRINT_VIDEOS} videos. Upgrade to Online Pro to send a new video every week.</p>`}
-${subs.length ? `<h3 style="margin-top:20px">Sent videos</h3>${subs.map((s) => `<div style="${row}"><span><b>${when(s.created_at)}</b> <span class="muted">${esc(s.note || '')}</span></span><span class="row" style="gap:8px">${s.reviewed_at ? '<span class="pill active">Reviewed ✓</span>' : '<span class="pill single">Waiting for review</span>'}<a class="btn small ghost" href="${esc(s.video_url)}" target="_blank" rel="noopener">Watch</a></span></div>`).join('')}
-<p class="muted" style="font-size:14px">Your coach's review shows up in Coach notes and Videos below.</p>` : ''}</div>`;
+  const send = parentSendCard(a, subs, canSend);
 
   const chat = `<div class="card"><h2>Messages</h2>
 <div style="display:flex;flex-direction:column;gap:10px;max-height:420px;overflow:auto;margin-bottom:12px">${msgs.slice().reverse().map((m) => `<div style="align-self:${m.from_coach ? 'flex-start' : 'flex-end'};max-width:85%;background:${m.from_coach ? '#0f2a33' : '#1a1f25'};border:1px solid ${m.from_coach ? '#235563' : '#2a323b'};border-radius:12px;padding:10px 12px">
@@ -215,8 +206,7 @@ export async function coachOnlineCard(db, a, isOwner = true) {
 <h3 style="margin-top:20px">Routine</h3>
 <form method="post" action="/coach/athletes/${a.id}/routine"><textarea name="routine" rows="8" placeholder="Daily plan: drills, reps, focus points…">${esc(a.routine || '')}</textarea><div style="margin-top:10px"><button class="btn small">Save routine</button></div></form>
 <h3 style="margin-top:20px">Videos sent</h3>
-${subs.map((s) => `<div style="${row}"><span><b>${when(s.created_at)}</b> <span class="muted">${esc(s.note || '')}</span></span><span class="row" style="gap:8px"><a class="btn small ghost" href="${esc(s.video_url)}" target="_blank" rel="noopener">Watch</a>${s.reviewed_at ? '<span class="pill active">Reviewed</span>' : `<form class="inline" method="post" action="/coach/submissions/${s.id}/reviewed"><button class="btn small">Mark reviewed</button></form>`}</span></div>`).join('') || '<p class="muted">No videos yet.</p>'}
-<p class="muted" style="font-size:14px">Post your review with "Add session note" below, with your voice-over video link.</p>
+${subs.length ? coachSubsHtml(subs) : '<p class="muted">No videos yet.</p>'}
 <h3 style="margin-top:20px">Messages</h3>
 <div style="display:flex;flex-direction:column;gap:10px;max-height:420px;overflow:auto;margin-bottom:12px">${msgs.slice().reverse().map((m) => `<div style="align-self:${m.from_coach ? 'flex-end' : 'flex-start'};max-width:85%;background:${m.from_coach ? '#0f2a33' : '#1a1f25'};border:1px solid ${m.from_coach ? '#235563' : '#2a323b'};border-radius:12px;padding:10px 12px"><div class="muted" style="font-size:12px">${esc(m.author || '')} · ${when(m.created_at)}</div><div>${para(m.body)}</div></div>`).join('') || '<p class="muted" style="margin:0">No messages yet.</p>'}</div>
 <form method="post" action="/coach/athletes/${a.id}/reply"><textarea name="body" placeholder="Reply…" required maxlength="2000"></textarea><div style="margin-top:10px"><button class="btn small">Send reply</button></div></form>
@@ -254,6 +244,7 @@ export async function onlineCounts(db) {
 }
 
 export async function coachOnlinePage(db, P) {
+  const checks = await swingChecksCount(db);
   const queue = await all(db, 'SELECT s.*, a.name FROM submissions s JOIN athletes a ON a.id = s.athlete_id WHERE s.reviewed_at IS NULL ORDER BY s.id');
   const unread = await all(db, 'SELECT a.id, a.name, COUNT(*) AS n, MAX(m.created_at) AS last FROM messages m JOIN athletes a ON a.id = m.athlete_id WHERE m.from_coach = 0 AND m.read_by_coach = 0 GROUP BY a.id ORDER BY last');
   const athletes = await all(db, `SELECT a.*, u.name AS parent, u.phone,
@@ -294,6 +285,7 @@ ${flags.length ? `<div class="trk-flags">${flags.map((f) => `<span>${esc(f)}</sp
 <h1>Online training</h1>
 <div class="grid">
 <div class="card"><div class="stat">${queue.length}</div><div class="muted">Videos to review</div></div>
+<a class="card" href="/coach/swing-checks" style="display:block;border-color:#1f4a5c"><div class="stat">${checks}</div><div class="muted">Free swing checks to reply →</div></a>
 <div class="card"><div class="stat">${unread.length}</div><div class="muted">New messages</div></div>
 <div class="card"><div class="stat">${count('track')}</div><div class="muted">JC College Tracker · $${(count('track') * ONLINE.track.price).toLocaleString()}/mo</div></div>
 <div class="card"><div class="stat">${count('pro')}</div><div class="muted">Online Pro · $${(count('pro') * ONLINE.pro.price).toLocaleString()}/mo</div></div>

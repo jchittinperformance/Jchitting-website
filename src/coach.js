@@ -7,6 +7,7 @@ import { assistantPage } from './assistant.js';
 import { coachVideosCard, uploadVideo, deleteVideo } from './videos.js';
 import { deleteAthlete } from './antispam.js';
 import { progressTab } from './progress.js';
+import { coachReplyUpload, handleCoachChecks } from './swings.js';
 import { contactsPage, crmCard, saveCrm, addPage, saveNew, importPage, startImport, previewImport, finishImport, exportCsv, phoneShow } from './crm.js';
 import { avatar, photoScript, photoRemove } from './photos.js';
 import { planEditor, savePlan, screenPage, importDailyPlan, todoPage, todoSections } from './weekplan.js';
@@ -90,6 +91,8 @@ async function handleCoachInner(request, env, url, user) {
     if (cm && method === 'POST') return saveCrm(db, +cm[1], await request.formData());
   }
   if (path === '/coach/online' && method === 'GET') return coachOnlinePage(db, P);
+  { const rm = path.match(/^\/coach\/submissions\/(\d+)\/reply$/); if (rm && method === 'PUT') return coachReplyUpload(env, db, request, +rm[1], user); }
+  if (path === '/coach/swing-checks' || path.startsWith('/coach/swing-checks/')) { const r = await handleCoachChecks(env, db, request, path, P, user, isOwner, env.SITE_URL || url.origin); if (r) return r; }
   if (path === '/coach/quick' && method === 'GET') return quickNotePage(db, P, q);
   if (path === '/coach/tests' && method === 'GET') return testDayPage(db, P, q);
   if (path === '/coach/grades' && method === 'GET') return gradesPage(db, P);

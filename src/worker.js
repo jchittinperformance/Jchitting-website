@@ -5,6 +5,7 @@ import { currentUser } from './auth.js';
 import { handleParent } from './parent.js';
 import { streamVideo } from './videos.js';
 import { handlePhoto } from './photos.js';
+import { parentSwingUpload, streamSwing, handleSwingCheck } from './swings.js';
 import { handleCoach, calendarFeed } from './coach.js';
 import { handleWebhook } from './payments.js';
 import { setMail } from './mail.js';
@@ -62,6 +63,14 @@ const app = {
       if (vm) return user ? streamVideo(env, env.DB, request, +vm[1], user, !!user.is_coach) : new Response('Log in to watch', { status: 401 });
       const phm = p.match(/^\/portal\/athletes\/(\d+)\/photo(\/delete)?$/);
       if (phm) return user ? handlePhoto(env, env.DB, request, +phm[1], user, !!phm[2]) : new Response('Log in first', { status: 401 });
+      const sup = p.match(/^\/portal\/athletes\/(\d+)\/swing$/);
+      if (sup && request.method === 'PUT') return user ? parentSwingUpload(env, env.DB, request, +sup[1], user) : new Response('{"error":"Log in first."}', { status: 401 });
+      const ssm = p.match(/^\/portal\/swings\/(\d+)$/);
+      if (ssm) return streamSwing(env, env.DB, request, +ssm[1], user);
+      if (p === '/portal/swing-check' || p.startsWith('/portal/swing-check/')) {
+        const res = await handleSwingCheck(request, env, url, user);
+        return /\/video$/.test(p) ? res : localize(res, langOf(request) || user?.lang || 'en', p + url.search);
+      }
       if (p === '/coach' || p.startsWith('/coach/')) return handleCoach(request, env, url, user);
       if (p === '/portal/lang') {
         const l = url.searchParams.get('l') === 'es' ? 'es' : 'en';

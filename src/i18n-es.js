@@ -2,6 +2,7 @@
 // Coach pages are not translated. Names, notes and plans typed by coaches are left as written.
 
 export const EXACT = {
+  "Tap a dot or a date to see that day.": "Toca un punto o una fecha para ver ese día.", "After the first test or report card, the numbers show up here by date.": "Después de la primera prueba o reporte, los números aparecen aquí por fecha.",
   "Tap a date": "Toca una fecha", "Session / note": "Sesión / nota", "Test": "Prueba", "Test results": "Resultados de la prueba", "Coach note": "Nota del coach", "✓ Session attended": "✓ Asistió a la sesión", "Nothing recorded this day.": "Nada registrado este día.", "Sessions per month": "Sesiones por mes", "Report card average": "Promedio del reporte", "Performance · Rapsodo": "Rendimiento · Rapsodo", "Performance · Blast": "Rendimiento · Blast", "Choose a stat": "Elige una estadística", "One result so far. The line starts with the next one.": "Un resultado por ahora. La línea empieza con el próximo.", "After the first session, every note, test and report card shows up here by date.": "Después de la primera sesión, cada nota, prueba y reporte aparece aquí por fecha.",
   // Layout, login, sign-up
   'Log in': 'Entrar', 'Log out': 'Salir', 'Athlete portal': 'Portal del atleta',

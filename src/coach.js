@@ -5,6 +5,7 @@ import { auditStart, changeLogCard } from './audit.js';
 import { speedCard } from './perf.js';
 import { assistantPage } from './assistant.js';
 import { coachVideosCard, uploadVideo, deleteVideo } from './videos.js';
+import { deleteAthlete } from './antispam.js';
 import { contactsPage, crmCard, saveCrm, addPage, saveNew, importPage, startImport, previewImport, finishImport, exportCsv, phoneShow } from './crm.js';
 import { planEditor, savePlan, screenPage, importDailyPlan, todoPage, todoSections } from './weekplan.js';
 import { spotsOf, spotsText, spotState, spotFill, spotPicker, saveSpots, dropHomeSpots, slotOpened } from './spots.js';
@@ -76,6 +77,13 @@ async function handleCoachInner(request, env, url, user) {
     if (path === '/coach/athletes/import') return method === 'POST' ? startImport(db, P, request, user.email) : importPage(P, error || '');
     const im = path.match(/^\/coach\/athletes\/import\/(\d+)$/);
     if (im) return method === 'POST' ? finishImport(db, +im[1], await request.formData()) : previewImport(db, P, +im[1]);
+    const dm = path.match(/^\/coach\/athletes\/(\d+)\/delete$/);
+    if (dm && method === 'POST') {
+      const f = await request.formData();
+      if (f.get('confirm') !== 'DELETE') return redirect(`/coach/athletes/${dm[1]}?err=${encodeURIComponent('Type DELETE to confirm.')}`);
+      const r = await deleteAthlete(env, db, +dm[1]);
+      return r.error ? redirect(`/coach/athletes/${dm[1]}?err=${encodeURIComponent(r.error)}`) : redirect(`/coach/athletes?msg=${encodeURIComponent(`${r.name} was deleted${r.account ? ', with their parent account' : ''}.`)}`);
+    }
     const cm = path.match(/^\/coach\/athletes\/(\d+)\/crm$/);
     if (cm && method === 'POST') return saveCrm(db, +cm[1], await request.formData());
   }
@@ -353,6 +361,9 @@ ${notes[0] ? `<button class="jump" data-go="notes"><div><b>Last note · ${format
 
   const account = isOwner ? `${a.parent_id ? `<div class="card"><h2>Parent</h2><div class="sumrow"><b>${esc(a.parent)}</b><span><a href="sms:${esc(a.contact_phone)}">Text</a> · <a href="tel:${esc(a.contact_phone)}">Call</a></span></div><div class="sumrow"><span class="muted">${esc(a.contact_phone)}</span><a href="mailto:${esc(a.email)}">${esc(a.email)}</a></div>${a.heard_from ? `<p class="muted" style="font-size:13px;margin:8px 0 0">Heard about us: ${esc(a.heard_from)}${a.dob ? ` · Born ${esc(a.dob)}` : ''}</p>` : ''}</div>` : `<div class="card"><h2>Family</h2><p class="muted" style="margin:0">No portal account yet. ${a.contact_phone ? `<a href="sms:${esc(a.contact_phone)}">Text</a> · <a href="tel:${esc(a.contact_phone)}">Call</a> ${esc(a.contact_phone)}` : 'Add a phone below.'}</p></div>`}
 ${crmCard(a, `/coach/athletes/${a.id}`)}
+<details class="card" style="border-color:#4a1f1f"><summary style="cursor:pointer;color:#e57373;font-weight:600">Delete athlete</summary>
+<p class="muted" style="font-size:14px">For spam or test sign-ups. Deletes ${esc(a.name)} and all their sessions, notes and videos${a.parent_id ? ', and the parent account if it has no other athletes' : ''}. This can't be undone. Athletes with payment history can't be deleted; set them to Inactive instead.</p>
+<form method="post" action="/coach/athletes/${a.id}/delete" onsubmit="return confirm('Delete this athlete for good? This cannot be undone.')"><label>Type DELETE to confirm</label><input name="confirm" autocomplete="off" placeholder="DELETE" style="max-width:200px"><div style="margin-top:10px"><button class="btn small" style="background:#b3261e;border-color:#b3261e;color:#fff">Delete for good</button></div></form></details>
 <div class="card"><h2>Plan &amp; status</h2><div class="sumrow"><span>${a.plan ? `${a.plan} sessions / month${a.cancel_at ? ` · ends ${esc(a.cancel_at)}` : ''}` : 'No plan'}</span><span class="muted">${bal.total} left to book</span></div>
 <div class="sumrow"><span>Home spot</span><span>${(await spotsOf(db, a.id)).length ? esc(spotsText(await spotsOf(db, a.id))) : '<span class="muted">None yet</span>'} · <a href="/coach/athletes/${a.id}/spot">${(await spotsOf(db, a.id)).length ? 'Change' : 'Set'}</a></span></div>
 <form method="post" action="/coach/athletes/${a.id}/credit" onsubmit="return confirm('Add 1 single session (paid in cash)?')" style="margin:10px 0"><button class="btn small ghost">+1 session (paid in person)</button></form>

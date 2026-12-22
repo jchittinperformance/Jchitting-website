@@ -116,7 +116,9 @@ export const EXACT = {
   'No active plan to cancel.': 'No hay plan activo para cancelar.',
   "Your plan is cancelled and won't renew. You can use your sessions until the end of the month.": 'Tu plan está cancelado y no se renovará. Puedes usar tus sesiones hasta fin de mes.',
   'Cancelled after the 25th, so next month is still charged. Your plan ends after next month.': 'Se canceló después del 25, así que el próximo mes sí se cobra. Tu plan termina después del próximo mes.',
-  'Athlete not found.': 'No encontramos al atleta.', 'Something went wrong.': 'Algo salió mal.', 'Saved': 'Guardado', 'Declined': 'Rechazado',
+  'Athlete not found.': 'No encontramos al atleta.',
+  'Something went wrong. Please try again.': 'Algo salió mal. Intenta otra vez.', 'Names can only have letters. Please remove any links or web addresses.': 'Los nombres solo pueden tener letras. Quita cualquier link o dirección web.',
+  'Please enter a real phone number, like (305) 555-0142.': 'Escribe un número de teléfono real, como (305) 555-0142.', 'Too many sign-ups from this connection. Please wait an hour, or text us at (786) 580-8385.': 'Demasiadas inscripciones desde esta conexión. Espera una hora o escríbenos al (786) 580-8385.', 'Leave this empty': 'Deja esto vacío', 'Something went wrong.': 'Algo salió mal.', 'Saved': 'Guardado', 'Declined': 'Rechazado',
 
   // Notes, report card, data
   'Worked on:': 'Trabajó:', 'Cues:': 'Claves:', 'Homework:': 'Tarea:', 'Watch video': 'Ver video', 'Swing blueprint': 'Evaluación del swing',

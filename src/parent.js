@@ -1,3 +1,4 @@
+import { trapFields, checkSignup, noteSignup, looksLikeSpam } from './antispam.js';
 import { parentPlanCard } from './weekplan.js';
 import { videosFor, videoGrid } from './videos.js';
 // Parent portal: sign up, log in, athletes, plans, booking, notes
@@ -80,6 +81,10 @@ export async function handleParent(request, env, url, user) {
     const data = { name: String(f.get('name') || '').trim(), email: String(f.get('email') || '').trim().toLowerCase(), phone: String(f.get('phone') || '').trim(), password: String(f.get('password') || ''),
       heard: HEARD.includes(String(f.get('heard'))) ? String(f.get('heard')) : null, agreed: f.get('agree') === 'yes', ath: readAthlete(f) };
     data.athlete = data.ath.name;
+    if (!f.get('coach_form')) { // bot protection (public parent sign-up)
+      const bad = await checkSignup(db, request, f, [data.name, data.athlete, data.email.split('@')[0]], data.phone);
+      if (bad) return signupPage(bad.quiet ? 'Something went wrong. Please try again.' : bad.msg, bad.quiet ? {} : data);
+    }
     if (String(f.get('password2') || '') !== data.password) return f.get('coach_form') ? coachSignupPage('The passwords don\'t match. Please type them again.', data) : signupPage('The passwords don\'t match. Please type them again.', data);
     const coachSignup = String(env.COACH_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).includes(data.email);
     if (f.get('coach_form') && (!coachSignup || !data.name || data.password.length < 8)) return coachSignupPage(coachSignup ? 'Please fill in your name and a password of at least 8 characters.' : 'Coach accounts are created by JC from the coach page.', data);
@@ -91,6 +96,7 @@ export async function handleParent(request, env, url, user) {
     const id = await createUser(db, data, coachEmails);
     await run(db, "UPDATE users SET heard_from = ?, agreed_at = CASE WHEN ? THEN datetime('now') ELSE NULL END WHERE id = ?", data.heard, data.agreed ? 1 : 0, id);
     if (data.athlete) await insertAthlete(db, id, data.ath);
+    await noteSignup(db, request);
     if (!coachEmails.includes(data.email)) { const nid = data.athlete ? (await one(db, 'SELECT MAX(id) AS id FROM athletes WHERE parent_id = ?', id)).id : null; emailOwner(`New account: ${data.name}${data.athlete ? ' · ' + data.athlete : ''}`, 'New parent account', [['Parent', data.name], ['Email', data.email], ['Phone', data.phone], ['Athlete', data.athlete], ['Level', data.ath?.level], ['Age', data.ath?.age], ['Heard about us', data.heard]], nid ? `/coach/athletes/${nid}` : '/coach/athletes', 'Open athlete'); }
     return redirect(coachEmails.includes(data.email) ? '/coach' : '/portal?msg=' + encodeURIComponent(`Welcome! ${data.athlete} is signed up. Choose a plan to get started.`), await startSession(db, id));
   }
@@ -108,6 +114,7 @@ export async function handleParent(request, env, url, user) {
       const f = await request.formData();
       const ath = readAthlete(f);
       if (!ath.name) return addAthletePage(user, 'Please enter your athlete\'s name.');
+      if (looksLikeSpam(ath.name)) return addAthletePage(user, 'Names can only have letters. Please remove any links or web addresses.');
       await insertAthlete(db, user.id, ath);
       { const nid = (await one(db, 'SELECT MAX(id) AS id FROM athletes WHERE parent_id = ?', user.id)).id; emailOwner(`New athlete: ${ath.name}`, 'New athlete added', [['Athlete', ath.name], ['Level', ath.level], ['Age', ath.age], ['Parent', user.name], ['Email', user.email], ['Phone', user.phone]], `/coach/athletes/${nid}`, 'Open athlete'); }
       return redirect('/portal?msg=' + encodeURIComponent(`${ath.name} was added. Choose a plan or a single session to get started.`));
@@ -205,7 +212,7 @@ function signupPage(error, d = {}) {
   return page({ title: 'Create account', error, body: `
 <div style="max-width:520px;margin:0 auto">
 <h1>Sign up your athlete</h1><p class="muted">Takes about a minute. You can add more athletes later.</p>
-<form class="card" method="post" action="/portal/signup">
+<form class="card" method="post" action="/portal/signup" style="position:relative">${trapFields()}
 <h3>Athlete</h3>
 ${athleteFields(d.ath || {})}
 <h3 style="margin-top:28px">Parent or guardian</h3>

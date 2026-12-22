@@ -286,6 +286,8 @@ const MIGRATIONS = [
   'ALTER TABLE athletes ADD COLUMN source TEXT',
   'CREATE INDEX IF NOT EXISTS athletes_phone ON athletes(phone_digits)',
   'CREATE INDEX IF NOT EXISTS athletes_crm ON athletes(facility, tier, membership)',
+  `CREATE TABLE IF NOT EXISTS signup_ips (ip TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  'CREATE INDEX IF NOT EXISTS signup_ips_ip ON signup_ips(ip, at)',
   `CREATE TABLE IF NOT EXISTS crm_imports (id INTEGER PRIMARY KEY AUTOINCREMENT, file TEXT, rows TEXT NOT NULL, created_by TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
 ];
 

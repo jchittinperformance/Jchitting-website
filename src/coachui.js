@@ -104,4 +104,4 @@ ${metricsSnap.length ? `<div class="card"><div class="hd"><h2>Numbers</h2><butto
 }
 
 // Families who chose Spanish reports: coaches write goals, comments and notes in Spanish
-export const ES_NOTE = '<div class="alert" style="background:#2a1f0a;border:1px solid #6b4e12;color:#f2c14e;border-radius:10px;padding:10px 12px;margin:8px 0 12px;font-size:14px"><b>🇪🇸 This family reads reports in Spanish.</b> Write goals, comments and notes in Spanish.</div>';
+export const ES_NOTE = '<div class="alert" style="background:#2a1f0a;border:1px solid #6b4e12;color:#f2c14e;border-radius:10px;padding:10px 12px;margin:8px 0 12px;font-size:14px"><b>This family reads reports in Spanish.</b> Write goals, comments and notes in Spanish.</div>';

@@ -37,7 +37,6 @@
 "Every level": "Todos los niveles",
 "Our philosophy": "Nuestra filosofía",
 "Every hitter is different": "Cada bateador es diferente",
-"Every swing is its own blueprint. We learn how each hitter learns (words, showing or hands-on) and build the plan around it.": "Cada swing es único. Aprendemos cómo aprende cada bateador (con palabras, mostrándole o guiándolo con las manos) y armamos el plan alrededor de eso.",
 "Six principles guide every session.": "Seis principios guían cada sesión.",
 "Timing|Hands|Trust it|Confidence|Adjust|Learn": "Timing|Manos|Confía|Confianza|Ajusta|Aprende",
 "On time to attack": "On time to attack",
@@ -55,7 +54,6 @@
 "Training is never random": "El entrenamiento nunca es al azar",
 "Blueprint|Plan|Logged|Report": "Evaluación|Plan|Registro|Reporte",
 "First session: swing blueprint": "Primera sesión: evaluación del swing",
-"We study the swing and how the athlete learns.": "Estudiamos el swing y cómo aprende el atleta.",
 "Individual monthly plan": "Plan mensual individual",
 "Drills and focus points, updated as they improve.": "Ejercicios y puntos de enfoque, actualizados según mejora.",
 "Every session logged": "Cada sesión registrada",
@@ -391,5 +389,7 @@
 "that parents add in the athlete portal are private too: only your family and our coaches see them.": "que los representantes agregan en el portal del atleta también son privadas: solo las ven tu familia y nuestros coaches.",
 "Free swing check": "Evaluación gratis del swing",
 "Not sure yet? Send one swing and JC replies with a short video: the first thing he'd fix.": "¿Todavía no sabes? Manda un swing y JC te responde con un video corto: lo primero que corregiría.",
-"Send my swing": "Mandar mi swing"
+"Send my swing": "Mandar mi swing",
+"Every swing is its own blueprint, so every plan is built around the hitter.": "Cada swing es único, por eso cada plan se arma alrededor del bateador.",
+"We study the swing and build the plan around it.": "Estudiamos el swing y armamos el plan alrededor de él."
 }

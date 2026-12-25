@@ -70,7 +70,7 @@ ${flags.map((f) => `<div class="sumrow"><span><b>${esc(f.kind)}</b>${f.note ? ` 
   // ---- Report: goals + tap grades (pre-filled from last month)
   const pre = grades || last;
   const fromLast = !grades && last;
-  const reportHtml = `<div class="card"><h2>Goals · ${monthName(period)}</h2>${hasReport(a) ? '' : '<p class="muted" style="font-size:14px">No report card add-on: the family doesn\'t see goals and grades.</p>'}
+  const reportHtml = `<div class="card"><h2>Goals · ${monthName(period)}</h2>${a.report_lang === 'es' ? ES_NOTE : ''}${hasReport(a) ? '' : '<p class="muted" style="font-size:14px">No report card add-on: the family doesn\'t see goals and grades.</p>'}
 ${goals.length ? `<div class="goalbar">${track(goalsDone / goals.length)}<b>${goalsDone}/${goals.length}</b></div>` : ''}
 ${goals.map((g) => `<div class="sumrow" style="align-items:center"><span>${g.done ? '✓ ' : ''}${esc(g.text)}</span><span class="row" style="gap:6px;flex-wrap:nowrap">${g.done ? '<span class="pill active">Done</span>' : `<form class="inline" method="post" action="/coach/goals/${g.id}/done"><button class="btn small">✓</button></form>`}<form class="inline" method="post" action="/coach/goals/${g.id}/delete"><button class="btn small ghost" aria-label="Remove goal">✕</button></form></span></div>`).join('') || '<p class="muted">Set 2–3 goals for this month. Tap one below.</p>'}
 ${goals.length < 5 ? `<form method="post" action="/coach/athletes/${a.id}/goal" style="margin-top:10px">${ideas(GOAL_IDEAS.filter((t) => !goals.some((g) => g.text === t)).slice(0, 6), `goal-${a.id}`)}<div class="row"><input id="goal-${a.id}" name="text" maxlength="200" placeholder="Or type a goal" style="flex:1;min-width:180px" required><button class="btn small">Add goal</button></div></form>` : ''}</div>
@@ -101,3 +101,6 @@ ${metricsSnap.length ? `<div class="card"><div class="hd"><h2>Numbers</h2><butto
 
   return { flagsHtml, bpHtml, reportHtml, dataHtml, snapshot, flagCount: flags.length, needsBlueprint: !bp, needsGrades: !grades && hasReport(a) };
 }
+
+// Families who chose Spanish reports: coaches write goals, comments and notes in Spanish
+export const ES_NOTE = '<div class="alert" style="background:#2a1f0a;border:1px solid #6b4e12;color:#f2c14e;border-radius:10px;padding:10px 12px;margin:8px 0 12px;font-size:14px"><b>🇪🇸 This family reads reports in Spanish.</b> Write goals, comments and notes in Spanish.</div>';

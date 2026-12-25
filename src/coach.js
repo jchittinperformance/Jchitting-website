@@ -21,7 +21,7 @@ import { cancelBooking } from './parent.js';
 import { businessPage, athletePayments } from './business.js';
 import { recordAndApply, pendingList, requestAction } from './cash.js';
 import { coachToolsAction, todayLists } from './coaching.js';
-import { coachSections, COACH_UI_CSS } from './coachui.js';
+import { coachSections, COACH_UI_CSS, ES_NOTE } from './coachui.js';
 import { UI_CSS, UI_JS, tabsShell } from './parentui.js';
 import { coachAddonPills } from './addons.js';
 import { quickNotePage, saveQuickNote, testDayPage, saveTestDay, gradesPage, saveGrades, quickSettingsCard, saveQuickSettings, templatePicker } from './quick.js';
@@ -315,7 +315,7 @@ ${rows.map((a) => {
 }
 
 async function athleteDetail(db, P, id, isOwner, openPay = false, env = {}) {
-  const a = await one(db, 'SELECT a.*, u.name AS parent, u.phone AS parent_phone, u.email, u.heard_from FROM athletes a LEFT JOIN users u ON u.id = a.parent_id WHERE a.id = ?', id);
+  const a = await one(db, 'SELECT a.*, u.name AS parent, u.phone AS parent_phone, u.email, u.heard_from, u.report_lang FROM athletes a LEFT JOIN users u ON u.id = a.parent_id WHERE a.id = ?', id);
   if (a) a.contact_phone = a.parent_phone || a.phone || '';
   if (!a) return redirect('/coach/athletes');
   const [bal, bookings, notes, doneRow, S] = await Promise.all([
@@ -349,7 +349,7 @@ ${notes[0] ? `<button class="jump" data-go="notes"><div><b>Last note · ${format
 <div style="margin-top:14px">${S.flagsHtml}</div>`;
 
   const vidCard = await coachVideosCard(env, db, a);
-  const notesTab = `<a class="btn" style="width:100%;text-align:center;margin-bottom:12px" href="${noteHref}">✓ Quick session note</a>${vidCard}
+  const notesTab = `${a.report_lang === 'es' ? ES_NOTE : ''}<a class="btn" style="width:100%;text-align:center;margin-bottom:12px" href="${noteHref}">✓ Quick session note</a>${vidCard}
 <details class="card"><summary style="cursor:pointer;font-weight:600">${a.online ? 'Full note or video review' : 'Write a full note instead'}</summary>
 <form method="post" action="/coach/athletes/${a.id}/note">${todays ? `<input type="hidden" name="booking_id" value="${todays.id}">` : ''}
 <label for="date">Date</label><input id="date" name="date" type="date" value="${today}">

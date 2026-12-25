@@ -40,6 +40,8 @@ const app = {
     const url = new URL(request.url);
     const p = url.pathname;
     const isApp = p === '/portal' || p.startsWith('/portal/') || p === '/coach' || p.startsWith('/coach/') || p.startsWith('/api/') || p.startsWith('/calendar/');
+    // The site is English only now: old Spanish links go to the English page
+    if (p === '/es' || p.startsWith('/es/')) return new Response(null, { status: 301, headers: { Location: p.startsWith('/es/policies') ? '/policies' : '/', 'Set-Cookie': langCookie('en') } });
     if (!isApp) return env.ASSETS.fetch(request);
 
     setMail(env, ctx);
@@ -73,7 +75,7 @@ const app = {
       }
       if (p === '/coach' || p.startsWith('/coach/')) return handleCoach(request, env, url, user);
       if (p === '/portal/lang') {
-        const l = url.searchParams.get('l') === 'es' ? 'es' : 'en';
+        const l = SPANISH && url.searchParams.get('l') === 'es' ? 'es' : 'en';
         const r = url.searchParams.get('r') || '/portal';
         if (user) await env.DB.prepare('UPDATE users SET lang = ? WHERE id = ?').bind(l, user.id).run();
         return new Response(null, { status: 303, headers: { Location: /^\/(?!\/)/.test(r) ? r : '/portal', 'Set-Cookie': langCookie(l) } });
@@ -91,9 +93,11 @@ const app = {
   },
 };
 // Parent pages in the language the parent picked (coach pages stay in English)
+const SPANISH = false; // turned off Dec 2026 (English only). Set to true to bring back the Spanish portal and switch.
 async function localize(res, lang, path) {
   if (!res || !(res.headers.get('Content-Type') || '').startsWith('text/html')) return res;
   let html = await res.text();
+  if (!SPANISH) return new Response(html.replace('<!--LANG-->', ''), res);
   if (lang === 'es') html = translateHtml(html);
   return new Response(langSwitch(html, lang, path), res);
 }

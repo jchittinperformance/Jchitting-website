@@ -1,4 +1,5 @@
 import { progressTab } from './progress.js';
+import { translateHtml } from './i18n.js';
 import { trapFields, checkSignup, noteSignup, looksLikeSpam } from './antispam.js';
 import { parentPlanCard } from './weekplan.js';
 import { videosFor, videoGrid } from './videos.js';
@@ -109,6 +110,14 @@ export async function handleParent(request, env, url, user) {
 
   // ---- Logged in
   if (path === '/portal') return dashboard(db, user, +(q.get('a') || 0), msg, err);
+  if (path === '/portal/report-lang' && request.method === 'POST') { // reports in English or Spanish (the rest of the site is English)
+    const f = await request.formData();
+    const l = f.get('l') === 'es' ? 'es' : 'en';
+    await run(db, 'UPDATE users SET report_lang = ? WHERE id = ?', l, user.id);
+    user.report_lang = l; // the login cache holds this same row
+    const aid = parseInt(f.get('a'), 10);
+    return redirect(`/portal${aid ? `?a=${aid}` : ''}#report`);
+  }
   if (path === '/portal/schedule') return schedulePage(db, user, +(q.get('a') || 0), +(q.get('w') || 0), msg, err);
 
   if (path === '/portal/athletes/new') {
@@ -263,10 +272,10 @@ async function dashboard(db, user, athleteId, flash, error) {
   const picker = athletes.length > 1 ? `<div class="row" style="margin:4px 0 16px">${athletes.map((x) => `<a class="btn small ${x.id === a.id ? '' : 'ghost'}" href="/portal?a=${x.id}">${esc(x.name.split(' ')[0])}</a>`).join('')}</div>` : '';
   return page({ title: 'My athletes', user, tabs: TABS, active: '/portal', flash, error, body: `
 <p class="muted" style="margin:0 0 4px">Hi, ${esc(user.name.split(' ')[0])}</p>
-${openedCard}${picker}${await athleteView(db, a)}` });
+${openedCard}${picker}${await athleteView(db, a, user)}` });
 }
 
-async function athleteView(db, a) {
+async function athleteView(db, a, user = {}) {
   const today = nowLocal().date;
   const period = currentPeriod();
   const first = a.name.split(' ')[0];
@@ -367,7 +376,14 @@ ${grades.comment ? `<div class="quote">${esc(grades.comment).replace(/\n/g, '<br
     ...(report && gradeRow(grades) ? { bars: AREAS.filter(([k]) => grades[k]).map(([k, l]) => [l, grades[k], GRADE[grades[k]]]) } : {}),
     ...(report && goals.length ? { goals: goals.map((g) => [g.text, g.done ? 1 : 0]) } : {}),
     ...(report && grades && grades.comment ? { q: grades.comment.slice(0, 240), by: grades.coach || 'Coach' } : {}) };
-  const reportTab = member || a.online === 'pro' || a.online === 'track' ? `<div class="card"><div class="hd"><div><h2>Monthly report</h2><div class="muted" style="font-size:14px">${monthName(period)}</div></div>${report ? shareBtn(reportShare) : ''}</div>${reportBody}</div>${member && !report ? reportUpsell(a) : ''}` : '';
+  let reportTab = member || a.online === 'pro' || a.online === 'track' ? `<div class="card"><div class="hd"><div><h2>Monthly report</h2><div class="muted" style="font-size:14px">${monthName(period)}</div></div>${report ? shareBtn(reportShare) : ''}</div>${reportBody}</div>${member && !report ? reportUpsell(a) : ''}` : '';
+  if (reportTab && report) {
+    const rl = user.report_lang;
+    const pick = (l, label, on) => `<form class="inline" method="post" action="/portal/report-lang"><input type="hidden" name="l" value="${l}"><input type="hidden" name="a" value="${a.id}"><button class="btn${on ? '' : ' ghost'} small">${label}</button></form>`;
+    const ask = !rl ? `<div class="card" style="border-color:#1f4a5c"><h3 style="margin:0 0 4px">Do you want your reports in English or Spanish?</h3><p class="muted" style="margin:0 0 12px;font-size:14px">¿Quieres los reportes en inglés o en español?</p><div class="row" style="gap:8px">${pick('en', 'English', false)}${pick('es', 'Español', false)}</div></div>` : '';
+    const body = rl === 'es' ? translateHtml(reportTab) : reportTab;
+    reportTab = ask + body + (rl ? `<p class="muted" style="font-size:13px;margin:4px 0 0">Report language: ${rl === 'es' ? 'Español' : 'English'} · ${pick(rl === 'es' ? 'en' : 'es', rl === 'es' ? 'Switch to English' : 'Cambiar a español', false).replace('class="btn ghost small"', 'style="background:none;border:0;padding:0;color:#60C9E7;font:inherit;text-decoration:underline;cursor:pointer"')}</p>` : '');
+  }
 
   // ---- Data
   let dataTab = '';

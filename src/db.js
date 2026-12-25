@@ -295,6 +295,7 @@ const MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS swing_checks (id INTEGER PRIMARY KEY AUTOINCREMENT, athlete TEXT NOT NULL, age INTEGER, level TEXT, name TEXT NOT NULL, phone TEXT, phone_digits TEXT, email TEXT,
     note TEXT, upload_token TEXT, video_key TEXT, video_type TEXT, athlete_id INTEGER, reply_key TEXT, reply_type TEXT, reply_note TEXT, reply_by TEXT, reply_token TEXT, replied_at TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  'ALTER TABLE users ADD COLUMN report_lang TEXT',
   'ALTER TABLE swing_checks ADD COLUMN area TEXT',
   'ALTER TABLE swing_checks ADD COLUMN city TEXT',
   'CREATE INDEX IF NOT EXISTS swing_checks_phone ON swing_checks(phone_digits)',

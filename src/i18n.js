@@ -14,7 +14,7 @@ export function tr(raw) {
   const s = dec(raw);
   if (Object.prototype.hasOwnProperty.call(EXACT, s)) return EXACT[s];
   const suffix = ' · JC Hitting Performance';
-  if (s.endsWith(suffix)) return tr(s.slice(0, -suffix.length)) + suffix;
+  if (s.endsWith(suffix)) { const head = tr(s.slice(0, -suffix.length)); return head == null ? null : head + suffix; }
   for (const [re, fn] of RULES) { const m = s.match(re); if (m) return fn(...m); }
   const d = dates(s);
   return d !== s ? d : null;
@@ -33,26 +33,31 @@ const ATTRS = /\b(placeholder|aria-label|title|alt)="([^"]*)"/g;
 const scripted = (s) => { for (const [a, b] of SCRIPT) s = s.split(a).join(b); return s; };
 
 export function translateHtml(html) {
-  let out = '', i = 0, skip = null;
+  let out = '', i = 0;
   const re = /<[^>]+>/g;
+  const low = html.toLowerCase();
   let m;
   while ((m = re.exec(html))) {
-    const text = html.slice(i, m.index);
-    out += skip ? (skip === 'script' ? scripted(text) : text) : seg(text, false);
+    out += seg(html.slice(i, m.index), false);
     let tag = m[0];
-    const low = tag.toLowerCase();
-    if (skip && low.startsWith('</' + skip)) skip = null;
-    else if (!skip) {
-      if (low.startsWith('<script')) skip = 'script';
-      else if (low.startsWith('<style')) skip = 'style';
-      tag = tag.replace(ATTRS, (a, k, v) => `${k}="${seg(v, true)}"`);
-      if (/^<(input|button)\b[^>]*type="(submit|button)"/i.test(tag)) tag = tag.replace(/\bvalue="([^"]*)"/, (a, v) => `value="${seg(v, true)}"`);
-      if (/\bon(click|submit)="/i.test(tag)) tag = scripted(tag);
+    const t = tag.toLowerCase();
+    // Script/style bodies: jump straight to the closing tag, so a "<" inside the code can't hide the rest of the page
+    const raw = t.startsWith('<script') ? 'script' : t.startsWith('<style') ? 'style' : null;
+    if (raw) {
+      const end = low.indexOf('</' + raw, re.lastIndex);
+      const stop = end < 0 ? html.length : end;
+      const body = html.slice(re.lastIndex, stop);
+      out += tag + (raw === 'script' ? scripted(body) : body);
+      i = stop; re.lastIndex = stop;
+      continue;
     }
+    tag = tag.replace(ATTRS, (a, k, v) => `${k}="${seg(v, true)}"`);
+    if (/^<(input|button)\b[^>]*type="(submit|button)"/i.test(tag)) tag = tag.replace(/\bvalue="([^"]*)"/, (a, v) => `value="${seg(v, true)}"`);
+    if (/\bon(click|submit)="/i.test(tag)) tag = scripted(tag);
     out += tag;
     i = re.lastIndex;
   }
-  out += skip ? html.slice(i) : seg(html.slice(i), false);
+  out += seg(html.slice(i), false);
   return out.replace('<html lang="en">', '<html lang="es">');
 }
 

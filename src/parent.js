@@ -394,11 +394,11 @@ ${showVideos && n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video
   if (member) {
     const cashMember = !a.stripe_subscription_id;
     const unpaid = cashMember && a.period !== currentPeriod();
-    planHtml = `<p><b>${a.plan}-session monthly plan</b> · $${a.plan * a.plan_rate}/month, ${cashMember ? 'paid by cash or Zelle before your first session of the month' : 'charged on the 1st'}.</p>
+    planHtml = `<p><b>${a.plan ? `${a.plan}-session monthly plan` : 'Monthly membership'}</b>${a.plan && a.plan_rate ? ` · $${a.plan * a.plan_rate}/month` : ''}, ${cashMember ? 'paid by cash or Zelle before your first session of the month' : 'charged on the 1st'}.</p>
 ${unpaid ? `<div class="alert err">Payment not confirmed yet. Pay by cash or Zelle below; you can book once it's confirmed.</div>` : ''}
 ${unpaid ? '' : `<div class="goalbar">${track(allowed ? (allowed - bal.planLeft) / allowed : 0)}<span class="muted" style="white-space:nowrap;font-size:14px">${bal.planLeft} of ${allowed} left</span></div>`}
 ${a.cancel_at ? `<p class="muted">Your plan ends on ${esc(a.cancel_at)}.</p>` : ''}
-<div class="row"><form class="inline" method="post" action="/portal/athletes/${a.id}/extra"><button class="btn ghost">Add extra session · $${a.plan_rate}</button></form>
+<div class="row">${a.plan_rate ? `<form class="inline" method="post" action="/portal/athletes/${a.id}/extra"><button class="btn ghost">Add extra session · $${a.plan_rate}</button></form>` : ''}
 ${a.cancel_at || cashMember ? '' : `<form class="inline" method="post" action="/portal/athletes/${a.id}/cancel-plan" onsubmit="return confirm('Cancel the monthly plan? Cancel by the 25th to avoid the next charge on the 1st.')"><button class="btn small danger">Cancel plan</button></form>`}</div>`;
   } else {
     planHtml = `<p class="muted">Monthly plans include a personal training plan. Single sessions include notes only.</p>

@@ -2,6 +2,7 @@
 // Coach pages are not translated. Names, notes and plans typed by coaches are left as written.
 
 export const EXACT = {
+  "Change for January": "Cambiar para enero", "Your video link": "Tu link del video", "/month": "/mes", "One-time swing review and custom routine. Upgrade to Online Pro for weekly reviews, calls and logs.": "Revisión del swing de un solo pago y rutina personalizada. Pásate a Online Pro para revisiones semanales, llamadas y registros.", "Your Swing Assessment includes 2 videos. Upgrade to Online Pro to send a new video every week.": "Tu Evaluación del swing incluye 2 videos. Pásate a Online Pro para mandar un video nuevo cada semana.", "Create an account, then choose your online plan in the portal.": "Crea una cuenta y escoge tu plan online en el portal.", "Link not found": "Link no encontrado", "This link is not valid anymore. Text us at": "Este link ya no es válido. Escríbenos al", "Add an athlete": "Agregar un atleta", "Add each child who trains with us.": "Agrega a cada hijo que entrena con nosotros.", "Create an account to see plans and book a session. Questions? Text us.": "Crea una cuenta para ver los planes y reservar una sesión. ¿Preguntas? Escríbenos.", "Can't come in? The": "¿No puedes venir? La", "is in the portal too.": "también está en el portal.", "includes a full video review of the swing, a custom routine to follow at home, and written follow-up questions. Want weekly coaching?": "incluye una revisión completa del swing en video, una rutina personalizada para la casa y preguntas de seguimiento por escrito. ¿Quieres coaching semanal?", "is $179/month.": "cuesta $179/mes.", "Hit the ball out front": "Pégale a la bola al frente", "Monthly membership": "Membresía mensual", "There is already an account with that email. Log in instead, or delete it in Cloudflare and try again.": "Ya hay una cuenta con ese email. Entra con esa cuenta.", "Online Pro": "Online Pro", "JC College Tracker": "JC College Tracker", "Online Swing Assessment ($99, one time)": "Evaluación online del swing ($99, un solo pago)",
   "City / State": "Ciudad / Estado", "Train with JC in person": "Entrena con JC en persona", "Book a session": "Reservar una sesión",
   "Free swing check": "Evaluación gratis del swing", "Send one swing. JC watches it and sends you back a short video with the first thing he'd fix, free. One per athlete.": "Manda un swing. JC lo mira y te devuelve un video corto con lo primero que corregiría, gratis. Una por atleta.", "Age": "Edad", "Parent's name (or yours, if you're 18+)": "Nombre del padre o madre (o el tuyo, si tienes 18+)", "Email (optional)": "Email (opcional)", "I'm the parent or guardian (or 18+), and JC Hitting Performance may contact me about this swing check. The video stays private.": "Soy el padre, madre o tutor (o tengo 18+), y JC Hitting Performance puede contactarme sobre esta evaluación. El video es privado.", "Your swing video": "Tu video del swing", "Phone horizontal, from the side, whole body in the frame. 3–5 swings, about 1 minute.": "Teléfono horizontal, de lado, todo el cuerpo en el cuadro. 3–5 swings, más o menos 1 minuto.", "📹 Record or pick a video": "📹 Graba o escoge un video", "What should JC look at? (optional)": "¿Qué quieres que JC mire? (opcional)", "Send my free swing check": "Mandar mi evaluación gratis", "Your videos": "Tus videos", "Your swing": "Tu swing", "Or paste a link (YouTube, Google Drive, iCloud)": "O pega un link (YouTube, Google Drive, iCloud)", "Send link": "Enviar link", "3–5 swings per video at game speed, about 1 minute.": "3–5 swings por video a velocidad de juego, más o menos 1 minuto.", "Want the full plan?": "¿Quieres el plan completo?", "Get the Swing Assessment": "Quiero la Evaluación del Swing",
   "Tap a dot or a date to see that day.": "Toca un punto o una fecha para ver ese día.", "After the first test or report card, the numbers show up here by date.": "Después de la primera prueba o reporte, los números aparecen aquí por fecha.",
@@ -128,7 +129,7 @@ export const EXACT = {
   'Worked on:': 'Trabajó:', 'Cues:': 'Claves:', 'Homework:': 'Tarea:', 'Watch video': 'Ver video', 'Swing blueprint': 'Evaluación del swing',
   'Monthly report': 'Reporte mensual', 'Monthly report card': 'Reporte mensual', 'Highly recommended': 'Muy recomendado', '$29.99/month.': '$29.99/mes.',
   "Here's what it looks like:": 'Así se ve:', 'Goals this month': 'Metas del mes', 'Load early, every pitch': 'Cargar temprano en cada lanzamiento', 'Achieved ✓': 'Logrado ✓',
-  'Hands tight to the back shoulder': 'Manos pegadas al hombro de atrás', 'Working on it': 'Trabajando en eso', 'Grades': 'Notas', 'Strong': 'Fuerte',
+  'Hands tight to the back shoulder': 'Manos pegadas al hombro de atrás', 'Working on it': 'Trabajando en eso', 'Grades': 'Calificaciones', 'Strong': 'Fuerte',
   'Hands / bat path': 'Manos / camino del bate', 'Solid': 'Sólido', 'Approach': 'Enfoque', 'Confidence': 'Confianza', 'Elite': 'Élite', 'Average': 'Promedio',
   "Coach's comment:": 'Comentario del coach:', "Big month. He's getting to his launch position on time and the ball is jumping off the bat.": 'Gran mes. Está llegando a tiempo a su posición de disparo y la bola sale fuerte del bate.',
   'Progress month by month': 'Progreso mes a mes', 'Timing 2 · Hands 2 · Approach 3': 'Timing 2 · Manos 2 · Enfoque 3', 'Timing 4 · Hands 3 · Approach 3': 'Timing 4 · Manos 3 · Enfoque 3',
@@ -197,7 +198,24 @@ const D = (s) => dates(s);
 const first = (n) => n;
 
 // Sentences with names, numbers or dates inside
+const MES = { January: 'enero', February: 'febrero', March: 'marzo', April: 'abril', May: 'mayo', June: 'junio', July: 'julio', August: 'agosto', September: 'septiembre', October: 'octubre', November: 'noviembre', December: 'diciembre' };
+const MES3 = { Jan: 'Ene', Feb: 'Feb', Mar: 'Mar', Apr: 'Abr', May: 'May', Jun: 'Jun', Jul: 'Jul', Aug: 'Ago', Sep: 'Sep', Oct: 'Oct', Nov: 'Nov', Dec: 'Dic' };
+const mon = (x) => MES[x] || MES3[x] || x;
 export const RULES = [
+  [/^(?:· \$(\d+)\/month)?, (paid by cash or Zelle before your first session of the month|charged on the 1st)\.$/, (m, n, w) => `${n ? `· $${n}/mes` : ''}, ${w.startsWith('paid') ? 'se paga en efectivo o Zelle antes de la primera sesión del mes' : 'se cobra el día 1'}.`],
+  [/^(\d+) sessions \/ month · \$(\d+) per session$/, (m, a, b) => `${a} sesiones / mes · $${b} por sesión`],
+  [/^Membership · (\d+) sessions\/month · \$(\d+)$/, (m, a, b) => `Membresía · ${a} sesiones/mes · $${b}`],
+  [/^Single session · \$(\d+)$/, (m, a) => `Sesión suelta · $${a}`],
+  [/^(Online Pro|JC College Tracker) \(1 month\) · \$(\d+)$/, (m, a, b) => `${a} (1 mes) · $${b}`],
+  [/^(Sessions per month|Report card average) · (\w{3})( ·)?$/, (m, a, b, c) => `${a === 'Sessions per month' ? 'Sesiones por mes' : 'Promedio del reporte'} · ${mon(b)}${c || ''}`],
+  [/^Changes for (\w+) are open until the (\d+)th\. Keep it or change it\.$/, (m, mo, d) => `Los cambios para ${mon(mo)} están abiertos hasta el ${d}. Déjalo igual o cámbialo.`],
+  [/^Change for (\w+)$/, (m, mo) => `Cambiar para ${mon(mo)}`],
+  [/^✓ (Report card|Performance data) · through (.+)$/, (m, a, d) => `✓ ${a === 'Report card' ? 'Reporte mensual' : 'Datos de rendimiento'} · hasta el ${dates(d)}`],
+  [/^After the first session, your coach writes (.+)'s swing blueprint here: strengths, what to improve and how they learn( best)?\.?$/, (m, n) => `Después de la primera sesión, tu coach escribe aquí el plan del swing de ${n}: fortalezas, qué mejorar y cómo aprende mejor.`],
+  [/^session to book\. Tap an open time\.$/, () => 'sesión por reservar. Toca una hora libre.'],
+  [/^sessions to book\. Tap an open time\.$/, () => 'sesiones por reservar. Toca una hora libre.'],
+  [/^(\w+) (\d{4}) goals and grades show here\.$/, (m, mo, y) => `Las metas y calificaciones de ${mon(mo)} ${y} aparecen aquí.`],
+  [/^You're close by\. Come train at our facility in Hialeah \(2469 W 80th St\): small groups of 2 hitters per cage, a plan built for (.+), coach notes after every session, plus monthly report cards and performance data\.$/, (m, n) => `Estás cerca. Ven a entrenar a nuestra academia en Hialeah (2469 W 80th St): grupos pequeños de 2 bateadores por jaula, un plan hecho para ${n}, notas del coach después de cada sesión, y reportes mensuales y datos de rendimiento.`],
   [/^(.+)'s review$/, (m, n) => `Revisión de ${n}`],
   [/^(.+)'s swing check$/, (m, n) => `Evaluación del swing de ${n}`],
   [/^since (.+)$/, (m, d) => `desde ${dates(d)}`],
@@ -228,7 +246,7 @@ export const RULES = [
   [/^Membership · (\d+) sessions\/month · \$(\d+)$/, (m, a, b) => `Membresía · ${a} sesiones/mes · $${b}`],
   [/^Membership · (\d+) sessions\/month$/, (m, a) => `Membresía · ${a} sesiones/mes`],
   [/^Single session · \$(\d+)$/, (m, n) => `Sesión suelta · $${n}`],
-  [/^Online Swing Assessment · \$(\d+)$/, (m, n) => `Evaluación de Swing Online · $${n}`],
+  [/^Online Swing Assessment · \$(\d+)$/, (m, n) => `Evaluación online del swing · $${n}`],
   [/^Online Pro \(1 month\) · \$(\d+)$/, (m, n) => `Online Pro (1 mes) · $${n}`],
   [/^JC College Tracker \(1 month\) · \$(\d+)$/, (m, n) => `JC College Tracker (1 mes) · $${n}`],
   [/^Report card \(1 month\) · \$([\d.]+)$/, (m, n) => `Reporte mensual (1 mes) · $${n}`],

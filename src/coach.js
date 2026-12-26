@@ -270,7 +270,7 @@ async function dayList(db, P, date, isOwner) {
       (SELECT COUNT(*) FROM bookings x WHERE x.athlete_id = b.athlete_id AND x.status = 'attended' AND x.date < b.date) AS before,
       (SELECT COUNT(*) FROM bookings x WHERE x.athlete_id = b.athlete_id AND x.period = b.period AND x.status IN ('booked','attended','no_show','late_cancel') AND (x.date < b.date OR (x.date = b.date AND x.hour <= b.hour))) AS nth,
       a.period AS paid_period, b.period AS bperiod, a.rc_until, a.perf_until, a.single_credits,
-      (SELECT MAX(w.week) FROM week_plans w WHERE w.athlete_id = b.athlete_id) AS last_plan,
+      (SELECT COUNT(*) FROM grades g WHERE g.athlete_id = b.athlete_id AND g.period = b.period) AS graded,
       (SELECT COUNT(*) FROM pay_requests p WHERE p.athlete_id = b.athlete_id AND p.confirmed_at IS NULL AND p.declined_at IS NULL) AS pending_pay,
       (SELECT COUNT(*) FROM notes n WHERE n.athlete_id = b.athlete_id AND n.date = b.date) AS noted,
       (SELECT MAX(r.date) FROM rapsodo r WHERE r.athlete_id = b.athlete_id) AS last_test,
@@ -285,20 +285,22 @@ async function dayList(db, P, date, isOwner) {
   const byHour = {};
   for (const r of rows) (byHour[r.hour] ||= []).push(r);
   const pill = (r) => r.status === 'attended' ? '<span class="pill active">Done</span>' : r.status === 'no_show' ? '<span class="pill">No-show</span>' : '';
-  const monday = mondayOf(date), staleWeek = addDays(monday, -14), now = nowLocal();
+  const now = nowLocal();
   const isPast = (r) => date < now.date || (date === now.date && r.hour < now.hour);
   const tag = (t, cls = '', href = '') => href ? `<a class="dl-tag ${cls}" href="${href}">${t}</a>` : `<span class="dl-tag ${cls}">${t}</span>`;
+  const nextDue = (period) => { const [y, m] = period.split('-').map(Number); return formatDate(`${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}-01`, { month: 'short', day: 'numeric' }); };
+  const reportDue = (r) => r.rc_until && r.rc_until >= date && !r.graded;
   const tags = (r) => {
     const t = [], A = `/coach/athletes/${r.athlete_id}`;
     if (r.before === 0) t.push(tag('First session', 'new'));
     if (r.status === 'booked' && !isPast(r)) t.push(r.confirmed_at ? tag(r.confirmed_by === 'coach' ? 'Confirmed ✓ by us' : 'Confirmed ✓', 'ok') : tag('Not confirmed', 'warn'));
     // Payment confirmed for this month?
-    if (r.mstatus === 'Active Member') t.push(r.paid_period && r.paid_period >= r.bperiod ? tag('Paid ✓', 'ok') : tag(r.pending_pay ? 'Payment pending' : 'Payment due', 'bad', isOwner ? '/coach' : ''));
+    if (r.mstatus === 'Active Member') t.push(r.paid_period && r.paid_period >= r.bperiod ? tag(`Paid ✓ · next due ${nextDue(r.paid_period)}`, 'ok') : tag(r.pending_pay ? 'Payment pending' : 'Payment due', 'bad', isOwner ? '/coach' : ''));
     else if (r.mstatus === 'Session by Session') t.push(r.pending_pay ? tag('Payment pending', 'bad', isOwner ? '/coach' : '') : tag('Single', ''));
     if (r.mstatus === 'Active Member' && r.plan) t.push(tag(`${r.nth} of ${r.plan}`));
     if (r.source === 'extra') t.push(tag('Extra'));
     // Things for us to do
-    if (!r.online && (!r.last_plan || r.last_plan < staleWeek)) t.push(tag(r.last_plan ? 'Plan due' : 'Plan due · none yet', 'warn', A + '#plan'));
+    if (reportDue(r)) t.push(tag('Report due', 'warn', '/coach/grades'));
     if (isPast(r) && r.status !== 'no_show' && !r.noted) t.push(tag('Note needed', 'warn', `/coach/quick?b=${r.id}`));
     if (r.perf_until && r.perf_until >= date && (!r.last_test || r.last_test < addDays(date, -30))) t.push(tag('Test due', 'warn', A + '#data'));
     if (r.open_flags && isOwner) t.push(tag(`${r.open_flags} flag${r.open_flags > 1 ? 's' : ''}`, 'bad', A));
@@ -313,7 +315,7 @@ async function dayList(db, P, date, isOwner) {
     : hrs.map((h) => { const list = byHour[h] || []; const closed = closures.find((c) => c.hour === h && c.spots == null); return `<div class="dl-hour"><div class="dl-h"><b>${formatHour(h)}</b><span>${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>${list.length ? list.map(row).join('') : `<div class="dl-empty">${closed ? '' : 'Open'}</div>`}</div>`; }).join('');
   const prev = addDays(date, -1), next = addDays(date, 1), today = nowLocal().date;
   const firsts = rows.filter((r) => r.before === 0).length;
-  const due = { conf: rows.filter((r) => r.status === 'booked' && !isPast(r) && !r.confirmed_at).length, pay: rows.filter((r) => r.mstatus === 'Active Member' && !(r.paid_period && r.paid_period >= r.bperiod)).length, plan: rows.filter((r) => !r.online && (!r.last_plan || r.last_plan < staleWeek)).length, note: rows.filter((r) => isPast(r) && r.status !== 'no_show' && !r.noted).length };
+  const due = { conf: rows.filter((r) => r.status === 'booked' && !isPast(r) && !r.confirmed_at).length, pay: rows.filter((r) => r.mstatus === 'Active Member' && !(r.paid_period && r.paid_period >= r.bperiod)).length, rep: rows.filter(reportDue).length, note: rows.filter((r) => isPast(r) && r.status !== 'no_show' && !r.noted).length };
   return P({ title: 'Day list', active: '/coach/schedule', body: `<style>
 .dl-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 14px}.dl-nav input{width:auto;padding:8px 10px}
 .dl-hour{background:#0d1116;border:1px solid #1e242b;border-radius:14px;margin-bottom:10px;overflow:hidden}.dl-h{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#0f2530;border-bottom:1px solid #1f4a5c}.dl-h b{font:700 18px Oswald,sans-serif}.dl-h span{color:#a8b3bd;font-size:14px}
@@ -324,7 +326,7 @@ async function dayList(db, P, date, isOwner) {
 <h1>Day list</h1>
 <p class="muted" style="margin:0">${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })} · <b style="color:#fff">${rows.length}</b> athlete${rows.length === 1 ? '' : 's'}${firsts ? ` · ${firsts} first session${firsts === 1 ? '' : 's'}` : ''}</p>
 <form class="dl-nav" method="get" action="/coach/day"><a class="btn small ghost" href="/coach/day?d=${prev}" aria-label="Previous day">‹</a>${date !== today ? `<a class="btn small ghost" href="/coach/day">Today</a>` : ''}<a class="btn small ghost" href="/coach/day?d=${next}" aria-label="Next day">›</a><input type="date" name="d" value="${date}" onchange="this.form.submit()" aria-label="Pick a day"><button type="button" class="btn small ghost no-print" onclick="window.print()">Print</button></form>
-${due.conf || due.pay || due.plan || due.note ? `<div class="dl-key">${due.conf ? `<span class="dl-tag warn">${due.conf} not confirmed</span>` : ''}${due.plan ? `<span class="dl-tag warn">${due.plan} plan${due.plan > 1 ? 's' : ''} to make</span>` : ''}${due.note ? `<span class="dl-tag warn">${due.note} note${due.note > 1 ? 's' : ''} to write</span>` : ''}${due.pay ? `<span class="dl-tag bad">${due.pay} payment${due.pay > 1 ? 's' : ''} due</span>` : ''}</div>` : ''}
+${due.conf || due.pay || due.rep || due.note ? `<div class="dl-key">${due.conf ? `<span class="dl-tag warn">${due.conf} not confirmed</span>` : ''}${due.rep ? `<span class="dl-tag warn">${due.rep} report${due.rep > 1 ? 's' : ''} due</span>` : ''}${due.note ? `<span class="dl-tag warn">${due.note} note${due.note > 1 ? 's' : ''} to write</span>` : ''}${due.pay ? `<span class="dl-tag bad">${due.pay} payment${due.pay > 1 ? 's' : ''} due</span>` : ''}</div>` : ''}
 ${blocks}` });
 }
 

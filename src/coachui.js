@@ -1,7 +1,7 @@
 // Coach athlete page: summary first, tap-to-fill forms, everything in tabs
 import { one, all } from './db.js';
 import { esc } from './html.js';
-import { AREAS, GRADE, LEARNS, FLAGS, METRICS } from './coaching.js';
+import { AREAS, AREA_GROUPS, GRADE, LEARNS, FLAGS, METRICS, evalInputs, REPORT_CSS } from './coaching.js';
 import { hasReport, hasPerf } from './addons.js';
 import { nowLocal, currentPeriod, formatDate, formatHour } from './schedule.js';
 import { track, spark } from './parentui.js';
@@ -75,10 +75,10 @@ ${flags.map((f) => `<div class="sumrow"><span><b>${esc(f.kind)}</b>${f.note ? ` 
 ${goals.length ? `<div class="goalbar">${track(goalsDone / goals.length)}<b>${goalsDone}/${goals.length}</b></div>` : ''}
 ${goals.map((g) => `<div class="sumrow" style="align-items:center"><span>${g.done ? '✓ ' : ''}${esc(g.text)}</span><span class="row" style="gap:6px;flex-wrap:nowrap">${g.done ? '<span class="pill active">Done</span>' : `<form class="inline" method="post" action="/coach/goals/${g.id}/done"><button class="btn small">✓</button></form>`}<form class="inline" method="post" action="/coach/goals/${g.id}/delete"><button class="btn small ghost" aria-label="Remove goal">✕</button></form></span></div>`).join('') || '<p class="muted">Set 2–3 goals for this month. Tap one below.</p>'}
 ${goals.length < 5 ? `<form method="post" action="/coach/athletes/${a.id}/goal" style="margin-top:10px">${ideas((a.report_lang === 'es' ? GOAL_IDEAS_ES : GOAL_IDEAS).filter((t) => !goals.some((g) => g.text === t)).slice(0, 6), `goal-${a.id}`)}<div class="row"><input id="goal-${a.id}" name="text" maxlength="200" placeholder="Or type a goal" style="flex:1;min-width:180px" required><button class="btn small">Add goal</button></div></form>` : ''}</div>
-<div class="card"><h2>Grades · ${monthName(period)}</h2>${fromLast ? `<p class="alert" style="margin:0 0 12px;font-size:14px">Pre-filled from ${monthName(prevPeriod(period))}. Change only what moved, then save.</p>` : ''}
-<form method="post" action="/coach/athletes/${a.id}/grades">${AREAS.map(([k, l]) => `<div class="gr"><div class="t">${l}${last && last[k] ? `<span>Last month: ${GRADE[last[k]]}</span>` : ''}</div>${gradeTaps(k, pre?.[k])}</div>`).join('')}
-<label>Comment for the family</label><textarea id="gc-${a.id}" name="comment" rows="2" placeholder="Tap below or type">${esc(grades?.comment || '')}</textarea>${ideas(COMMENT_IDEAS.slice(0, 5), `gc-${a.id}`, 'append')}
-<div style="margin-top:10px"><button class="btn" style="width:100%">Save grades</button></div></form></div>`;
+<div class="card"><h2>Report card · ${monthName(period)}</h2><p class="muted" style="margin:-4px 0 10px;font-size:14px">12 areas you see in the cage, 1 Needs work → 5 Elite.</p>${fromLast ? `<p class="alert" style="margin:0 0 12px;font-size:14px">Pre-filled from ${monthName(prevPeriod(period))}. Change only what moved, then save.</p>` : ''}
+<form method="post" action="/coach/athletes/${a.id}/grades">${AREA_GROUPS.map((grp) => `<div class="ggrp">${grp}</div>${AREAS.filter(([, , x]) => x === grp).map(([k, l]) => `<div class="gr"><div class="t">${l}${last && last[k] ? `<span>Last month: ${GRADE[last[k]]}</span>` : ''}</div>${gradeTaps(k, pre?.[k])}</div>`).join('')}`).join('')}
+<div class="ggrp">Coach's evaluation</div>${evalInputs(grades, `ev-${a.id}`)}${ideas(COMMENT_IDEAS.slice(0, 5), `ev-${a.id}-strengths`, 'append')}
+<div style="margin-top:10px"><button class="btn" style="width:100%">Save report card</button></div></form></div>${REPORT_CSS}`;
 
   // ---- Data: 4 key numbers, the rest folded
   const field = ([k, l, u]) => { const lv = lastVal(k); return `<div><label>${l} <span class="muted" style="font-weight:400">(${u})</span></label><input name="${k}" inputmode="decimal" placeholder="${lv != null ? 'Last ' + lv : ''}"></div>`; };

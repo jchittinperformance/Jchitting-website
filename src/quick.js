@@ -3,7 +3,7 @@ import { planFor } from './weekplan.js';
 import { one, all, run, getSetting, setSetting } from './db.js';
 import { esc, redirect } from './html.js';
 import { nowLocal, formatDate, formatHour, currentPeriod } from './schedule.js';
-import { METRICS, AREAS, GRADE } from './coaching.js';
+import { METRICS, AREAS, AREA_GROUPS, GRADE, EVALS, saveGrades as saveMonth, REPORT_CSS } from './coaching.js';
 import { hasReport } from './addons.js';
 import { gradeTaps, ideas, COMMENT_IDEAS, COACH_UI_CSS } from './coachui.js';
 
@@ -196,14 +196,14 @@ export async function gradesPage(db, P) {
 ${goals.length ? `<div style="margin:10px 0">${goals.map((x) => `<label style="display:flex;gap:10px;align-items:center;font-weight:400;margin:6px 0"><input type="checkbox" name="done_${x.id}" value="1" ${x.done ? 'checked' : ''} style="width:22px;height:22px">${esc(x.text)}</label>`).join('')}</div>` : '<p class="muted" style="margin:8px 0">No goals yet.</p>'}
 <input name="newgoal_${a.id}" placeholder="+ New goal (optional)" maxlength="200">
 ${!g && last ? '<p class="muted" style="font-size:13px;margin:10px 0 0">Pre-filled from last month. Change only what moved.</p>' : ''}
-<div style="margin-top:8px">${AREAS.map(([k, l]) => `<div class="gr"><div class="t">${l}${last && last[k] ? `<span>Last: ${GRADE[last[k]]}</span>` : ''}</div>${gradeTaps(`${k}_${a.id}`, pre?.[k])}</div>`).join('')}</div>
-<input id="cm-${a.id}" name="comment_${a.id}" placeholder="One-line comment for the family" value="${esc(g?.comment || '')}" maxlength="400" style="margin-top:4px">${ideas(COMMENT_IDEAS.slice(0, 5), `cm-${a.id}`, 'append')}</div>`);
+<div style="margin-top:8px">${AREA_GROUPS.map((grp) => `<div class="ggrp">${grp}</div>${AREAS.filter(([, , x]) => x === grp).map(([k, l]) => `<div class="gr"><div class="t">${l}${last && last[k] ? `<span>Last: ${GRADE[last[k]]}</span>` : ''}</div>${gradeTaps(`${k}_${a.id}`, pre?.[k])}</div>`).join('')}`).join('')}</div>
+<div class="ggrp">Coach's evaluation</div>${EVALS.map(([k, l]) => `<label for="${k}-${a.id}">${l}</label><textarea id="${k}-${a.id}" name="${k}_${a.id}" rows="2" maxlength="1000">${esc(g?.[k] || '')}</textarea>`).join('')}${ideas(COMMENT_IDEAS.slice(0, 5), `strengths-${a.id}`, 'append')}</div>`);
   }
-  return P({ title: 'Grade the month', active: '/coach', body: `${COACH_UI_CSS}
+  return P({ title: 'Grade the month', active: '/coach', body: `${COACH_UI_CSS}${REPORT_CSS}
 <p><a href="/coach">← Today</a></p>
 <h1>Grade the month</h1>
-<p class="muted">${formatDate(period + '-01', { month: 'long', year: 'numeric' })} · athletes with the report card. Check off achieved goals, tap the 4 grades (pre-filled from last month), add one line, then save everything at once. Unfinished goals carry over from last month.</p>
-${rows.length ? `<form method="post" action="/coach/grades"><input type="hidden" name="ids" value="${athletes.map((a) => a.id).join(',')}">${rows.join('')}<button class="btn" style="width:100%">Save all grades</button></form>` : '<p class="muted">No athletes with the report card yet.</p>'}` });
+<p class="muted">${formatDate(period + '-01', { month: 'long', year: 'numeric' })} · athletes with the report card. Check off achieved goals, tap the 12 grades (pre-filled from last month), write the evaluation, then save everything at once. Unfinished goals carry over from last month.</p>
+${rows.length ? `<form method="post" action="/coach/grades"><input type="hidden" name="ids" value="${athletes.map((a) => a.id).join(',')}">${rows.join('')}<button class="btn" style="width:100%">Save all report cards</button></form>` : '<p class="muted">No athletes with the report card yet.</p>'}` });
 }
 
 export async function saveGrades(db, user, f) {
@@ -218,12 +218,10 @@ export async function saveGrades(db, user, f) {
     }
     const ng = String(f.get(`newgoal_${id}`) || '').trim().slice(0, 200);
     if (ng) await run(db, 'INSERT INTO goals (athlete_id, period, text, coach) VALUES (?, ?, ?, ?)', id, period, ng, user.name);
-    const vals = AREAS.map(([k]) => { const n = parseInt(f.get(`${k}_${id}`), 10); return n >= 1 && n <= 5 ? n : null; });
-    const comment = String(f.get(`comment_${id}`) || '').trim().slice(0, 400);
-    if (vals.every((v) => v == null) && !comment) continue;
-    const ex = await one(db, 'SELECT id FROM grades WHERE athlete_id = ? AND period = ?', id, period);
-    if (ex) await run(db, 'UPDATE grades SET timing = ?, hands = ?, approach = ?, confidence = ?, comment = ?, coach = ?, updated = ? WHERE id = ?', ...vals, comment, user.name, today, ex.id);
-    else await run(db, 'INSERT INTO grades (athlete_id, period, timing, hands, approach, confidence, comment, coach, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, period, ...vals, comment, user.name, today);
+    const vals = Object.fromEntries(AREAS.map(([k]) => { const n = parseInt(f.get(`${k}_${id}`), 10); return [k, n >= 1 && n <= 5 ? n : null]; }));
+    const ev = { ...Object.fromEntries(EVALS.map(([k]) => [k, String(f.get(`${k}_${id}`) || '')])), comment: String(f.get(`comment_${id}`) || '') };
+    if (Object.values(vals).every((v) => v == null) && !Object.values(ev).some((v) => v.trim())) continue;
+    await saveMonth(db, id, period, vals, ev, user.name, today);
     saved++;
   }
   return redirect('/coach/grades?msg=' + encodeURIComponent(`Saved grades for ${saved} athlete${saved === 1 ? '' : 's'}.`));

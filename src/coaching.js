@@ -4,7 +4,60 @@ import { esc, redirect } from './html.js';
 import { nowLocal, formatDate, currentPeriod } from './schedule.js';
 import { hasReport, hasPerf } from './addons.js';
 
-export const AREAS = [['timing', 'Timing'], ['hands', 'Hands / bat path'], ['approach', 'Approach'], ['confidence', 'Confidence']];
+// Monthly report card: 12 areas a coach can see in the cage, in 3 groups. timing/hands keep their old columns so history carries over.
+export const AREAS = [
+  ['rhythm', 'Rhythm', 'Movement'], ['timing', 'Loading on time', 'Movement'], ['balance', 'Balance', 'Movement'], ['lower', 'Lower half', 'Movement'], ['rotation', 'Rotation', 'Movement'],
+  ['hands', 'Reacting with the hands', 'Swing'], ['bat_path', 'Bat path', 'Swing'], ['contact', 'Contact point', 'Swing'], ['quality', 'Quality of contact', 'Swing'],
+  ['adjust', 'Making adjustments', 'Hitter'], ['coachable', 'Coachability', 'Hitter'], ['focus', 'Focus & work ethic', 'Hitter'],
+];
+export const AREA_GROUPS = ['Movement', 'Swing', 'Hitter'];
+// The coach's written evaluation (replaces the single comment; old comments still show)
+export const EVALS = [['strengths', 'Strengths this month'], ['working_on', "What we're working on"], ['next_focus', 'Focus for next month']];
+export const hasEval = (g) => !!g && (EVALS.some(([k]) => g[k]) || !!g.comment);
+
+// Shared pieces of the report card
+const nl = (t) => esc(t).replace(/\n/g, '<br>');
+export function evalInputs(g, idPrefix = 'ev') {
+  const ph = { strengths: 'What he did well this month', working_on: 'What we are working on in the cage', next_focus: 'The main focus for next month' };
+  return EVALS.map(([k, l]) => `<label for="${idPrefix}-${k}">${l}</label><textarea id="${idPrefix}-${k}" name="${k}" rows="2" maxlength="1000" placeholder="${ph[k]}">${esc(g?.[k] || '')}</textarea>`).join('');
+}
+export function evalHtml(g) {
+  if (!g) return '';
+  const parts = EVALS.filter(([k]) => g[k]).map(([k, l]) => `<div class="ev"><div class="evt">${l}</div><p>${nl(g[k])}</p></div>`);
+  if (!parts.length && g.comment) parts.push(`<div class="ev"><div class="evt">Coach's comment</div><p>${nl(g.comment)}</p></div>`);
+  return parts.length ? `<div class="evs">${parts.join('')}<div class="muted" style="font-size:13px">${esc(g.coach || 'Coach')}</div></div>` : '';
+}
+// Grades by group: row(key, label, value) draws one area
+export const gradeGroups = (g, row) => AREA_GROUPS.map((grp) => { const list = AREAS.filter(([k, , x]) => x === grp && g[k]); return list.length ? `<div class="ggrp">${grp}</div><div class="gb">${list.map(([k, l]) => row(k, l, g[k])).join('')}</div>` : ''; }).join('');
+export const REPORT_CSS = `<style>.ggrp{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#60C9E7;font-weight:700;margin:16px 0 6px}.evs{margin-top:14px}.ev{background:#0b0f13;border:1px solid #1e242b;border-radius:12px;padding:10px 14px;margin-bottom:8px}.evt{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#a8b3bd;font-weight:700}.ev p{margin:4px 0 0}.att{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}.att div{background:#0b0f13;border:1px solid #1e242b;border-radius:12px;padding:10px;text-align:center}.att b{display:block;font-size:22px}.att span{font-size:12px;color:#a8b3bd}</style>`;
+// Attendance for a month, worked out from bookings
+export async function attendance(db, a, period) {
+  const rows = await all(db, "SELECT status, COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? GROUP BY status", a.id, period);
+  const c = Object.fromEntries(rows.map((r) => [r.status, r.n]));
+  const weeks = await all(db, "SELECT DISTINCT strftime('%Y-%W', date) AS w FROM bookings WHERE athlete_id = ? AND status = 'attended' ORDER BY w DESC LIMIT 60", a.id);
+  let streak = 0;
+  if (weeks.length) {
+    const wk = (d) => { const x = new Date(d + 'T12:00:00Z'); const y = x.getUTCFullYear(); const j = new Date(Date.UTC(y, 0, 1)); const day = Math.floor((x - j) / 864e5); const w = Math.floor((day + ((j.getUTCDay() + 6) % 7)) / 7); return `${y}-${String(w).padStart(2, '0')}`; };
+    const set = new Set(weeks.map((r) => r.w));
+    let d = new Date(nowLocal().date + 'T12:00:00Z');
+    if (!set.has(wk(d.toISOString().slice(0, 10)))) d = new Date(d - 7 * 864e5); // this week may not be done yet
+    while (set.has(wk(d.toISOString().slice(0, 10))) && streak < 60) { streak++; d = new Date(d - 7 * 864e5); }
+  }
+  return { attended: c.attended || 0, planned: a.plan || 0, missed: (c.no_show || 0) + (c.late_cancel || 0), streak };
+}
+export function attendanceHtml(t) {
+  return `<div class="att"><div><b>${t.attended}${t.planned ? `<small style="font-size:14px;color:#a8b3bd"> / ${t.planned}</small>` : ''}</b><span>Sessions attended</span></div><div><b>${t.missed}</b><span>Missed</span></div><div><b>${t.streak}</b><span>Weeks in a row</span></div></div>`;
+}
+
+// Save one month of grades. vals: {key: 1-5|null}, ev: {strengths, working_on, next_focus}
+export async function saveGrades(db, athleteId, period, vals, ev, coach, today) {
+  const keys = [...AREAS.map(([k]) => k), ...EVALS.map(([k]) => k)];
+  if (ev.comment && !ev.strengths) ev = { ...ev, strengths: ev.comment }; // an older form's single comment
+  const data = [...AREAS.map(([k]) => vals[k] ?? null), ...EVALS.map(([k]) => (ev[k] || '').trim().slice(0, 1000) || null)];
+  const ex = await one(db, 'SELECT id FROM grades WHERE athlete_id = ? AND period = ?', athleteId, period);
+  if (ex) await run(db, `UPDATE grades SET ${keys.map((k) => `${k} = ?`).join(', ')}, coach = ?, updated = ? WHERE id = ?`, ...data, coach, today, ex.id);
+  else await run(db, `INSERT INTO grades (athlete_id, period, ${keys.join(', ')}, coach, updated) VALUES (?, ?, ${keys.map(() => '?').join(', ')}, ?, ?)`, athleteId, period, ...data, coach, today);
+}
 export const GRADE = ['', 'Needs work', 'Developing', 'Solid', 'Strong', 'Elite'];
 export const LEARNS = ['Seeing it (show me)', 'Hearing it (explain it)', 'Feeling it (hands-on)'];
 // [key, label, unit, min, max, decimals, group, better: 'up' | 'down' | null]
@@ -70,8 +123,8 @@ ${goals.map((g) => `<div style="${row}"><span>${g.done ? '✓ ' : ''}${esc(g.tex
 ${goals.length < 5 ? `<form method="post" action="/coach/athletes/${a.id}/goal" class="row" style="margin-top:10px"><input name="text" maxlength="200" placeholder="e.g. Get the foot down on time" style="flex:1;min-width:200px" required><button class="btn small">Add goal</button></form>` : ''}
 <h3 style="margin-top:20px">Grades</h3>
 <form method="post" action="/coach/athletes/${a.id}/grades"><div class="row">${AREAS.map(([k, l]) => `<div style="flex:1;min-width:150px"><label>${l}</label>${gradeSelect(k, grades?.[k])}</div>`).join('')}</div>
-<label>Coach comment</label><textarea name="comment" placeholder="How the month went">${esc(grades?.comment || '')}</textarea>
-<div style="margin-top:12px"><button class="btn small">Save grades</button></div></form>
+${evalInputs(grades, `evo-${a.id}`)}
+<div style="margin-top:12px"><button class="btn small">Save report card</button></div></form>
 <p class="muted" style="font-size:13px">1 Needs work · 2 Developing · 3 Solid · 4 Strong · 5 Elite. These go on the monthly report.</p></div>`;
 
   const groupInputs = (g) => METRICS.filter((m) => m[6] === g).map(([k, l, u]) => `<div style="flex:1;min-width:130px"><label>${l} (${u})</label><input name="${k}" inputmode="decimal"></div>`).join('');
@@ -111,11 +164,8 @@ export async function coachToolsAction(db, user, path, f, isOwner) {
     }
     if (m[2] === 'grades') {
       const g = (k) => { const n = parseInt(f.get(k), 10); return n >= 1 && n <= 5 ? n : null; };
-      const vals = AREAS.map(([k]) => g(k));
-      const existing = await one(db, 'SELECT id FROM grades WHERE athlete_id = ? AND period = ?', id, period);
-      if (existing) await run(db, 'UPDATE grades SET timing = ?, hands = ?, approach = ?, confidence = ?, comment = ?, coach = ?, updated = ? WHERE id = ?', ...vals, clip(f.get('comment')), user.name, today, existing.id);
-      else await run(db, 'INSERT INTO grades (athlete_id, period, timing, hands, approach, confidence, comment, coach, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, period, ...vals, clip(f.get('comment')), user.name, today);
-      return back(id, 'Grades saved.');
+      await saveGrades(db, id, period, Object.fromEntries(AREAS.map(([k]) => [k, g(k)])), { ...Object.fromEntries(EVALS.map(([k]) => [k, String(f.get(k) || '')])), comment: String(f.get('comment') || '') }, user.name, today);
+      return back(id, 'Report card saved.');
     }
     if (m[2] === 'flag') {
       const kind = FLAGS.includes(f.get('kind')) ? f.get('kind') : 'Other';
@@ -187,9 +237,8 @@ export async function parentReportExtras(db, a, show = { report: true, perf: tru
   const rap = await all(db, 'SELECT * FROM rapsodo WHERE athlete_id = ? ORDER BY date, id', a.id);
   let html = '';
   if (show.report && goals.length) html += `<h3 style="margin-top:20px">Goals this month</h3>${goals.map((g) => `<div style="${row}"><span>${esc(g.text)}</span>${g.done ? '<span class="pill active">Achieved ✓</span>' : '<span class="pill">Working on it</span>'}</div>`).join('')}`;
-  if (show.report && grades && AREAS.some(([k]) => grades[k])) {
-    html += `<h3 style="margin-top:20px">Grades</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">${AREAS.filter(([k]) => grades[k]).map(([k, l]) => `<div><div class="row" style="justify-content:space-between"><b>${l}</b><span class="muted">${GRADE[grades[k]]}</span></div>${bar(grades[k])}</div>`).join('')}</div>
-${grades.comment ? `<p style="margin-top:14px"><b>Coach's comment:</b> ${para(grades.comment)}</p><p class="muted" style="font-size:13px">${esc(grades.coach || '')}</p>` : ''}`;
+  if (show.report && grades && (AREAS.some(([k]) => grades[k]) || hasEval(grades))) {
+    html += `${REPORT_CSS}<h3 style="margin-top:20px">Grades</h3>${gradeGroups(grades, (k, l, v) => `<div><div class="row" style="justify-content:space-between"><b>${l}</b><span class="muted">${GRADE[v]}</span></div>${bar(v)}</div>`)}${evalHtml(grades)}`;
   }
   if (show.report) {
     const past = await all(db, 'SELECT * FROM grades WHERE athlete_id = ? AND period < ? ORDER BY period DESC LIMIT 6', a.id, period);

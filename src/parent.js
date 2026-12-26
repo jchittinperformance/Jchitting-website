@@ -9,7 +9,7 @@ import { createUser, checkLogin, startSession, endSession } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
 import { stripe } from './stripe.js';
 import { parentCashBox, parentCashRequest } from './cash.js';
-import { parentBlueprint, AREAS, GRADE, METRICS } from './coaching.js';
+import { parentBlueprint, AREAS, GRADE, METRICS, gradeGroups, evalHtml, hasEval, attendance, attendanceHtml, REPORT_CSS } from './coaching.js';
 import { bookedAlert, cancelAlert, bookingForParent, confirmationBody, bookingIcs, CONFIRM_SHEET } from './notify.js';
 import { UI_CSS, UI_JS, shareBtn, ring, bigNumber, monthBars, spark, track, trendChart, videoTiles, tabsShell } from './parentui.js';
 import { PERF_START, hasReport, hasPerf, reportUpsell, perfUpsell, addonStatus, addonAction, checkoutParams } from './addons.js';
@@ -363,19 +363,20 @@ ${lastNote ? `<button class="jump" data-go="notes"><div><b>Latest coach note · 
   let reportBody = `<div class="mini" style="grid-template-columns:repeat(${Math.min(3, stats.length)},1fr)">${stats.map(([n, l]) => `<div><b data-count="${n}">${n}</b><span>${l}</span></div>`).join('')}</div>`;
   if (report) {
     if (goals.length) reportBody += `<h3 style="margin-top:20px">Goals</h3><div class="goalbar">${track(goalsDone / goals.length)}<b style="white-space:nowrap">${goalsDone}/${goals.length}</b></div>${goals.map((g) => `<div class="gl"><i class="${g.done ? 'ok' : ''}">${g.done ? '✓' : ''}</i><span>${esc(g.text)}</span></div>`).join('')}`;
-    if (gradeRow(grades)) reportBody += `<h3 style="margin-top:20px">Grades</h3><div class="gb">${AREAS.filter(([k]) => grades[k]).map(([k, l]) => `<div><div class="t"><b>${l}</b><span>${GRADE[grades[k]]}</span></div>${track(grades[k] / 5)}</div>`).join('')}</div>
-${grades.comment ? `<div class="quote">${esc(grades.comment).replace(/\n/g, '<br>')}<div class="muted" style="font-size:13px;margin-top:4px">${esc(grades.coach || 'Coach')}</div></div>` : ''}`;
+    if (!onlineOnlyReport && member) reportBody += `${REPORT_CSS}<h3 style="margin-top:20px">Attendance</h3>${attendanceHtml(await attendance(db, a, period))}`;
+    if (gradeRow(grades)) reportBody += `${REPORT_CSS}<h3 style="margin-top:20px">Grades</h3>${gradeGroups(grades, (k, l, v) => `<div><div class="t"><b>${l}</b><span>${GRADE[v]}</span></div>${track(v / 5)}</div>`)}`;
+    if (hasEval(grades)) reportBody += `${REPORT_CSS}<h3 style="margin-top:20px">Coach's evaluation</h3>${evalHtml(grades)}`;
     const rows = [grades, ...pastGrades].filter(gradeRow);
     if (rows.length > 1) reportBody += `<h3 style="margin-top:20px">Progress</h3><p class="muted" style="margin:-6px 0 6px;font-size:14px">Average grade, month by month</p>${trendChart([...rows].reverse().map((g) => ({ label: shortMonth(g.period), avg: avg(g) })))}
 <details style="margin-top:8px"><summary style="cursor:pointer;color:#60C9E7;font-weight:600">See all grades</summary><div class="scroll"><table><thead><tr><th>Month</th>${AREAS.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${rows.map((g) => `<tr><td style="white-space:nowrap">${formatDate(g.period + '-01', { month: 'short', year: 'numeric' })}</td>${AREAS.map(([k]) => `<td>${g[k] ? `${g[k]} · ${GRADE[g[k]]}` : '—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
-    if (!goals.length && !gradeRow(grades)) reportBody += `<p class="muted" style="margin:16px 0 0">${monthName(period)} goals and grades show here.</p>`;
+    if (!goals.length && !gradeRow(grades) && !hasEval(grades)) reportBody += `<p class="muted" style="margin:16px 0 0">${monthName(period)} goals and grades show here.</p>`;
   }
   if (months.length) reportBody += `<details style="margin-top:16px"><summary style="cursor:pointer;color:#60C9E7;font-weight:600">Past months</summary>${months.map((m) => `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:8px 0"><span>${monthName(m.period)}</span><span class="muted">${m.done} completed${m.missed ? ` · ${m.missed} missed` : ''}</span></div>`).join('')}</details>`;
   const reportShare = { k: `Report card · ${monthName(period)}`, t: a.name, s: 'JC Hitting Performance',
     stats: stats.slice(0, 3).map(([n, l]) => [String(n), l]),
     ...(report && gradeRow(grades) ? { bars: AREAS.filter(([k]) => grades[k]).map(([k, l]) => [l, grades[k], GRADE[grades[k]]]) } : {}),
     ...(report && goals.length ? { goals: goals.map((g) => [g.text, g.done ? 1 : 0]) } : {}),
-    ...(report && grades && grades.comment ? { q: grades.comment.slice(0, 240), by: grades.coach || 'Coach' } : {}) };
+    ...(report && grades && (grades.strengths || grades.comment) ? { q: (grades.strengths || grades.comment).slice(0, 240), by: grades.coach || 'Coach' } : {}) };
   let reportTab = member || a.online === 'pro' || a.online === 'track' ? `<div class="card"><div class="hd"><div><h2>Monthly report</h2><div class="muted" style="font-size:14px">${monthName(period)}</div></div>${report ? shareBtn(reportShare) : ''}</div>${reportBody}</div>${member && !report ? reportUpsell(a) : ''}` : '';
   if (reportTab && report) {
     const rl = user.report_lang;

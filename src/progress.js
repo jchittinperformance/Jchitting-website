@@ -38,9 +38,10 @@ export async function progressTab(db, a, show) {
       if (pts.length) series.push({ id: 'g_' + k, label: l, scale: [1, 5], points: pts });
     }
   }
-  if (months.length) {
-    const cur = currentPeriod(), pts = [], byP = Object.fromEntries(months.map((r) => [r.period, r.n || 0]));
-    let p = months[0].period;
+  const cur = currentPeriod(), pastMonths = months.filter((r) => r.period <= cur); // bookings next month don't count yet
+  if (pastMonths.length) {
+    const pts = [], byP = Object.fromEntries(pastMonths.map((r) => [r.period, r.n || 0]));
+    let p = pastMonths[0].period;
     for (let i = 0; p <= cur && i < 60; i++) {
       pts.push({ d: monthShort(p), v: byP[p] || 0, val: String(byP[p] || 0) });
       const [y, mo] = p.split('-').map(Number);
@@ -48,6 +49,7 @@ export async function progressTab(db, a, show) {
     }
     series.push({ id: 'sessions', label: 'Sessions per month', points: pts.slice(-24) });
   }
+  for (let i = series.length - 1; i >= 0; i--) if (!series[i].points.length) series.splice(i, 1); // never draw an empty line
   if (!series.length) return `<div class="card"><h2>Progress</h2><p class="muted" style="margin:0">After the first test or report card, the numbers show up here by date.</p></div>`;
 
   const def = series.find((x) => x.id === 'exit_velo') || series.find((x) => x.points.length > 1) || series[0];

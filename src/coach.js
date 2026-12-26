@@ -293,24 +293,19 @@ async function dayList(db, P, date, isOwner) {
   const tags = (r) => {
     const t = [], A = `/coach/athletes/${r.athlete_id}`;
     if (r.before === 0) t.push(tag('First session', 'new'));
-    if (r.status === 'booked' && !isPast(r)) t.push(r.confirmed_at ? tag(r.confirmed_by === 'coach' ? 'Confirmed ✓ by us' : 'Confirmed ✓', 'ok') : tag('Not confirmed', 'warn'));
-    // Payment confirmed for this month?
-    if (isOwner && r.mstatus === 'Active Member') t.push(r.paid_period && r.paid_period >= r.bperiod ? tag(`Paid ✓ · next due ${nextDue(r.paid_period)}`, 'ok') : tag(r.pending_pay ? 'Payment pending' : 'Payment due', 'bad', isOwner ? '/coach' : ''));
-    else if (r.mstatus === 'Session by Session') t.push(isOwner && r.pending_pay ? tag('Payment pending', 'bad', isOwner ? '/coach' : '') : tag('Single', ''));
-    if (r.mstatus === 'Active Member' && r.plan) t.push(tag(`${r.nth} of ${r.plan}`));
-    if (r.source === 'extra') t.push(tag('Extra'));
-    // Things for us to do
+    if (r.status === 'booked' && !isPast(r)) t.push(r.confirmed_at ? tag('Confirmed ✓', 'ok') : tag('Not confirmed', 'warn'));
+    if (isOwner && r.mstatus === 'Active Member') t.push(r.paid_period && r.paid_period >= r.bperiod ? tag(`Paid · ${nextDue(r.paid_period)}`, 'ok') : tag(r.pending_pay ? 'Payment pending' : 'Payment due', 'bad', '/coach'));
+    else if (isOwner && r.pending_pay) t.push(tag('Payment pending', 'bad', '/coach'));
     if (reportDue(r)) t.push(tag('Report due', 'warn', '/coach/grades'));
     if (isPast(r) && r.status !== 'no_show' && !r.noted) t.push(tag('Note needed', 'warn', `/coach/quick?b=${r.id}`));
     if (r.perf_until && r.perf_until >= date && (!r.last_test || r.last_test < addDays(date, -30))) t.push(tag('Test due', 'warn', A + '#data'));
     if (r.open_flags && isOwner) t.push(tag(`${r.open_flags} flag${r.open_flags > 1 ? 's' : ''}`, 'bad', A));
-    if (r.rc_until && r.rc_until >= date) t.push(tag('Report card'));
-    if (r.perf_until && r.perf_until >= date) t.push(tag('Data'));
     return t.join('');
   };
+  const kind = (r) => r.source === 'extra' ? 'Extra' : r.mstatus === 'Active Member' && r.plan ? `${r.nth} of ${r.plan}` : r.mstatus === 'Session by Session' ? 'Single' : '';
   const askText = (r) => `Hi ${String(r.parent || '').split(' ')[0]}, this is JC Hitting Performance. Can you confirm ${String(r.name).split(' ')[0]}'s session on ${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })} at ${formatHour(r.hour)}? You can tap Confirm in the portal or reply here. Thank you! ⚾`;
-  const confirmActions = (r) => r.status !== 'booked' || r.confirmed_at || isPast(r) ? '' : `<form class="inline" method="post" action="/coach/bookings/${r.id}/confirm"><button class="dl-tag dl-btn">Mark confirmed</button></form>${isOwner && r.phone ? `<a class="dl-tag dl-btn" href="sms:${esc(String(r.phone).replace(/[^\d+]/g, ''))}?&body=${encodeURIComponent(askText(r))}">Ask by text</a>` : ''}`;
-  const row = (r) => `<div class="dl-row"><div class="dl-main"><a href="/coach/athletes/${r.athlete_id}"><b>${esc(r.name)}</b></a> ${pill(r)}<div class="dl-sub">${[r.age ? `${r.age} yrs` : '', esc(r.level || '')].filter(Boolean).join(' · ')}${isOwner && (r.parent || r.phone) ? ` · ${esc(r.parent)}${r.phone ? ` <a href="tel:${esc(String(r.phone).replace(/[^\d+]/g, ''))}">${esc(r.phone)}</a>` : ''}` : ''}</div>${r.last_focus ? `<div class="dl-last">Last time: ${esc(String(r.last_focus).slice(0, 120))}</div>` : ''}</div><div class="dl-tags">${tags(r)}${confirmActions(r)}</div></div>`;
+  const confirmActions = (r) => r.status !== 'booked' || r.confirmed_at || isPast(r) ? '' : `<form class="inline" method="post" action="/coach/bookings/${r.id}/confirm"><button class="dl-tag dl-btn">Confirm</button></form>${isOwner && r.phone ? `<a class="dl-tag dl-btn" href="sms:${esc(String(r.phone).replace(/[^\d+]/g, ''))}?&body=${encodeURIComponent(askText(r))}">Text</a>` : ''}`;
+  const row = (r) => `<div class="dl-row"><div class="dl-main"><a href="/coach/athletes/${r.athlete_id}"><b>${esc(r.name)}</b></a> ${pill(r)}<div class="dl-sub">${[r.age ? `${r.age} yrs` : '', esc(r.level || ''), kind(r)].filter(Boolean).join(' · ')}${isOwner && (r.parent || r.phone) ? ` · ${esc(r.parent)}${r.phone ? ` <a href="tel:${esc(String(r.phone).replace(/[^\d+]/g, ''))}">${esc(r.phone)}</a>` : ''}` : ''}</div>${r.last_focus ? `<div class="dl-last">Last time: ${esc(String(r.last_focus).slice(0, 120))}</div>` : ''}</div><div class="dl-tags">${tags(r)}${confirmActions(r)}</div></div>`;
   const blocks = (allDay || !hrs.length) ? `<div class="card"><p class="muted" style="margin:0">Closed${allDay && allDay.reason ? `: ${esc(allDay.reason)}` : ''}.</p></div>`
     : hrs.map((h) => { const list = byHour[h] || []; const closed = closures.find((c) => c.hour === h && c.spots == null); return `<div class="dl-hour"><div class="dl-h"><b>${formatHour(h)}</b><span>${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>${list.length ? list.map(row).join('') : `<div class="dl-empty">${closed ? '' : 'Open'}</div>`}</div>`; }).join('');
   const prev = addDays(date, -1), next = addDays(date, 1), today = nowLocal().date;

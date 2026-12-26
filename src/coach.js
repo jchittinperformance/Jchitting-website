@@ -295,8 +295,8 @@ async function dayList(db, P, date, isOwner) {
     if (r.before === 0) t.push(tag('First session', 'new'));
     if (r.status === 'booked' && !isPast(r)) t.push(r.confirmed_at ? tag(r.confirmed_by === 'coach' ? 'Confirmed ✓ by us' : 'Confirmed ✓', 'ok') : tag('Not confirmed', 'warn'));
     // Payment confirmed for this month?
-    if (r.mstatus === 'Active Member') t.push(r.paid_period && r.paid_period >= r.bperiod ? tag(`Paid ✓ · next due ${nextDue(r.paid_period)}`, 'ok') : tag(r.pending_pay ? 'Payment pending' : 'Payment due', 'bad', isOwner ? '/coach' : ''));
-    else if (r.mstatus === 'Session by Session') t.push(r.pending_pay ? tag('Payment pending', 'bad', isOwner ? '/coach' : '') : tag('Single', ''));
+    if (isOwner && r.mstatus === 'Active Member') t.push(r.paid_period && r.paid_period >= r.bperiod ? tag(`Paid ✓ · next due ${nextDue(r.paid_period)}`, 'ok') : tag(r.pending_pay ? 'Payment pending' : 'Payment due', 'bad', isOwner ? '/coach' : ''));
+    else if (r.mstatus === 'Session by Session') t.push(isOwner && r.pending_pay ? tag('Payment pending', 'bad', isOwner ? '/coach' : '') : tag('Single', ''));
     if (r.mstatus === 'Active Member' && r.plan) t.push(tag(`${r.nth} of ${r.plan}`));
     if (r.source === 'extra') t.push(tag('Extra'));
     // Things for us to do
@@ -315,7 +315,7 @@ async function dayList(db, P, date, isOwner) {
     : hrs.map((h) => { const list = byHour[h] || []; const closed = closures.find((c) => c.hour === h && c.spots == null); return `<div class="dl-hour"><div class="dl-h"><b>${formatHour(h)}</b><span>${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>${list.length ? list.map(row).join('') : `<div class="dl-empty">${closed ? '' : 'Open'}</div>`}</div>`; }).join('');
   const prev = addDays(date, -1), next = addDays(date, 1), today = nowLocal().date;
   const firsts = rows.filter((r) => r.before === 0).length;
-  const due = { conf: rows.filter((r) => r.status === 'booked' && !isPast(r) && !r.confirmed_at).length, pay: rows.filter((r) => r.mstatus === 'Active Member' && !(r.paid_period && r.paid_period >= r.bperiod)).length, rep: rows.filter(reportDue).length, note: rows.filter((r) => isPast(r) && r.status !== 'no_show' && !r.noted).length };
+  const due = { conf: rows.filter((r) => r.status === 'booked' && !isPast(r) && !r.confirmed_at).length, pay: !isOwner ? 0 : rows.filter((r) => r.mstatus === 'Active Member' && !(r.paid_period && r.paid_period >= r.bperiod)).length, rep: rows.filter(reportDue).length, note: rows.filter((r) => isPast(r) && r.status !== 'no_show' && !r.noted).length };
   return P({ title: 'Day list', active: '/coach/schedule', body: `<style>
 .dl-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 14px}.dl-nav input{width:auto;padding:8px 10px}
 .dl-hour{background:#0d1116;border:1px solid #1e242b;border-radius:14px;margin-bottom:10px;overflow:hidden}.dl-h{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#0f2530;border-bottom:1px solid #1f4a5c}.dl-h b{font:700 18px Oswald,sans-serif}.dl-h span{color:#a8b3bd;font-size:14px}

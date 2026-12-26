@@ -270,6 +270,8 @@ const MIGRATIONS = [
   'ALTER TABLE bookings ADD COLUMN moved_from TEXT',
   'ALTER TABLE bookings ADD COLUMN cancel_reason TEXT',
   'ALTER TABLE bookings ADD COLUMN makeup_of TEXT',
+  'ALTER TABLE bookings ADD COLUMN confirmed_at TEXT',
+  'ALTER TABLE bookings ADD COLUMN confirmed_by TEXT',
   'ALTER TABLE athletes ADD COLUMN carry_n INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE athletes ADD COLUMN carry_period TEXT',
   'ALTER TABLE closures ADD COLUMN spots INTEGER',

@@ -170,6 +170,11 @@ async function handleCoachInner(request, env, url, user) {
       }
       return redirect(`${back}?msg=Saved`);
     }
+    if ((m = path.match(/^\/coach\/bookings\/(\d+)\/confirm$/))) {
+      const b = await one(db, 'SELECT * FROM bookings WHERE id = ?', +m[1]);
+      if (b && !b.confirmed_at) await run(db, "UPDATE bookings SET confirmed_at = datetime('now'), confirmed_by = 'coach' WHERE id = ?", b.id);
+      return redirect(`/coach/day?d=${b ? b.date : ''}`);
+    }
     if ((m = path.match(/^\/coach\/bookings\/(\d+)\/(attended|no_show|cancel)$/))) {
       const b = await one(db, 'SELECT * FROM bookings WHERE id = ?', +m[1]);
       const back = f.get('back') === 'today' ? '/coach' : `/coach/schedule?date=${b ? b.date : ''}`;
@@ -260,7 +265,7 @@ async function handleCoachInner(request, env, url, user) {
 async function dayList(db, P, date, isOwner) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) date = nowLocal().date;
   const [rows, closures] = await Promise.all([
-    all(db, `SELECT b.id, b.hour, b.status, b.source, b.athlete_id, a.name, a.age, a.level, a.status AS mstatus, a.plan, a.online,
+    all(db, `SELECT b.id, b.hour, b.status, b.source, b.confirmed_at, b.confirmed_by, b.athlete_id, a.name, a.age, a.level, a.status AS mstatus, a.plan, a.online,
       COALESCE(u.name, '') AS parent, COALESCE(u.phone, a.phone) AS phone,
       (SELECT COUNT(*) FROM bookings x WHERE x.athlete_id = b.athlete_id AND x.status = 'attended' AND x.date < b.date) AS before,
       (SELECT COUNT(*) FROM bookings x WHERE x.athlete_id = b.athlete_id AND x.period = b.period AND x.status IN ('booked','attended','no_show','late_cancel') AND (x.date < b.date OR (x.date = b.date AND x.hour <= b.hour))) AS nth,
@@ -286,6 +291,7 @@ async function dayList(db, P, date, isOwner) {
   const tags = (r) => {
     const t = [], A = `/coach/athletes/${r.athlete_id}`;
     if (r.before === 0) t.push(tag('First session', 'new'));
+    if (r.status === 'booked' && !isPast(r)) t.push(r.confirmed_at ? tag(r.confirmed_by === 'coach' ? 'Confirmed ✓ by us' : 'Confirmed ✓', 'ok') : tag('Not confirmed', 'warn'));
     // Payment confirmed for this month?
     if (r.mstatus === 'Active Member') t.push(r.paid_period && r.paid_period >= r.bperiod ? tag('Paid ✓', 'ok') : tag(r.pending_pay ? 'Payment pending' : 'Payment due', 'bad', isOwner ? '/coach' : ''));
     else if (r.mstatus === 'Session by Session') t.push(r.pending_pay ? tag('Payment pending', 'bad', isOwner ? '/coach' : '') : tag('Single', ''));
@@ -300,23 +306,25 @@ async function dayList(db, P, date, isOwner) {
     if (r.perf_until && r.perf_until >= date) t.push(tag('Data'));
     return t.join('');
   };
-  const row = (r) => `<div class="dl-row"><div class="dl-main"><a href="/coach/athletes/${r.athlete_id}"><b>${esc(r.name)}</b></a> ${pill(r)}<div class="dl-sub">${[r.age ? `${r.age} yrs` : '', esc(r.level || '')].filter(Boolean).join(' · ')}${isOwner && (r.parent || r.phone) ? ` · ${esc(r.parent)}${r.phone ? ` <a href="tel:${esc(String(r.phone).replace(/[^\d+]/g, ''))}">${esc(r.phone)}</a>` : ''}` : ''}</div>${r.last_focus ? `<div class="dl-last">Last time: ${esc(String(r.last_focus).slice(0, 120))}</div>` : ''}</div><div class="dl-tags">${tags(r)}</div></div>`;
+  const askText = (r) => `Hi ${String(r.parent || '').split(' ')[0]}, this is JC Hitting Performance. Can you confirm ${String(r.name).split(' ')[0]}'s session on ${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })} at ${formatHour(r.hour)}? You can tap Confirm in the portal or reply here. Thank you! ⚾`;
+  const confirmActions = (r) => r.status !== 'booked' || r.confirmed_at || isPast(r) ? '' : `<form class="inline" method="post" action="/coach/bookings/${r.id}/confirm"><button class="dl-tag dl-btn">Mark confirmed</button></form>${isOwner && r.phone ? `<a class="dl-tag dl-btn" href="sms:${esc(String(r.phone).replace(/[^\d+]/g, ''))}?&body=${encodeURIComponent(askText(r))}">Ask by text</a>` : ''}`;
+  const row = (r) => `<div class="dl-row"><div class="dl-main"><a href="/coach/athletes/${r.athlete_id}"><b>${esc(r.name)}</b></a> ${pill(r)}<div class="dl-sub">${[r.age ? `${r.age} yrs` : '', esc(r.level || '')].filter(Boolean).join(' · ')}${isOwner && (r.parent || r.phone) ? ` · ${esc(r.parent)}${r.phone ? ` <a href="tel:${esc(String(r.phone).replace(/[^\d+]/g, ''))}">${esc(r.phone)}</a>` : ''}` : ''}</div>${r.last_focus ? `<div class="dl-last">Last time: ${esc(String(r.last_focus).slice(0, 120))}</div>` : ''}</div><div class="dl-tags">${tags(r)}${confirmActions(r)}</div></div>`;
   const blocks = (allDay || !hrs.length) ? `<div class="card"><p class="muted" style="margin:0">Closed${allDay && allDay.reason ? `: ${esc(allDay.reason)}` : ''}.</p></div>`
     : hrs.map((h) => { const list = byHour[h] || []; const closed = closures.find((c) => c.hour === h && c.spots == null); return `<div class="dl-hour"><div class="dl-h"><b>${formatHour(h)}</b><span>${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>${list.length ? list.map(row).join('') : `<div class="dl-empty">${closed ? '' : 'Open'}</div>`}</div>`; }).join('');
   const prev = addDays(date, -1), next = addDays(date, 1), today = nowLocal().date;
   const firsts = rows.filter((r) => r.before === 0).length;
-  const due = { pay: rows.filter((r) => r.mstatus === 'Active Member' && !(r.paid_period && r.paid_period >= r.bperiod)).length, plan: rows.filter((r) => !r.online && (!r.last_plan || r.last_plan < staleWeek)).length, note: rows.filter((r) => isPast(r) && r.status !== 'no_show' && !r.noted).length };
+  const due = { conf: rows.filter((r) => r.status === 'booked' && !isPast(r) && !r.confirmed_at).length, pay: rows.filter((r) => r.mstatus === 'Active Member' && !(r.paid_period && r.paid_period >= r.bperiod)).length, plan: rows.filter((r) => !r.online && (!r.last_plan || r.last_plan < staleWeek)).length, note: rows.filter((r) => isPast(r) && r.status !== 'no_show' && !r.noted).length };
   return P({ title: 'Day list', active: '/coach/schedule', body: `<style>
 .dl-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 14px}.dl-nav input{width:auto;padding:8px 10px}
 .dl-hour{background:#0d1116;border:1px solid #1e242b;border-radius:14px;margin-bottom:10px;overflow:hidden}.dl-h{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#0f2530;border-bottom:1px solid #1f4a5c}.dl-h b{font:700 18px Oswald,sans-serif}.dl-h span{color:#a8b3bd;font-size:14px}
 .dl-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid #1e242b}.dl-row:first-of-type{border-top:0}.dl-sub{color:#a8b3bd;font-size:13px;margin-top:2px}.dl-tags{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.dl-tag{font-size:12px;border:1px solid #2a323b;border-radius:999px;padding:3px 9px;color:#c9d2da;white-space:nowrap}.dl-tag.new,.dl-tag.ok{border-color:#3fb27f;color:#4cd28a}.dl-tag.warn{border-color:#8a6a1c;color:#f2c14e}.dl-tag.bad{border-color:#7a2e2e;color:#ef7d7d}a.dl-tag{text-decoration:none}.dl-last{font-size:13px;color:#dfe8eb;margin-top:4px}.dl-key{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.dl-empty{padding:8px 14px;color:#5d6873;font-size:14px}
+.dl-tag{font-size:12px;border:1px solid #2a323b;border-radius:999px;padding:3px 9px;color:#c9d2da;white-space:nowrap}.dl-tag.new,.dl-tag.ok{border-color:#3fb27f;color:#4cd28a}.dl-tag.warn{border-color:#8a6a1c;color:#f2c14e}.dl-tag.bad{border-color:#7a2e2e;color:#ef7d7d}a.dl-tag{text-decoration:none}.dl-btn{background:#16303a;border-color:#2b5666;color:#9fe3f5;cursor:pointer;font-family:inherit;font-size:12px;line-height:inherit}@media print{.dl-btn{display:none}}.dl-last{font-size:13px;color:#dfe8eb;margin-top:4px}.dl-key{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.dl-empty{padding:8px 14px;color:#5d6873;font-size:14px}
 @media print{header,nav,.dl-nav,.no-print{display:none!important}body{background:#fff;color:#000}.dl-hour{border-color:#999}.dl-h{background:#eee}}
 </style>
 <h1>Day list</h1>
 <p class="muted" style="margin:0">${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })} · <b style="color:#fff">${rows.length}</b> athlete${rows.length === 1 ? '' : 's'}${firsts ? ` · ${firsts} first session${firsts === 1 ? '' : 's'}` : ''}</p>
 <form class="dl-nav" method="get" action="/coach/day"><a class="btn small ghost" href="/coach/day?d=${prev}" aria-label="Previous day">‹</a>${date !== today ? `<a class="btn small ghost" href="/coach/day">Today</a>` : ''}<a class="btn small ghost" href="/coach/day?d=${next}" aria-label="Next day">›</a><input type="date" name="d" value="${date}" onchange="this.form.submit()" aria-label="Pick a day"><button type="button" class="btn small ghost no-print" onclick="window.print()">Print</button></form>
-${due.pay || due.plan || due.note ? `<div class="dl-key">${due.plan ? `<span class="dl-tag warn">${due.plan} plan${due.plan > 1 ? 's' : ''} to make</span>` : ''}${due.note ? `<span class="dl-tag warn">${due.note} note${due.note > 1 ? 's' : ''} to write</span>` : ''}${due.pay ? `<span class="dl-tag bad">${due.pay} payment${due.pay > 1 ? 's' : ''} due</span>` : ''}</div>` : ''}
+${due.conf || due.pay || due.plan || due.note ? `<div class="dl-key">${due.conf ? `<span class="dl-tag warn">${due.conf} not confirmed</span>` : ''}${due.plan ? `<span class="dl-tag warn">${due.plan} plan${due.plan > 1 ? 's' : ''} to make</span>` : ''}${due.note ? `<span class="dl-tag warn">${due.note} note${due.note > 1 ? 's' : ''} to write</span>` : ''}${due.pay ? `<span class="dl-tag bad">${due.pay} payment${due.pay > 1 ? 's' : ''} due</span>` : ''}</div>` : ''}
 ${blocks}` });
 }
 

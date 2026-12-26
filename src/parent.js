@@ -177,6 +177,13 @@ export async function handleParent(request, env, url, user) {
   m = path.match(/^\/portal\/bookings\/(\d+)\.ics$/);
   if (m) { const b = await bookingForParent(db, user, +m[1]); return b ? bookingIcs(b) : redirect('/portal'); }
 
+  m = path.match(/^\/portal\/bookings\/(\d+)\/confirm$/);
+  if (m && method === 'POST') {
+    const b = await one(db, 'SELECT b.*, a.parent_id FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.id = ?', +m[1]);
+    if (b && b.parent_id === user.id && b.status === 'booked' && !b.confirmed_at) await run(db, "UPDATE bookings SET confirmed_at = datetime('now'), confirmed_by = 'parent' WHERE id = ?", b.id);
+    const back = String(request.headers.get('referer') || '').includes('/portal/schedule') ? '/portal/schedule' : `/portal?a=${b ? b.athlete_id : ''}`;
+    return redirect(back + (back.includes('?') ? '&' : '?') + 'msg=' + encodeURIComponent('Session confirmed. See you there!'));
+  }
   m = path.match(/^\/portal\/bookings\/(\d+)(?:\/(move|cancel))?$/);
   if (m) {
     const b = await one(db, 'SELECT b.*, a.parent_id, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.id = ?', +m[1]);
@@ -336,7 +343,7 @@ ${onlineOnly ? '' : `<a class="btn small" href="/portal/schedule?a=${a.id}">${ba
   const upcomingHtml = upcoming.length ? upcoming.map((b) => {
     const late = hoursUntil(b.date, b.hour) < CANCEL_HOURS;
     return `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><b>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</b>
-${b.home ? '<span class="pill active" style="margin-left:6px">Home</span>' : ''}<a class="btn small ghost" href="/portal/bookings/${b.id}">Change</a></div>`;
+${b.home ? '<span class="pill active" style="margin-left:6px">Home</span>' : ''}<span>${b.confirmed_at ? '<span class="pill active" style="margin-right:6px">Confirmed ✓</span>' : hoursUntil(b.date, b.hour) <= CONFIRM_HOURS ? `<form class="inline" method="post" action="/portal/bookings/${b.id}/confirm" style="margin-right:6px"><button class="btn small">Confirm</button></form>` : ''}<a class="btn small ghost" href="/portal/bookings/${b.id}">Change</a></span></div>`;
   }).join('') + `<p class="muted" style="font-size:13px;margin:10px 0 0">Change or cancel ${CANCEL_HOURS}+ hours ahead. Later: move once, same day.</p>` : '<p class="muted" style="margin:0">No sessions booked.</p>';
   const lastNote = notes[0];
   const goalsDone = goals.filter((g) => g.done).length;
@@ -444,13 +451,14 @@ ${a.cancel_at || cashMember ? '' : `<form class="inline" method="post" action="/
   ], planFirst ? 'plan' : 'home') + UI_JS;
 }
 
+const CONFIRM_HOURS = 72; // the Confirm button shows 3 days before the session
 async function upcomingCard(db, user, limit = 50, button = true) {
   const rows = await all(db, "SELECT b.*, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE a.parent_id = ? AND b.status = 'booked' AND b.date >= ? ORDER BY b.date, b.hour LIMIT ?", user.id, nowLocal().date, limit);
   const list = rows.filter((b) => hoursUntil(b.date, b.hour) > -1);
   const items = list.map((b) => {
     const late = hoursUntil(b.date, b.hour) < CANCEL_HOURS;
     return `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><div><b>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</b><div class="muted" style="font-size:14px">${esc(b.name)}${b.home ? ' · <span style="color:#60C9E7">Home spot</span>' : ''}</div></div>
-<a class="btn small ghost" href="/portal/bookings/${b.id}">Change</a></div>`;
+<span>${b.confirmed_at ? '<span class="pill active" style="margin-right:6px">Confirmed ✓</span>' : hoursUntil(b.date, b.hour) <= CONFIRM_HOURS ? `<form class="inline" method="post" action="/portal/bookings/${b.id}/confirm" style="margin-right:6px"><button class="btn small">Confirm</button></form>` : ''}<a class="btn small ghost" href="/portal/bookings/${b.id}">Change</a></span></div>`;
   }).join('');
   return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Upcoming sessions</h2>${button ? '<a class="btn small" href="/portal/schedule">Book</a>' : ''}</div>
 ${items || '<p class="muted" style="margin:12px 0 0">No sessions booked yet.</p>'}</div>`;

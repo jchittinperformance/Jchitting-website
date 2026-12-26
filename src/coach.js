@@ -25,6 +25,7 @@ import { coachSections, COACH_UI_CSS, ES_NOTE } from './coachui.js';
 import { UI_CSS, UI_JS, tabsShell } from './parentui.js';
 import { coachAddonPills } from './addons.js';
 import { quickNotePage, saveQuickNote, testDayPage, saveTestDay, gradesPage, saveGrades, quickSettingsCard, saveQuickSettings, templatePicker } from './quick.js';
+import { sampleCard, addSamples, deleteSamples } from './sample.js';
 import { coachOnlineCard, coachOnlineAction, coachOnlinePage, onlineCounts, onlinePill } from './online.js';
 import { nowLocal, currentPeriod, addDays, hoursFor, formatHour, formatDate, sessionBalance, CAPACITY, TZ, mondayOf, hoursSummary, blockedMap } from './schedule.js';
 
@@ -107,7 +108,7 @@ async function handleCoachInner(request, env, url, user) {
   if (method === 'POST') {
     const f = await request.formData();
     // Money, plans, statuses, closures and accounts are for the owner only
-    const ownerOnly = /^\/coach\/athletes\/\d+\/(status|reviewed|credit|online)$/.test(path) || path.startsWith('/coach/closures') || /^\/coach\/bookings\/\d+\/cancel$/.test(path) || path === '/coach/settings/reset' || path === '/coach/payments' || path.startsWith('/coach/requests/');
+    const ownerOnly = /^\/coach\/athletes\/\d+\/(status|reviewed|credit|online)$/.test(path) || path.startsWith('/coach/closures') || /^\/coach\/bookings\/\d+\/cancel$/.test(path) || path === '/coach/settings/reset' || path.startsWith('/coach/settings/samples') || path === '/coach/payments' || path.startsWith('/coach/requests/');
     if (ownerOnly && !isOwner) return redirect('/coach?err=' + encodeURIComponent('Only JC can do that.'));
     const vd = path.match(/^\/coach\/videos\/(\d+)\/delete$/);
     if (vd) {
@@ -232,6 +233,14 @@ async function handleCoachInner(request, env, url, user) {
       const u = await one(db, 'SELECT id FROM users WHERE email = ? AND is_coach = 1', email);
       if (u) { await run(db, 'UPDATE users SET is_coach = 0 WHERE id = ?', u.id); forgetLogins(); await run(db, 'DELETE FROM logins WHERE user_id = ?', u.id); }
       return redirect('/coach/settings?msg=' + encodeURIComponent(`${email} no longer has coach access.`));
+    }
+    if (path === '/coach/settings/samples') {
+      const r = await addSamples(db);
+      return r.error ? redirect('/coach/settings?err=' + encodeURIComponent(r.error)) : redirect(`/coach/day?d=${r.date}&msg=` + encodeURIComponent(`10 test athletes added on ${r.label}. Delete them from Settings when you're done.`));
+    }
+    if (path === '/coach/settings/samples-delete') {
+      const n = await deleteSamples(env, db);
+      return redirect('/coach/settings?msg=' + encodeURIComponent(`${n} test athletes deleted.`));
     }
     if (path === '/coach/settings/reset') {
       const email = String(f.get('email') || '').trim().toLowerCase();
@@ -601,7 +610,7 @@ ${isOwner ? `<div class="card"><h2>Coaches</h2><p class="muted" style="font-size
 <div style="display:flex;flex-direction:column;gap:8px;margin:12px 0">${coaches.map((c) => `<div class="row" style="justify-content:space-between;align-items:center;border-bottom:1px solid #1e242b;padding:8px 0"><span>${esc(c.name)} · <span class="muted">${esc(c.email)}</span>${owners.includes(c.email) ? ' <span class="muted">(owner)</span>' : ''}</span>${isOwner && !owners.includes(c.email) ? `<form method="post" action="/coach/settings/remove-coach" onsubmit="return confirm('Remove coach access for ${esc(c.email)}?')"><input type="hidden" name="email" value="${esc(c.email)}"><button class="btn small ghost">Remove</button></form>` : ''}</div>`).join('')}</div>
 ${isOwner ? `<h3>Add a coach</h3><form method="post" action="/coach/settings/coach"><div class="row"><input name="name" placeholder="Coach name" style="flex:1;min-width:160px"><input name="email" type="email" placeholder="coach@email.com" style="flex:1;min-width:200px" required><button class="btn small">Add coach</button></div></form>
 <p class="muted" style="font-size:14px">You'll get a temporary password to send them. They log in at jchitting.com/portal/coach.</p>` : ''}</div>
-${hoursCard()}${await quickSettingsCard(db)}
+${hoursCard()}${await quickSettingsCard(db)}${isOwner ? await sampleCard(db) : ''}
 <div class="card"><h2>Reset a password</h2><form method="post" action="/coach/settings/reset" class="row"><input name="email" type="email" placeholder="parent@email.com" style="flex:1;min-width:200px" required><button class="btn small">Reset</button></form></div>` : ''}
 ${isOwner ? `<div class="card"><h2>Import from the Daily Plan</h2><p class="muted" style="font-size:14px">Send the Backup .zip (or database.json) from the JC Daily Plan app. Plans and drills are added; nothing already here is replaced.</p><form method="post" action="/coach/import-plan" enctype="multipart/form-data"><input type="file" name="file" accept=".zip,.json" required><div style="margin-top:10px"><button class="btn small">Import</button></div></form></div>` : ''}${isOwner ? await changeLogCard(db) : ''}${isOwner ? await speedCard(db) : ''}` });
 }

@@ -31,7 +31,15 @@ function secure(res) {
 
 export default {
   async fetch(request, env, ctx) {
-    return secure(await handle(request, env, ctx));
+    try {
+      return secure(await handle(request, env, ctx));
+    } catch (e) {
+      // Last safety net: never show Cloudflare's error page. Coach pages show the error so JC can send a screenshot.
+      console.error(e);
+      const coach = new URL(request.url).pathname.startsWith('/coach');
+      const msg = coach ? `\n\nError for Claude: ${String(e && (e.stack || e.message) || e).slice(0, 600)}` : '';
+      return new Response('Something went wrong. Please try again, or text us at (786) 580-8385.' + msg, { status: 500, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
   },
 };
 
@@ -88,7 +96,8 @@ const app = {
       return new Response('Not found', { status: 404 });
     } catch (e) {
       console.error(e);
-      return new Response('Something went wrong. Please try again, or text us at (786) 580-8385.', { status: 500, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      const msg = p.startsWith('/coach') ? `\n\nError for Claude: ${String(e && (e.stack || e.message) || e).slice(0, 600)}` : '';
+      return new Response('Something went wrong. Please try again, or text us at (786) 580-8385.' + msg, { status: 500, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
     }
   },
 };

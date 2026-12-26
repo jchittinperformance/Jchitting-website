@@ -331,6 +331,24 @@ function fingerprint() {
   for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
   return `${SCHEMA.length}.${MIGRATIONS.length}.${h.toString(36)}`;
 }
+// Columns each table already has, read from one query (SQLite keeps each table's CREATE text up to date)
+function columnsOf(sql) {
+  const body = sql.slice(sql.indexOf('(') + 1, sql.lastIndexOf(')'));
+  const cols = new Set(); let depth = 0, cur = '';
+  for (const ch of body + ',') {
+    if (ch === '(') depth++; else if (ch === ')') depth--;
+    if (ch === ',' && depth === 0) { const w = cur.trim().split(/\s+/)[0].replace(/["`\[\]]/g, '').toLowerCase(); if (w && !/^(primary|unique|foreign|check|constraint)$/.test(w)) cols.add(w); cur = ''; } else cur += ch;
+  }
+  return cols;
+}
+// Runs a list of statements in as few database calls as possible (the free plan allows 50 per page load)
+async function runAll(db, list, ignoreErrors) {
+  if (!list.length) return;
+  if (typeof db.batch === 'function') {
+    try { await db.batch(list.map((q) => db.prepare(q))); return; } catch (e) { /* fall back to one at a time below */ }
+  }
+  for (const q of list) { try { await db.prepare(q).run(); } catch (e) { if (!ignoreErrors) throw e; } }
+}
 export async function ensureSchema(db) {
   if (ready) return;
   const fp = fingerprint();
@@ -338,10 +356,17 @@ export async function ensureSchema(db) {
     const row = await db.prepare("SELECT value FROM settings WHERE key = 'schema_fp'").first();
     if (row && row.value === fp) { ready = true; return; }
   } catch (e) { /* first run: settings table not created yet */ }
-  for (const sql of SCHEMA) await db.prepare(sql).run();
-  for (const sql of MIGRATIONS) {
-    try { await db.prepare(sql).run(); } catch (e) { /* column already exists */ }
+  await runAll(db, SCHEMA, false);
+  await runAll(db, MIGRATIONS.filter((q) => /^\s*CREATE TABLE/i.test(q)), true); // new tables first
+  const tables = new Map(((await db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND sql IS NOT NULL").all()).results || []).map((t) => [t.name.toLowerCase(), columnsOf(t.sql)]));
+  const add = [], other = [];
+  for (const q of MIGRATIONS) {
+    const m = q.match(/^\s*ALTER TABLE (\w+) ADD COLUMN (\w+)/i);
+    if (!m) { if (!/^\s*CREATE TABLE/i.test(q)) other.push(q); }
+    else if (!(tables.get(m[1].toLowerCase()) || new Set()).has(m[2].toLowerCase())) add.push(q);
   }
+  await runAll(db, add, true); // only the columns that are missing
+  await runAll(db, other, true); // indexes and the rest (all "IF NOT EXISTS")
   await db.prepare("INSERT INTO settings (key, value) VALUES ('schema_fp', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(fp).run();
   ready = true;
 }

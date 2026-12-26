@@ -96,6 +96,7 @@ async function handleCoachInner(request, env, url, user) {
   if (path === '/coach/quick' && method === 'GET') return quickNotePage(db, P, q);
   if (path === '/coach/tests' && method === 'GET') return testDayPage(db, P, q);
   if (path === '/coach/grades' && method === 'GET') return gradesPage(db, P);
+  if (path === '/coach/day' && method === 'GET') return dayList(db, P, q.get('d') || nowLocal().date, isOwner);
   if (path === '/coach/schedule' && method === 'GET') return schedule(db, P, q.get('date') || nowLocal().date, isOwner, user, q.get('v'));
   const vu = path.match(/^\/coach\/athletes\/(\d+)\/videos$/);
   if (vu && method === 'PUT') return uploadVideo(env, db, request, +vu[1], user.name || 'Coach');
@@ -255,6 +256,46 @@ async function handleCoachInner(request, env, url, user) {
   return redirect('/coach');
 }
 
+// Day list: every athlete coming in on one day, by hour. Any date, with arrows.
+async function dayList(db, P, date, isOwner) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) date = nowLocal().date;
+  const [rows, closures] = await Promise.all([
+    all(db, `SELECT b.id, b.hour, b.status, b.source, b.athlete_id, a.name, a.age, a.level, a.status AS mstatus, a.plan, a.online,
+      COALESCE(u.name, '') AS parent, COALESCE(u.phone, a.phone) AS phone,
+      (SELECT COUNT(*) FROM bookings x WHERE x.athlete_id = b.athlete_id AND x.status = 'attended' AND x.date < b.date) AS before,
+      (SELECT COUNT(*) FROM bookings x WHERE x.athlete_id = b.athlete_id AND x.period = b.period AND x.status IN ('booked','attended','no_show','late_cancel') AND (x.date < b.date OR (x.date = b.date AND x.hour <= b.hour))) AS nth
+      FROM bookings b JOIN athletes a ON a.id = b.athlete_id LEFT JOIN users u ON u.id = a.parent_id
+      WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name`, date).catch(() => all(db, `SELECT b.id, b.hour, b.status, b.source, b.athlete_id, a.name, a.age, a.level, a.status AS mstatus, a.plan, COALESCE(u.name, '') AS parent, COALESCE(u.phone, a.phone) AS phone, 0 AS before, 0 AS nth FROM bookings b JOIN athletes a ON a.id = b.athlete_id LEFT JOIN users u ON u.id = a.parent_id WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name`, date)),
+    all(db, 'SELECT * FROM closures WHERE date = ?', date),
+  ]);
+  const hrs = hoursFor(date);
+  const allDay = closures.find((c) => c.hour == null && c.spots == null);
+  const byHour = {};
+  for (const r of rows) (byHour[r.hour] ||= []).push(r);
+  const pill = (r) => r.status === 'attended' ? '<span class="pill active">Done</span>' : r.status === 'no_show' ? '<span class="pill">No-show</span>' : '';
+  const tags = (r) => [
+    r.before === 0 ? '<span class="dl-tag new">First session</span>' : '',
+    r.mstatus === 'Active Member' && r.plan ? `<span class="dl-tag">${r.nth} of ${r.plan}</span>` : r.mstatus === 'Session by Session' ? '<span class="dl-tag">Single</span>' : '',
+    r.source === 'extra' ? '<span class="dl-tag">Extra</span>' : '',
+  ].join('');
+  const row = (r) => `<div class="dl-row"><div class="dl-main"><a href="/coach/athletes/${r.athlete_id}"><b>${esc(r.name)}</b></a> ${pill(r)}<div class="dl-sub">${[r.age ? `${r.age} yrs` : '', esc(r.level || '')].filter(Boolean).join(' · ')}${isOwner && (r.parent || r.phone) ? ` · ${esc(r.parent)}${r.phone ? ` <a href="tel:${esc(String(r.phone).replace(/[^\d+]/g, ''))}">${esc(r.phone)}</a>` : ''}` : ''}</div></div><div class="dl-tags">${tags(r)}</div></div>`;
+  const blocks = (allDay || !hrs.length) ? `<div class="card"><p class="muted" style="margin:0">Closed${allDay && allDay.reason ? `: ${esc(allDay.reason)}` : ''}.</p></div>`
+    : hrs.map((h) => { const list = byHour[h] || []; const closed = closures.find((c) => c.hour === h && c.spots == null); return `<div class="dl-hour"><div class="dl-h"><b>${formatHour(h)}</b><span>${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>${list.length ? list.map(row).join('') : `<div class="dl-empty">${closed ? '' : 'Open'}</div>`}</div>`; }).join('');
+  const prev = addDays(date, -1), next = addDays(date, 1), today = nowLocal().date;
+  const firsts = rows.filter((r) => r.before === 0).length;
+  return P({ title: 'Day list', active: '/coach/schedule', body: `<style>
+.dl-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 14px}.dl-nav input{width:auto;padding:8px 10px}
+.dl-hour{background:#0d1116;border:1px solid #1e242b;border-radius:14px;margin-bottom:10px;overflow:hidden}.dl-h{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#0f2530;border-bottom:1px solid #1f4a5c}.dl-h b{font:700 18px Oswald,sans-serif}.dl-h span{color:#a8b3bd;font-size:14px}
+.dl-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid #1e242b}.dl-row:first-of-type{border-top:0}.dl-sub{color:#a8b3bd;font-size:13px;margin-top:2px}.dl-tags{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.dl-tag{font-size:12px;border:1px solid #2a323b;border-radius:999px;padding:3px 9px;color:#c9d2da;white-space:nowrap}.dl-tag.new{border-color:#3fb27f;color:#4cd28a}.dl-empty{padding:8px 14px;color:#5d6873;font-size:14px}
+@media print{header,nav,.dl-nav,.no-print{display:none!important}body{background:#fff;color:#000}.dl-hour{border-color:#999}.dl-h{background:#eee}}
+</style>
+<h1>Day list</h1>
+<p class="muted" style="margin:0">${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })} · <b style="color:#fff">${rows.length}</b> athlete${rows.length === 1 ? '' : 's'}${firsts ? ` · ${firsts} first session${firsts === 1 ? '' : 's'}` : ''}</p>
+<form class="dl-nav" method="get" action="/coach/day"><a class="btn small ghost" href="/coach/day?d=${prev}" aria-label="Previous day">‹</a>${date !== today ? `<a class="btn small ghost" href="/coach/day">Today</a>` : ''}<a class="btn small ghost" href="/coach/day?d=${next}" aria-label="Next day">›</a><input type="date" name="d" value="${date}" onchange="this.form.submit()" aria-label="Pick a day"><button type="button" class="btn small ghost no-print" onclick="window.print()">Print</button></form>
+${blocks}` });
+}
+
 async function overview(db, P, isOwner, user) {
   const today = nowLocal().date;
   const [seen, rows, closures, oc, fresh, alertsHtml, pendingHtml, listsHtml, todo] = await Promise.all([
@@ -283,7 +324,7 @@ ${list.map((b) => `<div class="row" style="justify-content:space-between;border-
   return P({ title: 'Today', active: '/coach', body: `
 <h1>Today</h1>
 <p class="muted">${formatDate(today, { weekday: 'long', month: 'long', day: 'numeric' })} · ${rows.length} athlete${rows.length === 1 ? '' : 's'} booked</p>
-<div class="row" style="margin-bottom:16px"><a class="btn small${todo.count ? '' : ' ghost'}" href="/coach/todo">To do${todo.count ? ` · ${todo.count}` : ' ✓'}</a><a class="btn small ghost" href="/coach/screen">Screen</a><a class="btn small ghost" href="/coach/tests">Test day</a><a class="btn small ghost" href="/coach/grades">Grade the month</a></div>
+<div class="row" style="margin-bottom:16px"><a class="btn small${todo.count ? '' : ' ghost'}" href="/coach/todo">To do${todo.count ? ` · ${todo.count}` : ' ✓'}</a><a class="btn small ghost" href="/coach/day">Day list</a><a class="btn small ghost" href="/coach/screen">Screen</a><a class="btn small ghost" href="/coach/tests">Test day</a><a class="btn small ghost" href="/coach/grades">Grade the month</a></div>
 ${oc.review || oc.messages ? `<div class="alert"><a href="/coach/online">Online: ${oc.review} video${oc.review === 1 ? '' : 's'} to review · ${oc.messages} new message${oc.messages === 1 ? '' : 's'}</a></div>` : ''}
 ${alertsHtml}${pendingHtml}${listsHtml}
 ${fresh.length ? `<div class="card"><h2>New sign-ups</h2><div class="scroll"><table><thead><tr><th>Athlete</th><th>Parent</th><th>Status</th></tr></thead><tbody>${fresh.map((a) => `<tr><td><a href="/coach/athletes/${a.id}">${esc(a.name)}</a>${a.age ? ` <span class="muted">(${a.age})</span>` : ''}</td><td>${esc(a.parent)}<br><span class="muted">${esc(a.phone || '')}</span></td><td>${statusPill(a.status)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}

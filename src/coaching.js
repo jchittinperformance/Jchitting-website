@@ -29,7 +29,19 @@ export function evalHtml(g) {
 }
 // Grades by group: row(key, label, value) draws one area
 export const gradeGroups = (g, row) => AREA_GROUPS.map((grp) => { const list = AREAS.filter(([k, , x]) => x === grp && g[k]); return list.length ? `<div class="ggrp">${grp}</div><div class="gb">${list.map(([k, l]) => row(k, l, g[k])).join('')}</div>` : ''; }).join('');
-export const REPORT_CSS = `<style>.ggrp{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#60C9E7;font-weight:700;margin:16px 0 6px}.evs{margin-top:14px}.ev{background:#0b0f13;border:1px solid #1e242b;border-radius:12px;padding:10px 14px;margin-bottom:8px}.evt{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#a8b3bd;font-weight:700}.ev p{margin:4px 0 0}.att{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}.att div{background:#0b0f13;border:1px solid #1e242b;border-radius:12px;padding:10px;text-align:center}.att b{display:block;font-size:22px}.att span{font-size:12px;color:#a8b3bd}</style>`;
+export function gradeCompact(g) {
+  const groups = AREA_GROUPS.map((grp) => [grp, AREAS.filter(([k, , x]) => x === grp && g[k])]).filter(([, l]) => l.length);
+  const avg = (l) => l.reduce((t, [k]) => t + g[k], 0) / l.length;
+  const dots = (v) => `<i class="dt">${[1, 2, 3, 4, 5].map((i) => `<em class="${i <= v ? 'on' : ''}"></em>`).join('')}</i>`;
+  return `<div class="gsum">${groups.map(([grp, l]) => { const v = avg(l); return `<div><span>${grp}</span><b>${v.toFixed(1)}</b><small>${GRADE[Math.round(v)]}</small></div>`; }).join('')}</div>
+${groups.map(([grp, l]) => `<div class="ggrp">${grp}</div><div class="grows">${l.map(([k, lab]) => `<div class="grw"><span>${lab}</span>${dots(g[k])}<small>${GRADE[g[k]]}</small></div>`).join('')}</div>`).join('')}`;
+}
+export const REPORT_CSS = `<style>.ggrp{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#60C9E7;font-weight:700;margin:16px 0 6px}.gsum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0 4px}.gsum div{background:#0f2530;border:1px solid #1f4a5c;border-radius:12px;padding:10px;text-align:center}.gsum span{display:block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#60C9E7;font-weight:700}.gsum b{display:block;font:700 26px Oswald,sans-serif;line-height:1.2}.gsum small{font-size:12px;color:#a8b3bd}
+.grows{display:grid;grid-template-columns:1fr;gap:0 18px}@media(min-width:560px){.grows{grid-template-columns:1fr 1fr}}.grw{display:grid;grid-template-columns:1fr auto 78px;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #1e242b;font-size:14px}.grw small{color:#a8b3bd;text-align:right;font-size:12px}.dt{display:inline-flex;gap:3px}.dt em{width:9px;height:9px;border-radius:50%;background:#1e242b}.dt em.on{background:#60C9E7}
+.rcf .gr{display:grid;grid-template-columns:minmax(150px,1fr) 1.6fr;align-items:center;gap:10px;margin:0 0 6px}.rcf .gr .t{margin:0;flex-direction:column;align-items:flex-start;gap:0;font-size:14px}.rcf .gr .t span{font-size:11px}.rcf .seg span{padding:7px 0}.rcf .seg span small{display:none}.rcf .seg span b{font-size:16px}@media(max-width:520px){.rcf .gr{grid-template-columns:1fr;gap:4px;margin-bottom:10px}}.rcf .ggrp{margin:12px 0 6px}.rlegend{font-size:12px;color:#a8b3bd;margin:0 0 4px}
+.evs{margin-top:8px;background:#0b0f13;border:1px solid #1e242b;border-radius:12px;padding:4px 14px}.ev{padding:8px 0;border-bottom:1px solid #1e242b}.ev:last-of-type{border-bottom:0}.evt{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#60C9E7;font-weight:700}.ev p{margin:2px 0 0;font-size:15px}.evs>.muted{padding:0 0 8px}
+.att{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}.att div{background:#0b0f13;border:1px solid #1e242b;border-radius:12px;padding:8px;text-align:center}.att b{display:block;font-size:20px}.att span{font-size:12px;color:#a8b3bd}</style>`;
+
 // Attendance for a month, worked out from bookings
 export async function attendance(db, a, period) {
   const rows = await all(db, "SELECT status, COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? GROUP BY status", a.id, period);

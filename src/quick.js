@@ -196,7 +196,7 @@ export async function gradesPage(db, P) {
 ${goals.length ? `<div style="margin:10px 0">${goals.map((x) => `<label style="display:flex;gap:10px;align-items:center;font-weight:400;margin:6px 0"><input type="checkbox" name="done_${x.id}" value="1" ${x.done ? 'checked' : ''} style="width:22px;height:22px">${esc(x.text)}</label>`).join('')}</div>` : '<p class="muted" style="margin:8px 0">No goals yet.</p>'}
 <input name="newgoal_${a.id}" placeholder="+ New goal (optional)" maxlength="200">
 ${!g && last ? '<p class="muted" style="font-size:13px;margin:10px 0 0">Pre-filled from last month. Change only what moved.</p>' : ''}
-<div style="margin-top:8px">${AREA_GROUPS.map((grp) => `<div class="ggrp">${grp}</div>${AREAS.filter(([, , x]) => x === grp).map(([k, l]) => `<div class="gr"><div class="t">${l}${last && last[k] ? `<span>Last: ${GRADE[last[k]]}</span>` : ''}</div>${gradeTaps(`${k}_${a.id}`, pre?.[k])}</div>`).join('')}`).join('')}</div>
+<div class="rcf" style="margin-top:8px"><p class="rlegend">1 Needs work · 2 Developing · 3 Solid · 4 Strong · 5 Elite</p>${AREA_GROUPS.map((grp) => `<div class="ggrp">${grp}</div>${AREAS.filter(([, , x]) => x === grp).map(([k, l]) => `<div class="gr"><div class="t">${l}${last && last[k] ? `<span>Last: ${GRADE[last[k]]}</span>` : ''}</div>${gradeTaps(`${k}_${a.id}`, pre?.[k])}</div>`).join('')}`).join('')}</div>
 <div class="ggrp">Coach's evaluation</div>${EVALS.map(([k, l]) => `<label for="${k}-${a.id}">${l}</label><textarea id="${k}-${a.id}" name="${k}_${a.id}" rows="2" maxlength="1000">${esc(g?.[k] || '')}</textarea>`).join('')}${ideas(COMMENT_IDEAS.slice(0, 5), `strengths-${a.id}`, 'append')}</div>`);
   }
   return P({ title: 'Grade the month', active: '/coach', body: `${COACH_UI_CSS}${REPORT_CSS}

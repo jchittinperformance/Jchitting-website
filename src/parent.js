@@ -9,7 +9,7 @@ import { createUser, checkLogin, startSession, endSession } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
 import { stripe } from './stripe.js';
 import { parentCashBox, parentCashRequest } from './cash.js';
-import { parentBlueprint, AREAS, GRADE, METRICS, gradeGroups, evalHtml, hasEval, attendance, attendanceHtml, REPORT_CSS } from './coaching.js';
+import { parentBlueprint, AREAS, GRADE, METRICS, gradeGroups, gradeCompact, evalHtml, hasEval, attendance, attendanceHtml, REPORT_CSS } from './coaching.js';
 import { bookedAlert, cancelAlert, bookingForParent, confirmationBody, bookingIcs, CONFIRM_SHEET } from './notify.js';
 import { UI_CSS, UI_JS, shareBtn, ring, bigNumber, monthBars, spark, track, trendChart, videoTiles, tabsShell } from './parentui.js';
 import { PERF_START, hasReport, hasPerf, reportUpsell, perfUpsell, addonStatus, addonAction, checkoutParams } from './addons.js';
@@ -364,7 +364,7 @@ ${lastNote ? `<button class="jump" data-go="notes"><div><b>Latest coach note · 
   if (report) {
     if (goals.length) reportBody += `<h3 style="margin-top:20px">Goals</h3><div class="goalbar">${track(goalsDone / goals.length)}<b style="white-space:nowrap">${goalsDone}/${goals.length}</b></div>${goals.map((g) => `<div class="gl"><i class="${g.done ? 'ok' : ''}">${g.done ? '✓' : ''}</i><span>${esc(g.text)}</span></div>`).join('')}`;
     if (!onlineOnlyReport && member) reportBody += `${REPORT_CSS}<h3 style="margin-top:20px">Attendance</h3>${attendanceHtml(await attendance(db, a, period))}`;
-    if (gradeRow(grades)) reportBody += `${REPORT_CSS}<h3 style="margin-top:20px">Grades</h3>${gradeGroups(grades, (k, l, v) => `<div><div class="t"><b>${l}</b><span>${GRADE[v]}</span></div>${track(v / 5)}</div>`)}`;
+    if (gradeRow(grades)) reportBody += `${REPORT_CSS}<h3 style="margin-top:20px">Grades</h3>${gradeCompact(grades)}`;
     if (hasEval(grades)) reportBody += `${REPORT_CSS}<h3 style="margin-top:20px">Coach's evaluation</h3>${evalHtml(grades)}`;
     const rows = [grades, ...pastGrades].filter(gradeRow);
     if (rows.length > 1) reportBody += `<h3 style="margin-top:20px">Progress</h3><p class="muted" style="margin:-6px 0 6px;font-size:14px">Average grade, month by month</p>${trendChart([...rows].reverse().map((g) => ({ label: shortMonth(g.period), avg: avg(g) })))}

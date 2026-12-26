@@ -263,7 +263,14 @@ async function dayList(db, P, date, isOwner) {
     all(db, `SELECT b.id, b.hour, b.status, b.source, b.athlete_id, a.name, a.age, a.level, a.status AS mstatus, a.plan, a.online,
       COALESCE(u.name, '') AS parent, COALESCE(u.phone, a.phone) AS phone,
       (SELECT COUNT(*) FROM bookings x WHERE x.athlete_id = b.athlete_id AND x.status = 'attended' AND x.date < b.date) AS before,
-      (SELECT COUNT(*) FROM bookings x WHERE x.athlete_id = b.athlete_id AND x.period = b.period AND x.status IN ('booked','attended','no_show','late_cancel') AND (x.date < b.date OR (x.date = b.date AND x.hour <= b.hour))) AS nth
+      (SELECT COUNT(*) FROM bookings x WHERE x.athlete_id = b.athlete_id AND x.period = b.period AND x.status IN ('booked','attended','no_show','late_cancel') AND (x.date < b.date OR (x.date = b.date AND x.hour <= b.hour))) AS nth,
+      a.period AS paid_period, b.period AS bperiod, a.rc_until, a.perf_until, a.single_credits,
+      (SELECT MAX(w.week) FROM week_plans w WHERE w.athlete_id = b.athlete_id) AS last_plan,
+      (SELECT COUNT(*) FROM pay_requests p WHERE p.athlete_id = b.athlete_id AND p.confirmed_at IS NULL AND p.declined_at IS NULL) AS pending_pay,
+      (SELECT COUNT(*) FROM notes n WHERE n.athlete_id = b.athlete_id AND n.date = b.date) AS noted,
+      (SELECT MAX(r.date) FROM rapsodo r WHERE r.athlete_id = b.athlete_id) AS last_test,
+      (SELECT n.worked_on FROM notes n WHERE n.athlete_id = b.athlete_id AND n.date < b.date ORDER BY n.date DESC, n.id DESC LIMIT 1) AS last_focus,
+      (SELECT COUNT(*) FROM flags f WHERE f.athlete_id = b.athlete_id AND f.resolved_at IS NULL) AS open_flags
       FROM bookings b JOIN athletes a ON a.id = b.athlete_id LEFT JOIN users u ON u.id = a.parent_id
       WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name`, date).catch(() => all(db, `SELECT b.id, b.hour, b.status, b.source, b.athlete_id, a.name, a.age, a.level, a.status AS mstatus, a.plan, COALESCE(u.name, '') AS parent, COALESCE(u.phone, a.phone) AS phone, 0 AS before, 0 AS nth FROM bookings b JOIN athletes a ON a.id = b.athlete_id LEFT JOIN users u ON u.id = a.parent_id WHERE b.date = ? AND b.status IN ('booked','attended','no_show') ORDER BY b.hour, a.name`, date)),
     all(db, 'SELECT * FROM closures WHERE date = ?', date),
@@ -273,26 +280,43 @@ async function dayList(db, P, date, isOwner) {
   const byHour = {};
   for (const r of rows) (byHour[r.hour] ||= []).push(r);
   const pill = (r) => r.status === 'attended' ? '<span class="pill active">Done</span>' : r.status === 'no_show' ? '<span class="pill">No-show</span>' : '';
-  const tags = (r) => [
-    r.before === 0 ? '<span class="dl-tag new">First session</span>' : '',
-    r.mstatus === 'Active Member' && r.plan ? `<span class="dl-tag">${r.nth} of ${r.plan}</span>` : r.mstatus === 'Session by Session' ? '<span class="dl-tag">Single</span>' : '',
-    r.source === 'extra' ? '<span class="dl-tag">Extra</span>' : '',
-  ].join('');
-  const row = (r) => `<div class="dl-row"><div class="dl-main"><a href="/coach/athletes/${r.athlete_id}"><b>${esc(r.name)}</b></a> ${pill(r)}<div class="dl-sub">${[r.age ? `${r.age} yrs` : '', esc(r.level || '')].filter(Boolean).join(' · ')}${isOwner && (r.parent || r.phone) ? ` · ${esc(r.parent)}${r.phone ? ` <a href="tel:${esc(String(r.phone).replace(/[^\d+]/g, ''))}">${esc(r.phone)}</a>` : ''}` : ''}</div></div><div class="dl-tags">${tags(r)}</div></div>`;
+  const monday = mondayOf(date), staleWeek = addDays(monday, -14), now = nowLocal();
+  const isPast = (r) => date < now.date || (date === now.date && r.hour < now.hour);
+  const tag = (t, cls = '', href = '') => href ? `<a class="dl-tag ${cls}" href="${href}">${t}</a>` : `<span class="dl-tag ${cls}">${t}</span>`;
+  const tags = (r) => {
+    const t = [], A = `/coach/athletes/${r.athlete_id}`;
+    if (r.before === 0) t.push(tag('First session', 'new'));
+    // Payment confirmed for this month?
+    if (r.mstatus === 'Active Member') t.push(r.paid_period && r.paid_period >= r.bperiod ? tag('Paid ✓', 'ok') : tag(r.pending_pay ? 'Payment pending' : 'Payment due', 'bad', isOwner ? '/coach' : ''));
+    else if (r.mstatus === 'Session by Session') t.push(r.pending_pay ? tag('Payment pending', 'bad', isOwner ? '/coach' : '') : tag('Single', ''));
+    if (r.mstatus === 'Active Member' && r.plan) t.push(tag(`${r.nth} of ${r.plan}`));
+    if (r.source === 'extra') t.push(tag('Extra'));
+    // Things for us to do
+    if (!r.online && (!r.last_plan || r.last_plan < staleWeek)) t.push(tag(r.last_plan ? 'Plan due' : 'Plan due · none yet', 'warn', A + '#plan'));
+    if (isPast(r) && r.status !== 'no_show' && !r.noted) t.push(tag('Note needed', 'warn', `/coach/quick?b=${r.id}`));
+    if (r.perf_until && r.perf_until >= date && (!r.last_test || r.last_test < addDays(date, -30))) t.push(tag('Test due', 'warn', A + '#data'));
+    if (r.open_flags && isOwner) t.push(tag(`${r.open_flags} flag${r.open_flags > 1 ? 's' : ''}`, 'bad', A));
+    if (r.rc_until && r.rc_until >= date) t.push(tag('Report card'));
+    if (r.perf_until && r.perf_until >= date) t.push(tag('Data'));
+    return t.join('');
+  };
+  const row = (r) => `<div class="dl-row"><div class="dl-main"><a href="/coach/athletes/${r.athlete_id}"><b>${esc(r.name)}</b></a> ${pill(r)}<div class="dl-sub">${[r.age ? `${r.age} yrs` : '', esc(r.level || '')].filter(Boolean).join(' · ')}${isOwner && (r.parent || r.phone) ? ` · ${esc(r.parent)}${r.phone ? ` <a href="tel:${esc(String(r.phone).replace(/[^\d+]/g, ''))}">${esc(r.phone)}</a>` : ''}` : ''}</div>${r.last_focus ? `<div class="dl-last">Last time: ${esc(String(r.last_focus).slice(0, 120))}</div>` : ''}</div><div class="dl-tags">${tags(r)}</div></div>`;
   const blocks = (allDay || !hrs.length) ? `<div class="card"><p class="muted" style="margin:0">Closed${allDay && allDay.reason ? `: ${esc(allDay.reason)}` : ''}.</p></div>`
     : hrs.map((h) => { const list = byHour[h] || []; const closed = closures.find((c) => c.hour === h && c.spots == null); return `<div class="dl-hour"><div class="dl-h"><b>${formatHour(h)}</b><span>${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>${list.length ? list.map(row).join('') : `<div class="dl-empty">${closed ? '' : 'Open'}</div>`}</div>`; }).join('');
   const prev = addDays(date, -1), next = addDays(date, 1), today = nowLocal().date;
   const firsts = rows.filter((r) => r.before === 0).length;
+  const due = { pay: rows.filter((r) => r.mstatus === 'Active Member' && !(r.paid_period && r.paid_period >= r.bperiod)).length, plan: rows.filter((r) => !r.online && (!r.last_plan || r.last_plan < staleWeek)).length, note: rows.filter((r) => isPast(r) && r.status !== 'no_show' && !r.noted).length };
   return P({ title: 'Day list', active: '/coach/schedule', body: `<style>
 .dl-nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 14px}.dl-nav input{width:auto;padding:8px 10px}
 .dl-hour{background:#0d1116;border:1px solid #1e242b;border-radius:14px;margin-bottom:10px;overflow:hidden}.dl-h{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#0f2530;border-bottom:1px solid #1f4a5c}.dl-h b{font:700 18px Oswald,sans-serif}.dl-h span{color:#a8b3bd;font-size:14px}
 .dl-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid #1e242b}.dl-row:first-of-type{border-top:0}.dl-sub{color:#a8b3bd;font-size:13px;margin-top:2px}.dl-tags{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.dl-tag{font-size:12px;border:1px solid #2a323b;border-radius:999px;padding:3px 9px;color:#c9d2da;white-space:nowrap}.dl-tag.new{border-color:#3fb27f;color:#4cd28a}.dl-empty{padding:8px 14px;color:#5d6873;font-size:14px}
+.dl-tag{font-size:12px;border:1px solid #2a323b;border-radius:999px;padding:3px 9px;color:#c9d2da;white-space:nowrap}.dl-tag.new,.dl-tag.ok{border-color:#3fb27f;color:#4cd28a}.dl-tag.warn{border-color:#8a6a1c;color:#f2c14e}.dl-tag.bad{border-color:#7a2e2e;color:#ef7d7d}a.dl-tag{text-decoration:none}.dl-last{font-size:13px;color:#dfe8eb;margin-top:4px}.dl-key{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.dl-empty{padding:8px 14px;color:#5d6873;font-size:14px}
 @media print{header,nav,.dl-nav,.no-print{display:none!important}body{background:#fff;color:#000}.dl-hour{border-color:#999}.dl-h{background:#eee}}
 </style>
 <h1>Day list</h1>
 <p class="muted" style="margin:0">${formatDate(date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })} · <b style="color:#fff">${rows.length}</b> athlete${rows.length === 1 ? '' : 's'}${firsts ? ` · ${firsts} first session${firsts === 1 ? '' : 's'}` : ''}</p>
 <form class="dl-nav" method="get" action="/coach/day"><a class="btn small ghost" href="/coach/day?d=${prev}" aria-label="Previous day">‹</a>${date !== today ? `<a class="btn small ghost" href="/coach/day">Today</a>` : ''}<a class="btn small ghost" href="/coach/day?d=${next}" aria-label="Next day">›</a><input type="date" name="d" value="${date}" onchange="this.form.submit()" aria-label="Pick a day"><button type="button" class="btn small ghost no-print" onclick="window.print()">Print</button></form>
+${due.pay || due.plan || due.note ? `<div class="dl-key">${due.plan ? `<span class="dl-tag warn">${due.plan} plan${due.plan > 1 ? 's' : ''} to make</span>` : ''}${due.note ? `<span class="dl-tag warn">${due.note} note${due.note > 1 ? 's' : ''} to write</span>` : ''}${due.pay ? `<span class="dl-tag bad">${due.pay} payment${due.pay > 1 ? 's' : ''} due</span>` : ''}</div>` : ''}
 ${blocks}` });
 }
 

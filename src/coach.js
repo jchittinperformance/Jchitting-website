@@ -109,7 +109,7 @@ async function handleCoachInner(request, env, url, user) {
   if (method === 'POST') {
     const f = await request.formData();
     // Money, plans, statuses, closures and accounts are for the owner only
-    const ownerOnly = /^\/coach\/athletes\/\d+\/(status|reviewed|credit|online)$/.test(path) || path.startsWith('/coach/closures') || /^\/coach\/bookings\/\d+\/cancel$/.test(path) || path === '/coach/settings/reset' || path.startsWith('/coach/settings/samples') || path === '/coach/payments' || path.startsWith('/coach/requests/');
+    const ownerOnly = /^\/coach\/athletes\/\d+\/(status|reviewed|credit|online)$/.test(path) || path.startsWith('/coach/closures') || /^\/coach\/bookings\/\d+\/cancel$/.test(path) || path === '/coach/settings/reset' || path.startsWith('/coach/settings/samples') || path === '/coach/settings/tv' || path === '/coach/payments' || path.startsWith('/coach/requests/');
     if (ownerOnly && !isOwner) return redirect('/coach?err=' + encodeURIComponent('Only JC can do that.'));
     const mv = path.match(/^\/coach\/athletes\/(\d+)\/motm$/);
     if (mv) { await setMotm(db, +mv[1], currentPeriod(), +f.get('video_id') || 0); return redirect(`/coach/athletes/${mv[1]}?msg=` + encodeURIComponent(+f.get('video_id') ? 'Video of the month set.' : 'Video removed from the report.') + '#report'); }
@@ -237,6 +237,12 @@ async function handleCoachInner(request, env, url, user) {
       const u = await one(db, 'SELECT id FROM users WHERE email = ? AND is_coach = 1', email);
       if (u) { await run(db, 'UPDATE users SET is_coach = 0 WHERE id = ?', u.id); forgetLogins(); await run(db, 'DELETE FROM logins WHERE user_id = ?', u.id); }
       return redirect('/coach/settings?msg=' + encodeURIComponent(`${email} no longer has coach access.`));
+    }
+    if (path === '/coach/settings/tv') {
+      if (f.get('do') === 'off') { await setSetting(db, 'tv_token', ''); return redirect('/coach/settings?msg=' + encodeURIComponent('TV link turned off.') + '#tv'); }
+      const ABC = 'abcdefghjkmnpqrstuvwxyz23456789', b = new Uint8Array(10); crypto.getRandomValues(b); // no 0/o, 1/l/i: easy to type on a TV remote
+      await setSetting(db, 'tv_token', [...b].map((x) => ABC[x % ABC.length]).join(''));
+      return redirect('/coach/settings?msg=' + encodeURIComponent('TV link ready. Open it on the TV.') + '#tv');
     }
     if (path === '/coach/settings/samples') {
       const r = await addSamples(db);
@@ -614,9 +620,28 @@ ${isOwner ? `<div class="card"><h2>Coaches</h2><p class="muted" style="font-size
 <div style="display:flex;flex-direction:column;gap:8px;margin:12px 0">${coaches.map((c) => `<div class="row" style="justify-content:space-between;align-items:center;border-bottom:1px solid #1e242b;padding:8px 0"><span>${esc(c.name)} · <span class="muted">${esc(c.email)}</span>${owners.includes(c.email) ? ' <span class="muted">(owner)</span>' : ''}</span>${isOwner && !owners.includes(c.email) ? `<form method="post" action="/coach/settings/remove-coach" onsubmit="return confirm('Remove coach access for ${esc(c.email)}?')"><input type="hidden" name="email" value="${esc(c.email)}"><button class="btn small ghost">Remove</button></form>` : ''}</div>`).join('')}</div>
 ${isOwner ? `<h3>Add a coach</h3><form method="post" action="/coach/settings/coach"><div class="row"><input name="name" placeholder="Coach name" style="flex:1;min-width:160px"><input name="email" type="email" placeholder="coach@email.com" style="flex:1;min-width:200px" required><button class="btn small">Add coach</button></div></form>
 <p class="muted" style="font-size:14px">You'll get a temporary password to send them. They log in at jchitting.com/portal/coach.</p>` : ''}</div>
-${hoursCard()}${await quickSettingsCard(db)}${isOwner ? await sampleCard(db) : ''}
+${hoursCard()}${await quickSettingsCard(db)}${isOwner ? `<div id="tv">${await tvCard(db, url.origin)}</div>` : ''}${isOwner ? await sampleCard(db) : ''}
 <div class="card"><h2>Reset a password</h2><form method="post" action="/coach/settings/reset" class="row"><input name="email" type="email" placeholder="parent@email.com" style="flex:1;min-width:200px" required><button class="btn small">Reset</button></form></div>` : ''}
 ${isOwner ? `<div class="card"><h2>Import from the Daily Plan</h2><p class="muted" style="font-size:14px">Send the Backup .zip (or database.json) from the JC Daily Plan app. Plans and drills are added; nothing already here is replaced.</p><form method="post" action="/coach/import-plan" enctype="multipart/form-data"><input type="file" name="file" accept=".zip,.json" required><div style="margin-top:10px"><button class="btn small">Import</button></div></form></div>` : ''}${isOwner ? await changeLogCard(db) : ''}${isOwner ? await speedCard(db) : ''}` });
+}
+
+// ---- Private TV link: just the Screen, no login (for the cage TV). One link at a time; JC can reset or turn it off.
+export async function tvScreen(db, token, url) {
+  const saved = await getSetting(db, 'tv_token');
+  const head = { 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
+  if (!saved || saved !== token) return new Response('<!doctype html><meta name="viewport" content="width=device-width"><body style="background:#000;color:#fff;font-family:sans-serif;padding:40px"><h1>This TV link is off.</h1><p>Open Settings in the coach portal to get the new link.</p>', { status: 404, headers: head });
+  const q = url.searchParams;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') || '') ? q.get('date') : nowLocal().date;
+  return new Response(await screenPage(db, date, q.get('h') ? +q.get('h') : nowLocal().hour, `/tv/${token}`), { headers: head });
+}
+async function tvCard(db, origin) {
+  const t = await getSetting(db, 'tv_token');
+  const link = t ? `${origin}/tv/${t}` : '';
+  return `<div class="card"><h2>TV screen link</h2><p class="muted" style="font-size:14px">A private link that shows only the cage Screen: no login, no menus, no photos. Open it on the TV's browser (Fire TV, Chromecast or smart TV) and leave it. It moves to the next hour by itself.</p>
+${t ? `<input readonly value="${esc(link)}" onclick="this.select()" style="font-size:14px"><div class="row" style="gap:8px;margin-top:8px"><button type="button" class="btn small" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(link)}');this.textContent='Copied'">Copy link</button><a class="btn small ghost" href="${esc(link)}" target="_blank" rel="noopener">Open</a>
+<form class="inline" method="post" action="/coach/settings/tv" onsubmit="return confirm('Make a new link? The old one stops working on the TV.')"><input type="hidden" name="do" value="new"><button class="btn small ghost">New link</button></form>
+<form class="inline" method="post" action="/coach/settings/tv"><input type="hidden" name="do" value="off"><button class="btn small ghost">Turn off</button></form></div>`
+    : '<form method="post" action="/coach/settings/tv"><input type="hidden" name="do" value="new"><button class="btn small">Make TV link</button></form>'}</div>`;
 }
 
 export async function calendarFeed(env, token) {

@@ -6,7 +6,7 @@ import { handleParent } from './parent.js';
 import { streamVideo } from './videos.js';
 import { handlePhoto } from './photos.js';
 import { parentSwingUpload, streamSwing, handleSwingCheck } from './swings.js';
-import { handleCoach, calendarFeed } from './coach.js';
+import { handleCoach, calendarFeed, tvScreen } from './coach.js';
 import { handleWebhook } from './payments.js';
 import { setMail } from './mail.js';
 import { timedDB, logPerf } from './perf.js';
@@ -47,7 +47,7 @@ const app = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname;
-    const isApp = p === '/portal' || p.startsWith('/portal/') || p === '/coach' || p.startsWith('/coach/') || p.startsWith('/api/') || p.startsWith('/calendar/');
+    const isApp = p.startsWith('/tv/') || p === '/portal' || p.startsWith('/portal/') || p === '/coach' || p.startsWith('/coach/') || p.startsWith('/api/') || p.startsWith('/calendar/');
     // The site is English only now: old Spanish links go to the English page
     if (p === '/es' || p.startsWith('/es/')) return new Response(null, { status: 301, headers: { Location: p.startsWith('/es/policies') ? '/policies' : '/', 'Set-Cookie': langCookie('en') } });
     if (!isApp) return env.ASSETS.fetch(request);
@@ -59,6 +59,8 @@ const app = {
       if (p === '/api/stripe/webhook' && request.method === 'POST') return handleWebhook(request, env);
       if (p === '/api/hours') return new Response(JSON.stringify({ lines: hoursLines(undefined, url.searchParams.get('lang') === 'es' ? 'es' : 'en') }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' } });
 
+      const tvm = p.match(/^\/tv\/([a-z0-9]{10})$/);
+      if (tvm) return tvScreen(env.DB, tvm[1], url);
       const cal = p.match(/^\/calendar\/([a-f0-9]+)\.ics$/);
       if (cal) return calendarFeed(env, cal[1]);
 

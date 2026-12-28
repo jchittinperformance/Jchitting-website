@@ -124,20 +124,21 @@ ${p.steps.length ? `<ol style="margin:6px 0 0;padding-left:22px">${p.steps.map((
 
 // ---------- Screen: everyone booked this hour, with their plan (for the facility TV / iPad)
 
-export async function screenPage(db, date, hour) {
+export async function screenPage(db, date, hour, tv = '') { // tv: the private TV link's path (no login, no photos, no exit)
+  const base = tv || '/coach/screen';
   const H = hoursFor(date);
   if (!H.includes(hour)) hour = H.find((h) => h >= nowLocal().hour) ?? H[0];
   const rows = hour == null ? [] : await all(db, "SELECT a.* FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.hour = ? AND b.status IN ('booked','attended') ORDER BY a.name", date, hour);
   const plans = await Promise.all(rows.map((a) => planFor(db, a, date)));
   const i = H.indexOf(hour), prev = H[i - 1], next = H[i + 1];
-  const card = (a, p) => `<div class="sc-card"><div class="sc-name" style="display:flex;align-items:center;gap:14px">${avatar(a, 72)}<span>${esc(a.name)}</span></div>${p ? `${p.cue ? `<div class="sc-cue">${esc(p.cue)}</div>` : ''}${p.goal ? `<div class="sc-goal">${esc(p.goal)}</div>` : ''}<ol class="sc-steps">${p.steps.map((s) => `<li><b>${esc(fixStation(s.k))}</b><span>${esc(s.v)}</span></li>`).join('')}</ol>` : '<div class="sc-none">Needs plan</div>'}</div>`;
+  const card = (a, p) => `<div class="sc-card"><div class="sc-name" style="display:flex;align-items:center;gap:14px">${avatar(tv ? { ...a, photo_key: null, photo_at: null } : a, 72)}<span>${esc(a.name)}</span></div>${p ? `${p.cue ? `<div class="sc-cue">${esc(p.cue)}</div>` : ''}${p.goal ? `<div class="sc-goal">${esc(p.goal)}</div>` : ''}<ol class="sc-steps">${p.steps.map((s) => `<li><b>${esc(fixStation(s.k))}</b><span>${esc(s.v)}</span></li>`).join('')}</ol>` : '<div class="sc-none">Needs plan</div>'}</div>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Screen · ${hour == null ? 'Closed' : formatHour(hour)}</title><meta http-equiv="refresh" content="60">
 <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>body{margin:0;background:#000;color:#fff;font-family:Inter,sans-serif;padding:18px 22px}.sc-top{display:flex;align-items:center;gap:14px;margin-bottom:16px}.sc-top img{height:56px}.sc-top h1{font:700 40px Oswald,sans-serif;margin:0;flex:1}.sc-top a{color:#60C9E7;font:700 22px Oswald,sans-serif;text-decoration:none;border:1px solid #22313a;border-radius:10px;padding:8px 16px}
 .sc-grid{display:grid;grid-template-columns:repeat(${Math.min(Math.max(rows.length, 1), CAPACITY)},1fr);gap:14px}.sc-card{background:#0d1417;border:1px solid #22313a;border-top:6px solid #60C9E7;border-radius:16px;padding:16px}.sc-name{font:700 30px Oswald,sans-serif;text-transform:uppercase}
 .sc-cue{font:700 clamp(22px,2.6vw,38px)/1.1 Oswald,sans-serif;color:#60C9E7;border:2px solid #60C9E7;border-radius:10px;padding:10px 12px;margin:10px 0}.sc-goal{color:#a8b3bd;font-size:18px;margin-bottom:8px}.sc-steps{margin:0;padding-left:28px;font-size:clamp(16px,1.6vw,22px)}.sc-steps li{margin:6px 0}.sc-steps b{color:#60C9E7;margin-right:6px}.sc-none{color:#e0a03a;font:700 24px Oswald,sans-serif;margin-top:12px}.sc-empty{color:#8a96a1;font-size:24px}
 @media(max-width:800px){.sc-grid{grid-template-columns:1fr}}</style></head><body>
-<div class="sc-top"><img src="/logo.png" alt="JC Hitting Performance"><h1>${hour == null ? 'Closed today' : `${formatHour(hour)} · ${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })}`}</h1>${prev != null ? `<a href="/coach/screen?date=${date}&h=${prev}">‹ ${formatHour(prev)}</a>` : ''}${next != null ? `<a href="/coach/screen?date=${date}&h=${next}">${formatHour(next)} ›</a>` : ''}<a href="/coach">✕</a></div>
+<div class="sc-top"><img src="/logo.png" alt="JC Hitting Performance"><h1>${hour == null ? 'Closed today' : `${formatHour(hour)} · ${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })}`}</h1>${prev != null ? `<a href="${base}?date=${date}&h=${prev}">‹ ${formatHour(prev)}</a>` : ''}${next != null ? `<a href="${base}?date=${date}&h=${next}">${formatHour(next)} ›</a>` : ''}${tv ? '' : '<a href="/coach">✕</a>'}</div>
 ${rows.length ? `<div class="sc-grid">${rows.map((a, k) => card(a, plans[k])).join('')}</div>` : '<p class="sc-empty">Nobody booked this hour.</p>'}</body></html>`;
 }
 

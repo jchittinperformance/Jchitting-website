@@ -270,6 +270,7 @@ const MIGRATIONS = [
   'ALTER TABLE bookings ADD COLUMN moved_from TEXT',
   'ALTER TABLE bookings ADD COLUMN cancel_reason TEXT',
   'ALTER TABLE bookings ADD COLUMN makeup_of TEXT',
+  'CREATE TABLE IF NOT EXISTS report_videos (athlete_id INTEGER NOT NULL, period TEXT NOT NULL, video_id INTEGER NOT NULL, PRIMARY KEY (athlete_id, period))',
   'ALTER TABLE bookings ADD COLUMN confirmed_at TEXT',
   'ALTER TABLE bookings ADD COLUMN confirmed_by TEXT',
   'ALTER TABLE athletes ADD COLUMN carry_n INTEGER NOT NULL DEFAULT 0',

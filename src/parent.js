@@ -2,7 +2,7 @@ import { progressTab } from './progress.js';
 import { translateHtml } from './i18n.js';
 import { trapFields, checkSignup, noteSignup, looksLikeSpam } from './antispam.js';
 import { parentPlanCard } from './weekplan.js';
-import { videosFor, videoGrid } from './videos.js';
+import { videosFor, videoGrid, motmFor } from './videos.js';
 // Parent portal: sign up, log in, athletes, plans, booking, notes
 import { one, all, run } from './db.js';
 import { createUser, checkLogin, startSession, endSession } from './auth.js';
@@ -373,6 +373,8 @@ ${lastNote ? `<button class="jump" data-go="notes"><div><b>Latest coach note · 
     if (!onlineOnlyReport && member) reportBody += `${REPORT_CSS}<h3 style="margin-top:20px">Attendance</h3>${attendanceHtml(await attendance(db, a, period))}`;
     if (gradeRow(grades)) reportBody += `${REPORT_CSS}<h3 style="margin-top:20px">Grades</h3>${gradeCompact(grades)}`;
     if (hasEval(grades)) reportBody += `${REPORT_CSS}<h3 style="margin-top:20px">Coach's evaluation</h3>${evalHtml(grades)}`;
+    const motm = (member || a.online) ? await motmFor(db, a.id, period) : null;
+    if (motm) reportBody += `<h3 style="margin-top:20px">Video of the month</h3>${videoGrid([motm])}`;
     const rows = [grades, ...pastGrades].filter(gradeRow);
     if (rows.length > 1) reportBody += `<h3 style="margin-top:20px">Progress</h3><p class="muted" style="margin:-6px 0 6px;font-size:14px">Average grade, month by month</p>${trendChart([...rows].reverse().map((g) => ({ label: shortMonth(g.period), avg: avg(g) })))}
 <details style="margin-top:8px"><summary style="cursor:pointer;color:#60C9E7;font-weight:600">See all grades</summary><div class="scroll"><table><thead><tr><th>Month</th>${AREAS.map(([, l]) => `<th>${l}</th>`).join('')}</tr></thead><tbody>${rows.map((g) => `<tr><td style="white-space:nowrap">${formatDate(g.period + '-01', { month: 'short', year: 'numeric' })}</td>${AREAS.map(([k]) => `<td>${g[k] ? `${g[k]} · ${GRADE[g[k]]}` : '—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;

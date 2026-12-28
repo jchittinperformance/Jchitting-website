@@ -4,7 +4,7 @@ import { forgetLogins } from './auth.js';
 import { auditStart, changeLogCard } from './audit.js';
 import { speedCard } from './perf.js';
 import { assistantPage } from './assistant.js';
-import { coachVideosCard, uploadVideo, deleteVideo } from './videos.js';
+import { coachVideosCard, uploadVideo, deleteVideo, reportVideoCard, setMotm } from './videos.js';
 import { deleteAthlete } from './antispam.js';
 import { progressTab } from './progress.js';
 import { coachReplyUpload, handleCoachChecks } from './swings.js';
@@ -110,6 +110,8 @@ async function handleCoachInner(request, env, url, user) {
     // Money, plans, statuses, closures and accounts are for the owner only
     const ownerOnly = /^\/coach\/athletes\/\d+\/(status|reviewed|credit|online)$/.test(path) || path.startsWith('/coach/closures') || /^\/coach\/bookings\/\d+\/cancel$/.test(path) || path === '/coach/settings/reset' || path.startsWith('/coach/settings/samples') || path === '/coach/payments' || path.startsWith('/coach/requests/');
     if (ownerOnly && !isOwner) return redirect('/coach?err=' + encodeURIComponent('Only JC can do that.'));
+    const mv = path.match(/^\/coach\/athletes\/(\d+)\/motm$/);
+    if (mv) { await setMotm(db, +mv[1], currentPeriod(), +f.get('video_id') || 0); return redirect(`/coach/athletes/${mv[1]}?msg=` + encodeURIComponent(+f.get('video_id') ? 'Video of the month set.' : 'Video removed from the report.') + '#report'); }
     const vd = path.match(/^\/coach\/videos\/(\d+)\/delete$/);
     if (vd) {
       const v = await deleteVideo(env, db, +vd[1]);
@@ -461,7 +463,7 @@ ${await athletePayments(db, { ...a, _openPay: openPay })}` : '';
     { id: 'overview', label: 'Overview', html: overview, dot: S.flagCount > 0 },
     { id: 'progress', label: 'Progress', html: await progressTab(db, a, { report: true, perf: true }) },
     { id: 'notes', label: 'Notes', html: notesTab },
-    { id: 'report', label: 'Goals & grades', html: S.reportHtml, dot: S.needsGrades },
+    { id: 'report', label: 'Goals & grades', html: S.reportHtml + await reportVideoCard(env, db, a, currentPeriod(), formatDate(currentPeriod() + '-01', { month: 'long', year: 'numeric' })), dot: S.needsGrades },
     { id: 'data', label: 'Data', html: S.dataHtml },
     { id: 'plan', label: 'Plan', html: planTab, dot: S.needsBlueprint && a.status === 'Active Member' },
     { id: 'online', label: 'Online', html: a.online ? onlineTab : '' },

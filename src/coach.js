@@ -10,7 +10,7 @@ import { progressTab } from './progress.js';
 import { coachReplyUpload, handleCoachChecks } from './swings.js';
 import { contactsPage, crmCard, saveCrm, addPage, saveNew, importPage, startImport, previewImport, finishImport, exportCsv, phoneShow } from './crm.js';
 import { avatar, photoScript, photoRemove } from './photos.js';
-import { planEditor, savePlan, screenPage, importDailyPlan, todoPage, todoSections } from './weekplan.js';
+import { planEditor, savePlan, screenPage, importDailyPlan, todoPage, todoSections, plansPage } from './weekplan.js';
 import { spotsOf, spotsText, spotState, spotFill, spotPicker, saveSpots, dropHomeSpots, slotOpened } from './spots.js';
 import { one, all, run, getSetting, setSetting } from './db.js';
 import { randomToken, setPassword } from './auth.js';
@@ -97,6 +97,7 @@ async function handleCoachInner(request, env, url, user) {
   if (path === '/coach/quick' && method === 'GET') return quickNotePage(db, P, q);
   if (path === '/coach/tests' && method === 'GET') return testDayPage(db, P, q);
   if (path === '/coach/grades' && method === 'GET') return gradesPage(db, P);
+  if (path === '/coach/plans' && method === 'GET') { const d = /^\d{4}-\d{2}-\d{2}$/.test(q.get('d') || '') ? q.get('d') : nowLocal().date; return P({ title: 'Plans', active: '/coach', body: await plansPage(db, d) }); }
   if (path === '/coach/day' && method === 'GET') return dayList(db, P, q.get('d') || nowLocal().date, isOwner);
   if (path === '/coach/schedule' && method === 'GET') return schedule(db, P, q.get('date') || nowLocal().date, isOwner, user, q.get('v'));
   const vu = path.match(/^\/coach\/athletes\/(\d+)\/videos$/);
@@ -122,6 +123,7 @@ async function handleCoachInner(request, env, url, user) {
       const a = await one(db, 'SELECT * FROM athletes WHERE id = ?', +wm[1]);
       if (!a) return redirect('/coach/athletes');
       await savePlan(db, a, f, user.name || 'Coach');
+      if (f.get('back') === 'plans') { const d = String(f.get('d') || ''); const n = String(f.get('next') || ''); return redirect(`/coach/plans?d=${encodeURIComponent(d)}&msg=${encodeURIComponent(`${a.name.split(' ')[0]}'s plan saved.`)}${/^\d+$/.test(n) ? '#p' + n : ''}`); }
       return redirect(`/coach/athletes/${a.id}?msg=${encodeURIComponent('Plan saved for this week.')}#plan`);
     }
     if (path === '/coach/import-plan' && isOwner) {
@@ -364,7 +366,7 @@ ${list.map((b) => `<div class="row" style="justify-content:space-between;border-
   return P({ title: 'Today', active: '/coach', body: `
 <h1>Today</h1>
 <p class="muted">${formatDate(today, { weekday: 'long', month: 'long', day: 'numeric' })} · ${rows.length} athlete${rows.length === 1 ? '' : 's'} booked</p>
-<div class="row" style="margin-bottom:16px"><a class="btn small${todo.count ? '' : ' ghost'}" href="/coach/todo">To do${todo.count ? ` · ${todo.count}` : ' ✓'}</a><a class="btn small ghost" href="/coach/day">Day list</a><a class="btn small ghost" href="/coach/screen">Screen</a><a class="btn small ghost" href="/coach/tests">Test day</a><a class="btn small ghost" href="/coach/grades">Grade the month</a></div>
+<div class="row" style="margin-bottom:16px"><a class="btn small${todo.count ? '' : ' ghost'}" href="/coach/todo">To do${todo.count ? ` · ${todo.count}` : ' ✓'}</a><a class="btn small ghost" href="/coach/day">Day list</a><a class="btn small" href="/coach/plans">Plans</a><a class="btn small ghost" href="/coach/screen">Screen</a><a class="btn small ghost" href="/coach/tests">Test day</a><a class="btn small ghost" href="/coach/grades">Grade the month</a></div>
 ${oc.review || oc.messages ? `<div class="alert"><a href="/coach/online">Online: ${oc.review} video${oc.review === 1 ? '' : 's'} to review · ${oc.messages} new message${oc.messages === 1 ? '' : 's'}</a></div>` : ''}
 ${alertsHtml}${pendingHtml}${listsHtml}
 ${fresh.length ? `<div class="card"><h2>New sign-ups</h2><div class="scroll"><table><thead><tr><th>Athlete</th><th>Parent</th><th>Status</th></tr></thead><tbody>${fresh.map((a) => `<tr><td><a href="/coach/athletes/${a.id}">${esc(a.name)}</a>${a.age ? ` <span class="muted">(${a.age})</span>` : ''}</td><td>${esc(a.parent)}<br><span class="muted">${esc(a.phone || '')}</span></td><td>${statusPill(a.status)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}

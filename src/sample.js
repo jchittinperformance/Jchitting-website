@@ -75,6 +75,6 @@ export async function sampleCard(db) {
   const n = await sampleCount(db);
   const b = n ? await one(db, "SELECT MAX(b.date) AS d FROM bookings b JOIN athletes a ON a.id = b.athlete_id JOIN users u ON u.id = a.parent_id WHERE u.email LIKE ? AND b.status = 'booked'", '%' + SAMPLE_DOMAIN) : null;
   return `<div class="card"><h2>Test athletes</h2><p class="muted" style="font-size:14px">Adds 10 made-up athletes on one day more than 30 days out, so you can check the Day list. Nobody gets a message, and real families can't book that far ahead, so no spots are taken.</p>
-${n ? `<p style="margin:8px 0">${n} test athletes are in.${b && b.d ? ` <a href="/coach/day?d=${b.d}">Open their Day list</a>` : ''}</p><form method="post" action="/coach/settings/samples-delete" onsubmit="return confirm('Delete all test athletes?')"><button class="btn small" style="background:#b3261e;border-color:#b3261e;color:#fff">Delete test athletes</button></form>`
+${n ? `<p style="margin:8px 0">${n} test athletes are in.${b && b.d ? ` <a href="/coach/plans?d=${b.d}">Open their Plans</a> · <a href="/coach/day?d=${b.d}">Day list</a> · <a href="/coach/screen?date=${b.d}">Screen</a>` : ''}</p><form method="post" action="/coach/settings/samples-delete" onsubmit="return confirm('Delete all test athletes?')"><button class="btn small" style="background:#b3261e;border-color:#b3261e;color:#fff">Delete test athletes</button></form>`
     : '<form method="post" action="/coach/settings/samples"><button class="btn small">Add 10 test athletes</button></form>'}</div>`;
 }

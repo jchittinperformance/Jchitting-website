@@ -77,7 +77,7 @@ ${pro ? `<div class="row" style="margin-top:14px">${a.online === 'pro' ? `<a cla
   return plan + routine + send + chat + (pro ? await logsSection(db, a) : '');
 }
 
-export async function logsSection(db, a) {
+export async function logsSection(db, a, games = true) {
   const logs = await all(db, 'SELECT * FROM logs WHERE athlete_id = ? ORDER BY date DESC, id DESC LIMIT 30', a.id);
   const today = nowLocal().date;
   const feel = (name) => `<select name="${name}"><option value="">Choose</option>${FEEL.slice(1).map((t, i) => `<option value="${i + 1}">${i + 1} · ${t}</option>`).join('')}</select>`;
@@ -91,7 +91,7 @@ export async function logsSection(db, a) {
 <label>Notes</label><textarea name="notes" placeholder="What clicked, what felt off"></textarea>
 <div style="margin-top:14px"><button class="btn">Save hitting session</button></div></form></details>
 ${listLogs(logs.filter((l) => l.kind === 'hitting'))}</div>
-<div class="card"><h2>Game log</h2><p class="muted">Write down every game: your plan, each at-bat and what you learned.</p>
+${games ? `<div class="card"><h2>Game log</h2><p class="muted">Write down every game: your plan, each at-bat and what you learned.</p>
 <details><summary style="font-weight:600;cursor:pointer;color:#60C9E7">+ Log a game</summary>
 <form method="post" action="/portal/athletes/${a.id}/log"><input type="hidden" name="kind" value="game">
 <div class="row"><div style="flex:1;min-width:150px"><label>Date</label><input name="date" type="date" value="${today}" required></div><div style="flex:2;min-width:160px"><label>Opponent</label><input name="opponent"></div></div>
@@ -102,7 +102,7 @@ ${listLogs(logs.filter((l) => l.kind === 'hitting'))}</div>
 <label>What will you adjust?</label><textarea name="adjust"></textarea>
 <label>Confidence</label>${feel('confidence')}
 <div style="margin-top:14px"><button class="btn">Save game</button></div></form></details>
-${listLogs(logs.filter((l) => l.kind === 'game'))}</div>`;
+${listLogs(logs.filter((l) => l.kind === 'game'))}</div>` : ''}`;
 }
 
 export function listLogs(logs, coach = false) {

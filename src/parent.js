@@ -359,7 +359,7 @@ ${lastNote ? `<button class="jump" data-go="notes"><div><b>Latest coach note · 
   // ---- Training
   const routineCard = !a.online && member && a.routine ? `<div class="card"><h2>Training plan</h2><div>${esc(a.routine).replace(/\n/g, '<br>')}</div>${a.routine_updated ? `<p class="muted" style="font-size:14px;margin-bottom:0">Updated ${formatDate(a.routine_updated, { month: 'long', day: 'numeric' })}</p>` : ''}</div>` : '';
   const weekCard = !a.online && member ? await parentPlanCard(db, a) : '';
-  const training = member || a.online ? `${await parentOnline(db, a)}${weekCard}${routineCard}${await parentBlueprint(db, a)}${member && !a.online && report ? await logsSection(db, a) : ''}` : '';
+  const training = member || a.online ? `${await parentOnline(db, a)}${weekCard}${routineCard}${await parentBlueprint(db, a)}${member && !a.online && report ? await logsSection(db, a, false) : ''}` : '';
 
   // ---- Report
   const oc = (a.online === 'pro' || a.online === 'track') ? await onlineMonthCounts(db, a) : null;

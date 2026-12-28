@@ -440,16 +440,18 @@ ${a.cancel_at || cashMember ? '' : `<form class="inline" method="post" action="/
   const planTab = `<div class="card"><h2>${member ? 'Plan' : a.online ? 'Train in person' : 'Choose a plan'}</h2>${planHtml}</div>${addonStatus(a)}${payGo}`;
 
   const rs = await rescheduleTab(db, a);
+  // 5 tabs. Old tab links (#data, #notes, #videos, #reschedule) still land in the right place (see UI_JS).
+  const sec = (id, html) => (html ? `<div id="sec-${id}">${html}</div>` : '');
+  const resched = !onlineOnly && rs.waiting > 0 ? sec('reschedule', rs.html) : '';
+  const homeHtml = resched + (home.trim() || (resched ? '' : '<div class="card"><p class="muted" style="margin:0">Nothing here yet.</p></div>'));
+  const progressHtml = (await progressTab(db, a, { report, perf })) + sec('data', dataTab);
+  const trainingHtml = [sec('notes', notesTab), sec('videos', videosTab), sec('training', training)].join('');
   return UI_CSS + hero + tabsShell(`a${a.id}`, [
-    { id: 'home', label: 'Home', html: home.trim() || '<div class="card"><p class="muted" style="margin:0">Nothing here yet.</p></div>' },
-    { id: 'progress', label: 'Progress', html: await progressTab(db, a, { report, perf }) },
-    { id: 'training', label: a.online ? 'Online' : 'Training', html: training },
+    { id: 'home', label: 'Home', html: homeHtml, dot: rs.waiting > 0 && !onlineOnly },
     { id: 'report', label: 'Report', html: reportTab },
-    { id: 'data', label: 'Data', html: dataTab },
-    { id: 'videos', label: 'Videos', html: videosTab },
-    { id: 'notes', label: 'Notes', html: notesTab },
+    { id: 'progress', label: 'Progress', html: progressHtml },
+    { id: 'train', label: a.online ? 'Online' : 'Training', html: trainingHtml },
     { id: 'plan', label: 'Plan', html: planTab, dot: planFirst },
-    ...(onlineOnly ? [] : [{ id: 'reschedule', label: 'Reschedule', html: rs.html, dot: rs.waiting > 0 }]),
   ], planFirst ? 'plan' : 'home') + UI_JS;
 }
 

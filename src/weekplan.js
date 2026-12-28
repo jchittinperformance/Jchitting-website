@@ -1,6 +1,6 @@
 import { avatar } from './photos.js';
 // Weekly plan for every athlete (moved in from the JC Daily Plan app).
-// One plan per athlete per week (week = that Monday). If a week has no plan yet, last week's plan carries forward.
+// One plan per athlete per month (stored as that month's 1st day in the week column). If a month has no plan yet, the last one carries forward.
 // Plans are keyed by the athlete's name too, so plans imported from the Daily Plan attach when that kid signs up.
 import { one, all, run, getSetting, setSetting } from './db.js';
 import { esc } from './html.js';
@@ -10,16 +10,17 @@ import { getLists } from './quick.js';
 export const STATIONS = ['Tee', 'Short Tee', 'Soft Toss', 'Front Toss', 'Machine / FB', 'Machine / CB', 'Machine / Live', 'Add-ons'];
 export const keyOf = (name) => String(name || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 export const thisWeek = () => mondayOf(nowLocal().date);
-const weekLabel = (w) => (/^\d{4}-\d{2}$/.test(w) ? formatDate(w + '-01', { month: 'long' }) : `week of ${formatDate(w, { month: 'short', day: 'numeric' })}`);
+export const thisMonth = () => nowLocal().date.slice(0, 7) + '-01';
+const weekLabel = (w) => formatDate(String(w).slice(0, 7) + '-01', { month: 'long' });
 const fixStation = (k) => { const t = String(k || '').trim().toLowerCase(); return STATIONS.find((s) => s.toLowerCase() === t) || (t === 'machine' ? 'Machine / FB' : t === 'live' ? 'Machine / Live' : String(k || '').trim()); };
 
 // The plan in effect for a week: that week's, or the latest one before it
-export async function planFor(db, a, week = thisWeek()) {
-  const row = await one(db, 'SELECT * FROM week_plans WHERE (athlete_id = ? OR athlete_key = ?) AND week <= ? ORDER BY week DESC, id DESC LIMIT 1', a.id, keyOf(a.name), week);
+export async function planFor(db, a, date = nowLocal().date) {
+  const row = await one(db, "SELECT * FROM week_plans WHERE (athlete_id = ? OR athlete_key = ?) AND week <= ? ORDER BY substr(week, 1, 7) DESC, COALESCE(updated_at, '') DESC, id DESC LIMIT 1", a.id, keyOf(a.name), date);
   if (!row) return null;
   let steps = [];
   try { steps = JSON.parse(row.steps || '[]'); } catch { steps = []; }
-  return { ...row, steps, current: row.week === week, label: weekLabel(row.week) };
+  return { ...row, steps, current: String(row.week).slice(0, 7) === date.slice(0, 7), label: weekLabel(row.week) };
 }
 export const planHistory = (db, a) => all(db, 'SELECT week, goal, cue, updated_by FROM week_plans WHERE athlete_id = ? OR athlete_key = ? ORDER BY week DESC LIMIT 20', a.id, keyOf(a.name));
 
@@ -28,14 +29,14 @@ export async function savePlan(db, a, f, by) {
   const st = f.getAll('st'), dr = f.getAll('dr');
   const steps = st.map((k, i) => ({ k: clip(k, 40), v: clip(dr[i], 160) })).filter((s) => s.v);
   const fw = String(f.get('week') || '');
-  const week = /^\d{4}-\d{2}-\d{2}$/.test(fw) && fw >= thisWeek() ? mondayOf(fw) : thisWeek(); // a future day plans its own week
+  const week = /^\d{4}-\d{2}-\d{2}$/.test(fw) && fw.slice(0, 7) >= thisMonth().slice(0, 7) ? fw.slice(0, 7) + '-01' : thisMonth(); // a day next month plans next month
   await run(db, `INSERT INTO week_plans (athlete_id, athlete_key, week, goal, problem, execution, cue, steps, win, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(athlete_key, week) DO UPDATE SET athlete_id = excluded.athlete_id, goal = excluded.goal, problem = excluded.problem, execution = excluded.execution, cue = excluded.cue, steps = excluded.steps, win = excluded.win, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
     a.id, keyOf(a.name), week, clip(f.get('goal')), clip(f.get('problem')), clip(f.get('execution')), clip(f.get('cue'), 200), JSON.stringify(steps), clip(f.get('win')), by);
   return week;
 }
 
-// ---------- Coach: edit this week's plan
+// ---------- Coach: edit this month's plan
 
 export async function planEditor(db, a) {
   const p = await planFor(db, a);
@@ -45,11 +46,11 @@ export async function planEditor(db, a) {
   const stationOpts = (sel) => [...new Set([...STATIONS, sel].filter(Boolean))].map((s) => `<option ${s === sel ? 'selected' : ''}>${esc(s)}</option>`).join('');
   const lists = Object.fromEntries(Object.entries(L.drills).map(([k, v]) => [k, v]));
   const row = (s) => `<div class="wp-step"><select name="st">${stationOpts(fixStation(s.k))}</select><input name="dr" value="${esc(s.v)}" placeholder="Drill" list="wpd-${esc(keyOf(fixStation(s.k)))}"><span class="wp-ctl"><button type="button" data-up>↑</button><button type="button" data-del>✕</button></span></div>`;
-  const status = !p ? '<span class="pill" style="border-color:#e0a03a;color:#e0a03a">No plan yet</span>' : p.current ? '<span class="pill active">This week</span>' : `<span class="pill" style="border-color:#e0a03a;color:#e0a03a">From ${esc(p.label)}: save to keep it for this week</span>`;
+  const status = !p ? '<span class="pill" style="border-color:#e0a03a;color:#e0a03a">No plan yet</span>' : p.current ? '<span class="pill active">This month</span>' : `<span class="pill" style="border-color:#e0a03a;color:#e0a03a">From ${esc(p.label)}: save to keep it for this week</span>`;
   return `<style>.wp-step{display:grid;grid-template-columns:140px 1fr auto;gap:6px;margin:6px 0}.wp-step select,.wp-step input{margin:0}.wp-ctl{display:flex;gap:4px}.wp-ctl button{width:38px;height:42px;border-radius:8px;border:1px solid #2a323b;background:#0b0e12;color:#8a96a1}
 .wp-cue{font:700 20px Oswald,sans-serif}.wp-g{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}@media(max-width:640px){.wp-g{grid-template-columns:1fr}.wp-step{grid-template-columns:1fr auto}.wp-step select{grid-column:1/3}}</style>
-<div class="card" id="weekplan"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">This week's plan</h2>${status}</div>
-<p class="muted" style="font-size:14px">Week of ${formatDate(thisWeek(), { month: 'long', day: 'numeric' })}. The family sees it in their Training tab, and it shows on the screen when ${esc(a.name.split(' ')[0])} is booked.</p>
+<div class="card" id="weekplan"><div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">This month's plan</h2>${status}</div>
+<p class="muted" style="font-size:14px">${formatDate(thisMonth(), { month: 'long', year: 'numeric' })}. The family sees it in their Training tab, and it shows on the screen when ${esc(a.name.split(' ')[0])} is booked.</p>
 <form method="post" action="/coach/athletes/${a.id}/weekplan">
 <div class="wp-g"><div><label>Goal</label><input name="goal" value="${esc(p?.goal || '')}" placeholder="Consistent bat path on top of the ball"></div>
 <div><label>Problem</label><input name="problem" value="${esc(p?.problem || '')}" placeholder="What we're fixing"></div></div>
@@ -57,30 +58,30 @@ export async function planEditor(db, a) {
 <label>Cue (big on the screen)</label><input class="wp-cue" name="cue" value="${esc(p?.cue || '')}" placeholder="TOP HAND LEADS / TURN" list="wpcues">
 <label style="margin-top:12px">Steps</label><div id="wpsteps">${steps.map(row).join('')}</div>
 <button type="button" class="btn small ghost" id="wpadd" style="margin-top:4px">+ Add step</button>
-<label style="margin-top:12px">Win from last week (optional)</label><input name="win" value="${esc(p?.win || '')}">
-<div style="margin-top:14px"><button class="btn">Save plan for this week</button></div></form>
+<label style="margin-top:12px">Win from last month (optional)</label><input name="win" value="${esc(p?.win || '')}">
+<div style="margin-top:14px"><button class="btn">Save plan for this month</button></div></form>
 ${Object.entries(lists).map(([k, v]) => `<datalist id="wpd-${esc(keyOf(k))}">${v.map((d) => `<option value="${esc(d)}">`).join('')}</datalist>`).join('')}<datalist id="wpcues">${L.cues.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
 <template id="wprow">${row({ k: 'Front Toss', v: '' })}</template>
-${hist.length ? `<details style="margin-top:14px"><summary class="muted" style="cursor:pointer">Plan history (${hist.length} weeks)</summary>${hist.map((h) => `<div style="border-top:1px solid #1e242b;padding:8px 0"><b>${esc(weekLabel(h.week))}</b>${h.updated_by ? ` <span class="muted" style="font-size:13px">· ${esc(h.updated_by)}</span>` : ''}<div class="muted" style="font-size:14px">${esc(h.goal || '')}${h.cue ? ` · <i>${esc(h.cue)}</i>` : ''}</div></div>`).join('')}</details>` : ''}
+${hist.length ? `<details style="margin-top:14px"><summary class="muted" style="cursor:pointer">Plan history (${hist.length})</summary>${hist.map((h) => `<div style="border-top:1px solid #1e242b;padding:8px 0"><b>${esc(weekLabel(h.week))}</b>${h.updated_by ? ` <span class="muted" style="font-size:13px">· ${esc(h.updated_by)}</span>` : ''}<div class="muted" style="font-size:14px">${esc(h.goal || '')}${h.cue ? ` · <i>${esc(h.cue)}</i>` : ''}</div></div>`).join('')}</details>` : ''}
 <script>(function(){var box=document.getElementById('wpsteps');document.getElementById('wpadd').onclick=function(){box.insertAdjacentHTML('beforeend',document.getElementById('wprow').innerHTML)};
 box.addEventListener('click',function(e){var r=e.target.closest('.wp-step');if(!r)return;if(e.target.hasAttribute('data-del'))r.remove();if(e.target.hasAttribute('data-up')&&r.previousElementSibling)box.insertBefore(r,r.previousElementSibling)});
 box.addEventListener('change',function(e){if(e.target.name==='st'){var i=e.target.parentNode.querySelector('input');i.setAttribute('list','wpd-'+e.target.value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''))}})})();</script></div>`;
 }
 
 // ---------- Coach: Plans for the day (works like the Daily Plan's Organize screen)
-// Everyone booked that day, by hour. Tap a kid: the plan opens filled with last week's, change what moved, save, next kid.
+// Everyone booked that day, by hour. Tap a kid: the plan opens filled with last month's, change what moved, save, next kid.
 export async function plansPage(db, date) {
-  const week = mondayOf(date);
+  const week = date;
   const rows = await all(db, "SELECT b.hour, a.* FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended') ORDER BY b.hour, a.name", date);
-  const plans = await Promise.all(rows.map((a) => planFor(db, a, week)));
+  const plans = await Promise.all(rows.map((a) => planFor(db, a, date)));
   const L = await getLists(db);
   const stationOpts = (sel) => [...new Set([...STATIONS, sel].filter(Boolean))].map((x) => `<option ${x === sel ? 'selected' : ''}>${esc(x)}</option>`).join('');
   const step = (x) => `<div class="wp-step"><select name="st">${stationOpts(fixStation(x.k))}</select><input name="dr" value="${esc(x.v)}" placeholder="Drill" list="wpd-${esc(keyOf(fixStation(x.k)))}"><span class="wp-ctl"><button type="button" data-del aria-label="Remove">✕</button></span></div>`;
   const ids = rows.map((a) => a.id);
-  const done = plans.filter((p) => p && p.week === week).length;
+  const done = plans.filter((p) => p && p.current).length;
   const kid = (a, p, i) => {
-    const cur = p && p.week === week;
-    const tag = cur ? '<span class="pl-tag ok">Done ✓</span>' : p ? '<span class="pl-tag warn">Last week\'s</span>' : '<span class="pl-tag bad">No plan</span>';
+    const cur = p && p.current;
+    const tag = cur ? '<span class="pl-tag ok">Done ✓</span>' : p ? '<span class="pl-tag warn">Last month\'s</span>' : '<span class="pl-tag bad">No plan</span>';
     const steps = p?.steps?.length ? p.steps : [{ k: 'Tee', v: '' }];
     return `<details class="pl-kid" id="p${a.id}"><summary>${avatar(a, 44)}<span class="pl-nm"><b>${esc(a.name)}</b><span>${esc(p?.cue || p?.problem || 'Tap to write the plan')}</span></span>${tag}</summary>
 <form method="post" action="/coach/athletes/${a.id}/weekplan"><input type="hidden" name="back" value="plans"><input type="hidden" name="d" value="${date}"><input type="hidden" name="week" value="${week}"><input type="hidden" name="next" value="${ids[i + 1] || ''}">
@@ -88,7 +89,7 @@ export async function plansPage(db, date) {
 <div class="wp-g"><div><label>What we're fixing</label><input name="problem" value="${esc(p?.problem || '')}"></div><div><label>Goal</label><input name="goal" value="${esc(p?.goal || '')}"></div></div>
 <label>Drills</label><div class="wp-steps">${steps.map(step).join('')}</div><button type="button" class="btn small ghost" data-add>+ Drill</button>
 <input type="hidden" name="execution" value="${esc(p?.execution || '')}"><input type="hidden" name="win" value="${esc(p?.win || '')}">
-<div class="row" style="margin-top:12px;gap:8px"><button class="btn">${cur ? 'Save' : p ? 'Save for this week' : 'Save plan'}</button>${p && !cur ? '<span class="muted" style="font-size:13px;align-self:center">No changes? Just tap save: it keeps last week\'s plan.</span>' : ''}</div></form></details>`;
+<div class="row" style="margin-top:12px;gap:8px"><button class="btn">${cur ? 'Save' : p ? 'Save for this month' : 'Save plan'}</button>${p && !cur ? '<span class="muted" style="font-size:13px;align-self:center">No changes? Just tap save: it keeps last month\'s plan.</span>' : ''}</div></form></details>`;
   };
   let body = '', h = null;
   rows.forEach((a, i) => { if (a.hour !== h) { h = a.hour; body += `<h3 class="pl-h">${formatHour(h)} <span>${rows.filter((r) => r.hour === h).length} hitters</span></h3>`; } body += kid(a, plans[i], i); });
@@ -99,9 +100,9 @@ export async function plansPage(db, date) {
 .pl-tag{font-size:12px;font-weight:700;border:1px solid;border-radius:999px;padding:3px 9px;white-space:nowrap}.pl-tag.ok{color:#4cd28a;border-color:#3fb27f}.pl-tag.warn{color:#f2c14e;border-color:#8a6a1c}.pl-tag.bad{color:#ef7d7d;border-color:#7a2e2e}
 .pl-kid form{padding:0 14px 14px}.wp-step{display:grid;grid-template-columns:140px 1fr auto;gap:6px;margin:6px 0}.wp-step select,.wp-step input{margin:0}.wp-ctl button{width:42px;height:42px;border-radius:8px;border:1px solid #2a323b;background:#0b0e12;color:#8a96a1}
 .wp-cue{font:700 20px Oswald,sans-serif!important}.wp-g{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}@media(max-width:640px){.wp-g{grid-template-columns:1fr}.wp-step{grid-template-columns:1fr auto}.wp-step select{grid-column:1/3}}</style>
-<div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Plans · ${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })}</h2><p class="muted" style="margin:4px 0 0">${rows.length ? `${done} of ${rows.length} ready for this week` : 'Nobody booked this day.'}</p></div>
+<div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Plans · ${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })}</h2><p class="muted" style="margin:4px 0 0">${rows.length ? `${done} of ${rows.length} ready for this month` : 'Nobody booked this day.'}</p></div>
 <form class="row" method="get" action="/coach/plans" style="gap:6px"><a class="btn small ghost" href="/coach/plans?d=${prev}">‹</a>${date !== today ? '<a class="btn small ghost" href="/coach/plans">Today</a>' : ''}<a class="btn small ghost" href="/coach/plans?d=${next}">›</a><input type="date" name="d" value="${date}" onchange="this.form.submit()" style="width:auto;margin:0"><a class="btn small" href="/coach/screen?date=${date}">Screen</a></form></div>
-<p class="muted" style="font-size:14px;margin:10px 0 0">Tap a hitter. His plan opens with last week's already filled in. Change what moved and save: the next hitter opens.</p></div>
+<p class="muted" style="font-size:14px;margin:10px 0 0">Tap a hitter. His plan opens with last month's already filled in. Change what moved and save: the next hitter opens.</p></div>
 ${body}
 ${Object.entries(L.drills).map(([k, v]) => `<datalist id="wpd-${esc(keyOf(k))}">${v.map((d) => `<option value="${esc(d)}">`).join('')}</datalist>`).join('')}<datalist id="wpcues">${L.cues.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
 <template id="plrow">${step({ k: 'Front Toss', v: '' })}</template>
@@ -115,7 +116,7 @@ var h=location.hash&&document.querySelector(location.hash);if(h&&h.tagName==='DE
 export async function parentPlanCard(db, a) {
   const p = await planFor(db, a);
   if (!p) return '';
-  return `<div class="card" style="border-top:4px solid #60C9E7"><div class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:1px">${esc(p.current ? 'This week' : p.label)}</div>
+  return `<div class="card" style="border-top:4px solid #60C9E7"><div class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:1px">${esc(p.current ? 'This month' : p.label)}</div>
 ${p.cue ? `<div style="font:700 26px/1.15 Oswald,sans-serif;color:#60C9E7;margin:6px 0 10px">${esc(p.cue)}</div>` : ''}
 ${p.goal ? `<p style="margin:0 0 6px"><b>Goal:</b> ${esc(p.goal)}</p>` : ''}${p.execution ? `<p style="margin:0 0 10px" class="muted">${esc(p.execution)}</p>` : ''}
 ${p.steps.length ? `<ol style="margin:6px 0 0;padding-left:22px">${p.steps.map((s) => `<li style="margin:4px 0"><b>${esc(fixStation(s.k))}</b> · ${esc(s.v)}</li>`).join('')}</ol>` : ''}</div>`;
@@ -127,7 +128,7 @@ export async function screenPage(db, date, hour) {
   const H = hoursFor(date);
   if (!H.includes(hour)) hour = H.find((h) => h >= nowLocal().hour) ?? H[0];
   const rows = hour == null ? [] : await all(db, "SELECT a.* FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.hour = ? AND b.status IN ('booked','attended') ORDER BY a.name", date, hour);
-  const plans = await Promise.all(rows.map((a) => planFor(db, a, mondayOf(date))));
+  const plans = await Promise.all(rows.map((a) => planFor(db, a, date)));
   const i = H.indexOf(hour), prev = H[i - 1], next = H[i + 1];
   const card = (a, p) => `<div class="sc-card"><div class="sc-name" style="display:flex;align-items:center;gap:14px">${avatar(a, 72)}<span>${esc(a.name)}</span></div>${p ? `${p.cue ? `<div class="sc-cue">${esc(p.cue)}</div>` : ''}${p.goal ? `<div class="sc-goal">${esc(p.goal)}</div>` : ''}<ol class="sc-steps">${p.steps.map((s) => `<li><b>${esc(fixStation(s.k))}</b><span>${esc(s.v)}</span></li>`).join('')}</ol>` : '<div class="sc-none">Needs plan</div>'}</div>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Screen · ${hour == null ? 'Closed' : formatHour(hour)}</title><meta http-equiv="refresh" content="60">
@@ -230,11 +231,11 @@ export async function todoSections(db, isOwner) {
     all(db, "SELECT a.id, a.name FROM athletes a WHERE (a.status = 'Active Member' OR a.online IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM blueprints b WHERE b.athlete_id = a.id) ORDER BY a.name LIMIT 60"),
     isOwner ? all(db, 'SELECT f.id, f.kind, a.id AS aid, a.name FROM flags f JOIN athletes a ON a.id = f.athlete_id WHERE f.resolved_at IS NULL ORDER BY f.id DESC') : [],
   ]);
-  const needPlan = booked.filter((x) => !x.last || x.last < staleWeek);
+  const needPlan = booked.filter((x) => !x.last || String(x.last).slice(0, 7) < period); // no plan for this month yet
   const perfDue = perf.filter((x) => !x.last || x.last < addDays(t.date, -R.perfDays));
   const link = (id, name, tab = '') => `<a href="/coach/athletes/${id}${tab ? '#' + tab : ''}">${esc(name)}</a>`;
   const S = [
-    { key: 'plan', title: 'Plan this week', hint: `Booked in the next 7 days with no plan, or the same plan ${R.planStaleWeeks}+ weeks.`, items: needPlan.map((x) => [link(x.id, x.name, 'plan'), `${!x.last ? 'No plan' : 'Same plan since ' + formatDate(x.last.length === 7 ? x.last + '-01' : x.last, { month: 'short', day: 'numeric' })} · next ${formatDate(x.next)}`]) },
+    { key: 'plan', title: 'Plan this month', hint: 'Booked in the next 7 days with no plan for this month yet.', items: needPlan.map((x) => [link(x.id, x.name, 'plan'), `${!x.last ? 'No plan' : 'Last plan: ' + weekLabel(x.last)} · next ${formatDate(x.next)}`]) },
     { key: 'note', title: 'Session note missing', hint: `Sessions in the last ${R.noteDays} days with no note.`, items: noNote.map((x) => [link(x.id, x.name), `${formatDate(x.date, { weekday: 'short', month: 'short', day: 'numeric' })} ${formatHour(x.hour)} · <a href="/coach/quick?b=${x.bid}">Add note</a>`]) },
     { key: 'goals', title: 'Monthly goals missing', hint: `Report-card athletes need goals by the ${R.goalsByDay}th.`, items: noGoals.map((x) => [link(x.id, x.name, 'report'), '']) },
     { key: 'grades', title: 'Grades due', hint: 'Grade them before the report card goes out.', items: noGrades.map((x) => [link(x.id, x.name, 'report'), '<a href="/coach/grades">Grade</a>']) },

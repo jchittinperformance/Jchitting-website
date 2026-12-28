@@ -124,7 +124,7 @@ async function handleCoachInner(request, env, url, user) {
       if (!a) return redirect('/coach/athletes');
       await savePlan(db, a, f, user.name || 'Coach');
       if (f.get('back') === 'plans') { const d = String(f.get('d') || ''); const n = String(f.get('next') || ''); return redirect(`/coach/plans?d=${encodeURIComponent(d)}&msg=${encodeURIComponent(`${a.name.split(' ')[0]}'s plan saved.`)}${/^\d+$/.test(n) ? '#p' + n : ''}`); }
-      return redirect(`/coach/athletes/${a.id}?msg=${encodeURIComponent('Plan saved for this week.')}#plan`);
+      return redirect(`/coach/athletes/${a.id}?msg=${encodeURIComponent('Plan saved for this month.')}#plan`);
     }
     if (path === '/coach/import-plan' && isOwner) {
       try {

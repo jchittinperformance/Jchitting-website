@@ -151,3 +151,32 @@ export async function alertRoute(db, user, path, method, base) {
   const safe = /^\/(portal|coach)(\/|\?|#|$)/.test(r.url || '') ? r.url : base;
   return redirect(safe);
 }
+
+// Family: "Booked ✓" right after booking, moving or booking the free session (approved Jan 2 2027).
+// In the bell now; by email too once emails to parents are on. Button: Add to calendar.
+export async function bookedNotice(db, athleteId, b, kind = 'booked') {
+  try {
+    const at = await one(db, 'SELECT name, parent_id FROM athletes WHERE id = ?', athleteId);
+    if (!at || !at.parent_id) return;
+    const first = String(at.name || '').split(' ')[0];
+    const w = `${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour).replace(':00', '')}`;
+    const t = kind === 'moved' ? { title: 'Moved ✓', body: `${first} · now ${w}${b.from ? ` (was ${b.from})` : ''}. No need to confirm.` }
+      : kind === 'free' ? { title: 'Booked ✓ Free first session', body: `${first} · ${w}. Full session + Swing Assessment. See you there.` }
+        : { title: 'Booked ✓', body: `${first} · ${w}. No need to confirm. See you there.` };
+    await addAlert(db, at.parent_id, { kind: 'today', ...t, label: 'Add to calendar', url: `/portal/bookings/${b.id}.ics`, key: `bk-${kind}-${b.id}-${b.date}-${b.hour}` });
+    const { parentAlert } = await import('./mail.js');
+    await parentAlert(db, at.parent_id, t.title, t.body);
+  } catch { /* never block the booking */ }
+}
+// Weekly spot booked for the month: one notice, not one per session
+export async function monthBookedNotice(db, a, period, spotsTxt) {
+  try {
+    const key = `mb-${period}-${a.id}`;
+    if (await one(db, 'SELECT id FROM alerts WHERE key = ?', key)) return;
+    const title = `${formatDate(period + '-01', { month: 'long' })} is booked ✓`;
+    const body = `${String(a.name || '').split(' ')[0]} · ${spotsTxt}, every week. No need to confirm.`;
+    await addAlert(db, a.parent_id, { kind: 'today', title, body, label: 'See sessions', url: `/portal?a=${a.id}#sessions`, key });
+    const { parentAlert } = await import('./mail.js');
+    await parentAlert(db, a.parent_id, title, body);
+  } catch { /* best effort */ }
+}

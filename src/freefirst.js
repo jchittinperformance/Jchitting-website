@@ -8,7 +8,7 @@
 import { one, all, run, many } from './db.js';
 import { esc, redirect } from './html.js';
 import { nowLocal, addDays, mondayOf, formatDate, formatHour, hoursFor, closedSet, isClosed, slotCounts, CAPACITY, hoursUntil, periodOf, PLANS } from './schedule.js';
-import { alertParentOf } from './alerts.js';
+import { alertParentOf, bookedNotice } from './alerts.js';
 
 export const FREE_DAYS = 7;
 const digits = (p) => String(p || '').replace(/\D/g, '').slice(-10);
@@ -100,7 +100,8 @@ export async function bookFree(db, a, f) {
   const date = String(f.get('date') || ''), hour = parseInt(f.get('hour'), 10);
   const ok = (await freeSlots(db)).find((s) => s.date === date && s.hour === hour && !s.full);
   if (!ok) throw new Error('That time is no longer open. Pick another one.');
-  await run(db, "INSERT INTO bookings (athlete_id, date, hour, source, period, confirmed_at) VALUES (?, ?, ?, 'free', ?, datetime('now'))", a.id, date, hour, periodOf(date));
+  const ins = await run(db, "INSERT INTO bookings (athlete_id, date, hour, source, period, confirmed_at) VALUES (?, ?, ?, 'free', ?, datetime('now'))", a.id, date, hour, periodOf(date));
+  await bookedNotice(db, a.id, { id: ins?.meta?.last_row_id || (await one(db, "SELECT MAX(id) AS id FROM bookings WHERE athlete_id = ? AND source = 'free'", a.id)).id, date, hour }, 'free');
   return `Booked ✓ Free first session · ${formatDate(date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${hh(hour)}. No need to confirm.`;
 }
 

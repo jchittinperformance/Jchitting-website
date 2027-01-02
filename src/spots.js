@@ -17,7 +17,7 @@ import { CAPACITY, CANCEL_HOURS, PLANS, nowLocal, currentPeriod, periodOf, addDa
   hoursUntil, formatDate, formatHour, slotCounts, closedSet, isClosed, getHours } from './schedule.js';
 import { emailOwner, who, parentAlert } from './mail.js';
 import { pushOwner, cancelAlert } from './notify.js';
-import { alertParentOf, coachChangeToday, coachAlert } from './alerts.js';
+import { alertParentOf, coachChangeToday, coachAlert, bookedNotice, monthBookedNotice } from './alerts.js';
 
 
 export const MOVE_MIN_HOURS = 1;
@@ -149,6 +149,7 @@ export async function bookHomeSpots(db, a) {
     }
   }
   if (grace && made) await run(db, 'UPDATE athletes SET held_period = ? WHERE id = ?', period, a.id);
+  if (made && a.parent_id) await monthBookedNotice(db, a, period, spotsText(spots));
   return made;
 }
 
@@ -225,6 +226,7 @@ export async function moveBooking(db, b, date, hour, by = 'parent') {
   if (by === 'parent') {
     emailOwner(`Moved: ${short(ath?.name)} · ${whenTxt(b.date, b.hour)} → ${formatHour(hour)}`, 'Session moved', [['From', whenTxt(b.date, b.hour)], ['To', whenTxt(date, hour)], ...(await who(db, b.athlete_id))], `/coach/schedule?v=day&date=${date}#h${hour}`, 'Open schedule');
     await pushOwner(db, 'Session moved', `${short(ath?.name)}: ${whenTxt(b.date, b.hour)} → ${date === b.date ? formatHour(hour) : whenTxt(date, hour)}`);
+    await bookedNotice(db, b.athlete_id, { id: b.id, date, hour, from: `${formatDate(b.date, { weekday: 'short' })} ${formatHour(b.hour).replace(':00', '')}` }, 'moved');
     const stamp = Date.now();
     await coachAlert(db, b.coach, { kind: 'moved', title: `Joins your ${formatHour(hour)} · ${formatDate(date, { weekday: 'short', month: 'short', day: 'numeric' })}`, body: `${ath?.name || 'Athlete'} moved here from ${whenTxt(b.date, b.hour)}.`, label: 'See day', url: `/coach/schedule?v=day&date=${date}#h${hour}`, key: `mvin-${b.id}-${stamp}` });
     await coachAlert(db, b.coach, { kind: 'cancel', title: `Left your ${formatHour(b.hour)} · ${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })}`, body: `${ath?.name || 'Athlete'} moved to ${whenTxt(date, hour)}. The spot went to the waitlist.`, label: 'See day', url: `/coach/schedule?v=day&date=${b.date}#h${b.hour}`, key: `mvout-${b.id}-${stamp}` });

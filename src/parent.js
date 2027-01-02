@@ -10,7 +10,7 @@ import { page, esc, statusPill, redirect } from './html.js';
 import { stripe } from './stripe.js';
 import { parentCashBox, parentCashRequest } from './cash.js';
 import { classifyNew, freeEligible, freeBooking, freeBlock, bookFree, planCards } from './freefirst.js';
-import { alertsBody, alertRoute, unreadCount, alertParentOf, coachChangeToday } from './alerts.js';
+import { alertsBody, alertRoute, unreadCount, alertParentOf, coachChangeToday, bookedNotice } from './alerts.js';
 import { parentBlueprint, AREAS, AREA_GROUPS, GRADE, METRICS, gradeGroups, gradeCompact, evalHtml, hasEval, attendance, attendanceHtml, REPORT_CSS } from './coaching.js';
 import { bookedAlert, cancelAlert, bookingForParent, confirmationBody, bookingIcs, CONFIRM_SHEET } from './notify.js';
 import { UI_CSS, UI_JS, shareBtn, ring, bigNumber, monthBars, spark, track, trendChart, videoTiles, tabsShell, bottomNav } from './parentui.js';
@@ -741,6 +741,7 @@ async function bookSlot(db, a, f) {
   if (source === 'single') await run(db, 'UPDATE athletes SET single_credits = single_credits - 1 WHERE id = ?', a.id);
   const made = await one(db, "SELECT MAX(id) AS id FROM bookings WHERE athlete_id = ? AND date = ? AND hour = ? AND status = 'booked'", a.id, date, hour);
   await bookedAlert(db, a, date, hour);
+  await bookedNotice(db, a.id, { id: made.id, date, hour });
   await coachChangeToday(db, { id: made.id, date, hour, coach: null }, 'changed', `New booking · ${formatHour(hour)}`, `${a.name} booked ${formatHour(hour)} today.`);
   return redirect(`/portal/booked/${made.id}`);
 }

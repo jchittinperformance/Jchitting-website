@@ -4,9 +4,10 @@
 import { one, all, many } from './db.js';
 import { esc, redirect } from './html.js';
 import { nowLocal, addDays, weekday, formatDate, formatHour, currentPeriod, monthEnd, PAY_BY_DAY } from './schedule.js';
+import { parentEmails } from './mail.js';
 
 const Y = '#f2c14e', B = '#60C9E7', G = '#4cd28a', R = '#ef7d7d';
-const COLOR = { confirm: Y, tomorrow: Y, rebook: Y, renew: Y, notesmissing: Y, spot: B, notes: B, video: B, changed: B, moved: B, daylist: B, review: B, report: G, paid: G, newkid: G, cancel: R, notpaid: R };
+const COLOR = { today: G, confirm: Y, tomorrow: Y, rebook: Y, renew: Y, notesmissing: Y, spot: B, notes: B, video: B, changed: B, moved: B, daylist: B, review: B, report: G, paid: G, newkid: G, cancel: R, notpaid: R };
 const when = (d, h) => `${formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(h)}`;
 const shortName = (n) => { const p = String(n || '').trim().split(/\s+/); return p.length > 1 ? `${p[0]} ${p[p.length - 1][0]}.` : p[0]; };
 
@@ -47,22 +48,25 @@ export async function coachAlert(db, coachName, a) {
 // ---------- Time-based alerts (hourly cron; also safe to run any time: each alert has a key and is added once)
 export async function runAlerts(db, now = nowLocal()) {
   const today = now.date, tomorrow = addDays(today, 1), dow = weekday(today), per = currentPeriod();
-  const mon = dow === 0 ? addDays(today, 1) : dow === 1 ? today : null;
-  const confirmTime = (dow === 0 && now.hour >= 18) || (dow === 1 && now.hour >= 8 && now.hour < 10);
   const dayListHour = dow === 6 ? 8 : 11;
-  const [coaches, tmr, wk, renew, todayRows, noNotes] = await many(db, [
+  const [coaches, tdy, renew, todayRows, noNotes] = await many(db, [
     ['SELECT id, name FROM users WHERE is_coach = 1'],
-    now.hour >= 18 ? ["SELECT b.id, b.hour, b.coach, a.id AS aid, a.name, a.parent_id FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status = 'booked'", tomorrow] : ['SELECT 1 WHERE 0'],
-    confirmTime && mon ? ["SELECT a.id AS aid, a.name, a.parent_id, COUNT(*) AS n, GROUP_CONCAT(b.date || '|' || b.hour) AS slots FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date BETWEEN ? AND ? AND b.status = 'booked' AND b.confirmed_at IS NULL AND b.source IN ('plan','extra','makeup') AND a.status = 'Active Member' GROUP BY a.id", mon, addDays(mon, 5)] : ['SELECT 1 WHERE 0'],
+    now.hour >= 8 ? ["SELECT b.id, b.hour, a.id AS aid, a.name, a.parent_id FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status = 'booked' AND b.hour > ?", today, now.hour] : ['SELECT 1 WHERE 0'],
     now.day === 28 || now.day === PAY_BY_DAY - 2 ? ["SELECT id AS aid, name, parent_id, plan, period FROM athletes WHERE status = 'Active Member' AND plan IS NOT NULL AND cancel_at IS NULL AND stripe_subscription_id IS NULL"] : ['SELECT 1 WHERE 0'],
     ["SELECT b.id, b.hour, b.coach, a.id AS aid, a.name, a.level, a.age, (SELECT COUNT(*) FROM bookings x WHERE x.athlete_id = b.athlete_id AND x.status = 'attended') AS before FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended')", today],
     ["SELECT b.hour, b.coach, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended') AND b.hour <= ? AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.athlete_id = b.athlete_id AND n.date = b.date)", today, now.hour - 1],
   ]);
-  const out = [];
-  for (const b of tmr) out.push(row(b.parent_id, { kind: 'tomorrow', title: 'See you tomorrow', body: `${b.name.split(' ')[0]} · ${when(tomorrow, b.hour)}. Be here 5 minutes early to warm up.`, label: '', url: '', key: `tmr-${b.id}-${tomorrow}-${b.hour}` }));
-  for (const w of wk) {
-    const slots = String(w.slots || '').split(',').filter(Boolean).sort().map((s) => { const [d, h] = s.split('|'); return `${formatDate(d, { weekday: 'short' })} ${formatHour(+h)}`; }).join(' · ');
-    out.push(row(w.parent_id, { kind: 'confirm', title: dow === 1 ? 'Last call: confirm this week' : 'Confirm next week', body: `${w.name.split(' ')[0]} · ${slots} · closes Monday 10 AM`, label: w.n > 1 ? `Confirm ${w.n === 2 ? 'both' : 'all ' + w.n}` : 'Confirm', url: `/portal?a=${w.aid}#pay`, key: `wk-${mon}-${dow}-${w.aid}` }));
+  const out = [], emails = [];
+  // Booked means booked: one reminder per session, 8 AM the day of (approved Jan 2 2027). Emails go out only when
+  // emails to parents are on (PARENT_EMAILS), once per session.
+  const todayAlerts = tdy.map((b) => ({ b, a: { kind: 'today', title: 'Booked ✓ See you today', body: `${b.name.split(' ')[0]} · ${formatHour(b.hour).replace(':00', '')}. You're booked, no need to confirm. Be here 5 minutes early to warm up.`, key: `tdy-${b.id}-${today}-${b.hour}` } }));
+  if (todayAlerts.length) {
+    const have = new Set((await all(db, `SELECT key FROM alerts WHERE key IN (${todayAlerts.map(() => '?').join(',')})`, ...todayAlerts.map((x) => x.a.key))).map((r) => r.key));
+    for (const x of todayAlerts) {
+      if (have.has(x.a.key)) continue;
+      out.push(row(x.b.parent_id, x.a));
+      emails.push([x.b.parent_id, `See you today at ${formatHour(x.b.hour).replace(':00', '')}`, `${x.b.name.split(' ')[0]} is booked today at ${formatHour(x.b.hour).replace(':00', '')}. No need to confirm. Be here 5 minutes early to warm up. JC Hitting Performance, 2469 W 80th Street, Hialeah.`]);
+    }
   }
   const next = addDays(monthEnd(per), 1).slice(0, 7);
   for (const a of renew) {
@@ -88,6 +92,7 @@ export async function runAlerts(db, now = nowLocal()) {
     }
   }
   for (let i = 0; i < out.length; i += 40) await many(db, out.slice(i, i + 40));
+  await parentEmails(db, emails);
   return out.length;
 }
 

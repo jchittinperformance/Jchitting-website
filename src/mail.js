@@ -80,3 +80,15 @@ export async function parentAlert(db, parentId, subject, text) {
   const p = Promise.allSettled(jobs);
   if (CTX?.waitUntil) CTX.waitUntil(p); else await p;
 }
+
+// Many parent emails at once (daily 8 AM reminders): one database trip. Only when emails to parents are on.
+export async function parentEmails(db, items) {
+  if (!items.length || !ENV || ENV.PARENT_EMAILS !== 'on' || !ENV.EMAIL) return 0;
+  const ids = [...new Set(items.map((x) => x[0]))];
+  const rows = await all(db, `SELECT id, email FROM users WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids);
+  const email = Object.fromEntries(rows.map((r) => [r.id, r.email]));
+  const jobs = items.filter(([pid]) => email[pid]).map(([pid, subject, text]) => ENV.EMAIL.send({ to: email[pid], from: { email: ENV.ALERT_FROM || 'alerts@jchitting.com', name: 'JC Hitting Performance' }, subject, html: alertHtml(subject, [['', text]], '/portal', 'See my sessions'), text }));
+  const p = Promise.allSettled(jobs);
+  if (CTX?.waitUntil) CTX.waitUntil(p); else await p;
+  return jobs.length;
+}

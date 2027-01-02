@@ -357,15 +357,16 @@ async function athleteView(db, a, user = {}) {
   const upcomingHtml = upcoming.length ? upcoming.map((b) => {
     const late = hoursUntil(b.date, b.hour) < CANCEL_HOURS;
     return `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><b>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</b>
-${b.home ? '<span class="pill active" style="margin-left:6px">Home</span>' : ''}<span>${b.confirmed_at ? '<span class="pill active" style="margin-right:6px">Confirmed ✓</span>' : hoursUntil(b.date, b.hour) <= CONFIRM_HOURS ? `<form class="inline" method="post" action="/portal/bookings/${b.id}/confirm" style="margin-right:6px"><button class="btn small">Confirm</button></form>` : ''}<a class="btn small ghost" href="/portal/bookings/${b.id}">Change</a></span></div>`;
+${b.home ? '<span class="pill active" style="margin-left:6px">Home</span>' : ''}<span>${'<span class="pill active" style="margin-right:6px">Booked ✓</span>'}<a class="btn small ghost" href="/portal/bookings/${b.id}">Change</a></span></div>`;
   }).join('') + `<p class="muted" style="font-size:13px;margin:10px 0 0">Change or cancel ${CANCEL_HOURS}+ hours ahead. Later: move once, same day.</p>` : '<p class="muted" style="margin:0">No sessions booked.</p>';
   const goalsDone = goals.filter((g) => g.done).length;
   const spots = onlineOnly ? [] : await spotsOf(db, a.id);
   const nx = upcoming[0];
   const lbl = (t) => `<div class="hl">${t}</div>`;
-  const nextCard = onlineOnly ? '' : `<div class="card hc">${lbl('Next session')}${nx ? `<div class="hbig">${formatDate(nx.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(nx.hour)}</div>
-${nx.coach ? `<div class="hcoach"><span class="hav">${esc(nx.coach.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>Your coach: <b>${esc(nx.coach)}</b></div>` : '<div class="muted" style="font-size:14px">Coach to be set</div>'}
-<div class="h2b">${member ? '' : nx.confirmed_at ? '<span class="hbtn ok">Confirmed ✓</span>' : hoursUntil(nx.date, nx.hour) <= CONFIRM_HOURS ? `<form method="post" action="/portal/bookings/${nx.id}/confirm" style="margin:0"><button class="hbtn pri">Confirm</button></form>` : '<span class="hbtn muted">Confirm opens 72 h before</span>'}<a class="hbtn" href="/portal/bookings/${nx.id}">Change</a></div>` : '<p class="muted" style="margin:4px 0 0">No session booked yet.</p>'}</div>
+  const nxToday = nx && nx.date === today;
+  const nextCard = onlineOnly ? '' : `<div class="card hc"><div style="display:flex;justify-content:space-between;align-items:center">${lbl(nxToday ? 'Today' : 'Next session')}${nx ? '<span style="font-size:12px;font-weight:700;color:#000;background:#4cd28a;border-radius:8px;padding:3px 8px">BOOKED ✓</span>' : ''}</div>${nx ? `<div class="hbig">${nxToday ? formatHour(nx.hour) : `${formatDate(nx.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(nx.hour)}`}</div>
+<div style="font-size:14px;color:#dfe8eb">You're booked. No need to confirm. Be here 5 minutes early.</div>
+<div class="h2b"><a class="hbtn" href="/portal/bookings/${nx.id}">Change</a></div>` : `<p class="muted" style="margin:4px 0 0">No session booked yet.</p>`}</div>
 <a class="hbook" href="/portal/schedule?a=${a.id}">${bal.total ? 'Book a session' : 'See schedule'}</a>`;
   const allowedN = member ? Math.max(allowed, 1) : Math.max(doneMonth + upcoming.length, 1);
   const bookedMonth = upcoming.filter((b) => b.period === period).length;
@@ -558,7 +559,7 @@ ${AREA_GROUPS.map(gbar).join('')}${quote ? `<div style="font-size:14px;color:#df
   }
   const pastMonth = member ? await all(db, "SELECT date, hour FROM bookings WHERE athlete_id = ? AND period = ? AND status = 'attended' ORDER BY date DESC, hour DESC LIMIT 3", a.id, period) : [];
   const monthUp = upcoming.filter((b) => b.period === period);
-  const rowsS = [...monthUp.map((b) => `<div class="hrow"><span>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</span><span class="${b.coach ? '' : 'muted'}">${b.coach ? `Coach ${esc(b.coach)}` : 'Coach to be set'}</span></div>`),
+  const rowsS = [...monthUp.map((b) => `<div class="hrow"><span>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</span><span style="color:#4cd28a">Booked ✓</span></div>`),
     ...pastMonth.map((b) => `<div class="hrow muted"><span>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</span><span>Done ✓</span></div>`)].slice(0, 3);
   const sessions2 = onlineOnly ? '' : `<div class="card hc">${lbl(`Sessions · ${formatDate(period + '-01', { month: 'long' })}`)}${member ? `<div style="display:flex;align-items:baseline;gap:8px"><span class="hbig" style="color:#f2c14e">${bal.planLeft}</span><span style="font-size:15px;color:#dfe8eb">left · use them by ${monthEndTxt}</span></div>` : ''}
 <div class="hbar"><i style="width:${Math.min(100, doneMonth / allowedN * 100)}%;background:#60C9E7"></i><i style="width:${Math.min(100, bookedMonth / allowedN * 100)}%;background:#2b6a7c"></i></div>
@@ -567,8 +568,8 @@ ${rowsS.join('')}${member ? `<div class="hrow"><span>Home spot</span><span>${spo
 ${member && a.plan_rate && (a.period === period || bal.grace) && PM.extra ? `<form method="post" action="/portal/athletes/${a.id}/extra" style="margin:0"><button class="hlink">Add an extra session ›</button></form>` : ''}</div>`;
   const resched = !onlineOnly && rs.waiting > 0 ? sec('reschedule', rs.html) : '';
   const planFirstBox = planFirst && !member ? `<div class="alert err">Choose a plan or a single session to start booking.</div>` : '';
-  const wkCard = member ? await weeklyConfirmCard(db, a, bal) : '';
-  const sessionsTab = `${WEEK_CSS}<h1 class="ptitle">Sessions</h1>${wkCard}${alertBox}${planFirstBox}${resched}${nextCard}${sessions2}${planTab}`;
+  const wkCard = await weeklyConfirmCard(db, a, bal);
+  const sessionsTab = `${WEEK_CSS}<h1 class="ptitle">Sessions</h1>${alertBox}${planFirstBox}${resched}${nextCard}${wkCard}${sessions2}${planTab}`;
 
   const SESS_CSS = `<style>.ptitle{margin:0 0 14px;font:700 26px/1.1 Oswald,sans-serif;text-transform:uppercase}
 .halert{display:flex;flex-direction:column;gap:4px;background:#101a1f;border:1px solid #22313a;border-left:5px solid #60C9E7;border-radius:12px;padding:12px 14px;margin:0 0 14px;font-size:14px;color:#dfe8eb}.halert b{font-size:15px;color:#fff}.halert.warn{border-color:#f2c14e}.halert.bad{border-color:#ef7d7d}.halert.ok{border-color:#4cd28a}.halert .hbtn{margin-top:6px}
@@ -587,7 +588,7 @@ async function upcomingCard(db, user, limit = 50, button = true) {
   const items = list.map((b) => {
     const late = hoursUntil(b.date, b.hour) < CANCEL_HOURS;
     return `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><div><b>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</b><div class="muted" style="font-size:14px">${esc(b.name)}${b.home ? ' · <span style="color:#60C9E7">Home spot</span>' : ''}</div></div>
-<span>${b.confirmed_at ? '<span class="pill active" style="margin-right:6px">Confirmed ✓</span>' : hoursUntil(b.date, b.hour) <= CONFIRM_HOURS ? `<form class="inline" method="post" action="/portal/bookings/${b.id}/confirm" style="margin-right:6px"><button class="btn small">Confirm</button></form>` : ''}<a class="btn small ghost" href="/portal/bookings/${b.id}">Change</a></span></div>`;
+<span>${'<span class="pill active" style="margin-right:6px">Booked ✓</span>'}<a class="btn small ghost" href="/portal/bookings/${b.id}">Change</a></span></div>`;
   }).join('');
   return `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Upcoming sessions</h2>${button ? '<a class="btn small" href="/portal/schedule">Book</a>' : ''}</div>
 ${items || '<p class="muted" style="margin:12px 0 0">No sessions booked yet.</p>'}</div>`;

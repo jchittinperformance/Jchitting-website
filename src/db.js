@@ -338,6 +338,8 @@ const MIGRATIONS = [
   'ALTER TABLE athletes ADD COLUMN held_period TEXT',
   `CREATE TABLE IF NOT EXISTS session_givebacks (id INTEGER PRIMARY KEY AUTOINCREMENT, athlete_id INTEGER NOT NULL, booking_id INTEGER NOT NULL, reason TEXT NOT NULL, note TEXT, by_name TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   'CREATE INDEX IF NOT EXISTS session_givebacks_a ON session_givebacks(athlete_id, created_at)',
+  `CREATE TABLE IF NOT EXISTS alerts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT, label TEXT, url TEXT, key TEXT UNIQUE, created_at TEXT NOT NULL DEFAULT (datetime('now')), read_at TEXT)`,
+  'CREATE INDEX IF NOT EXISTS alerts_user ON alerts(user_id, read_at)',
 ];
 
 // The setup below only runs when the tables change. A fingerprint of SCHEMA + MIGRATIONS

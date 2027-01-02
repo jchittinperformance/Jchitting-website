@@ -27,6 +27,7 @@ import { SW_JS, MANIFEST, saveSubscription, removeSubscription, sendPush } from 
 import { cancelBooking } from './parent.js';
 import { businessPage, athletePayments } from './business.js';
 import { recordAndApply, pendingList, requestAction } from './cash.js';
+import { alertsBody, alertRoute, unreadCount, alertParentOf, coachAlert } from './alerts.js';
 import { coachToolsAction, todayLists } from './coaching.js';
 import { coachSections, COACH_UI_CSS, ES_NOTE } from './coachui.js';
 import { UI_CSS, UI_JS, tabsShell } from './parentui.js';
@@ -72,8 +73,11 @@ async function handleCoachInner(request, env, url, user) {
   const owners = String(env.COACH_EMAILS || '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
   const isOwner = owners.includes(String(user.email || '').toLowerCase());
   const flash = q.get('msg'), error = q.get('err');
+  if (path.startsWith('/coach/alerts/')) { const r = await alertRoute(db, user, path, method, '/coach/alerts'); if (r) return r; }
+  user.bell = { n: await unreadCount(db, user), href: '/coach/alerts' };
   const freshP = newBookingCount(db, user); // runs while the page loads its own data
   const P = async (opts) => { const fresh = await freshP; return page({ user, tabs: (isOwner ? OWNER_TABS : COACH_TABS).map(([h, l]) => [h, h === '/coach' && fresh ? `${l} · ${fresh}` : l]), flash, error, head: COACH_HEAD, foot: COACH_LIVE + (env.ANTHROPIC_API_KEY ? hcWidget(isOwner) : ''), coach: true, ...opts }); };
+  if (path === '/coach/alerts') return P({ title: 'Alerts', active: '/coach', body: await alertsBody(db, user, { coach: true, base: '/coach/alerts' }) });
   if (path === '/coach/hc') return handleHC(env, db, request, user, isOwner);
   if (path === '/coach/api/alerts') {
     const [seen, fresh] = await Promise.all([seenAt(db, user), freshP]);
@@ -212,6 +216,7 @@ async function handleCoachInner(request, env, url, user) {
         if (video && !/^https:\/\//i.test(video)) return redirect(`${back}?err=` + encodeURIComponent('Video link must start with https://'));
         await run(db, 'INSERT INTO notes (athlete_id, date, coach, worked_on, cues, homework, video_url) VALUES (?, ?, ?, ?, ?, ?, ?)', id,
           String(f.get('date') || nowLocal().date), user.name, String(f.get('worked_on') || ''), String(f.get('cues') || ''), String(f.get('homework') || ''), video || null);
+        { const txt = String(f.get('cues') || f.get('worked_on') || '').trim(); await alertParentOf(db, id, { kind: 'notes', title: 'Coach notes', body: `${user.name ? 'Coach ' + user.name.split(' ')[0] + ': ' : ''}${txt ? '"' + txt.slice(0, 120) + '"' : 'New notes from today.'}`, label: 'See notes', url: `/portal?a=${id}#notes`, key: `note-${id}-${Date.now()}` }); }
         const bk = f.get('booking_id');
         if (bk) await run(db, "UPDATE bookings SET status = 'attended', coach = COALESCE(coach, ?) WHERE id = ? AND status = 'booked'", user.name || null, +bk);
       }

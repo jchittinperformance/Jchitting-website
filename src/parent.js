@@ -9,6 +9,7 @@ import { createUser, checkLogin, startSession, endSession } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
 import { stripe } from './stripe.js';
 import { parentCashBox, parentCashRequest } from './cash.js';
+import { alertsBody, alertRoute, unreadCount, alertParentOf, coachChangeToday } from './alerts.js';
 import { parentBlueprint, AREAS, AREA_GROUPS, GRADE, METRICS, gradeGroups, gradeCompact, evalHtml, hasEval, attendance, attendanceHtml, REPORT_CSS } from './coaching.js';
 import { bookedAlert, cancelAlert, bookingForParent, confirmationBody, bookingIcs, CONFIRM_SHEET } from './notify.js';
 import { UI_CSS, UI_JS, shareBtn, ring, bigNumber, monthBars, spark, track, trendChart, videoTiles, tabsShell, bottomNav } from './parentui.js';
@@ -116,6 +117,9 @@ export async function handleParent(request, env, url, user) {
   if (!user) return loginPage(null, msg);
 
   // ---- Logged in
+  if (path.startsWith('/portal/alerts/')) { const r = await alertRoute(db, user, path, method, '/portal/alerts'); if (r) return r; }
+  user.bell = { n: await unreadCount(db, user), href: '/portal/alerts' };
+  if (path === '/portal/alerts') return page({ title: 'Alerts', user, tabs: TABS, active: '/portal/alerts', body: await alertsBody(db, user) });
   if (path === '/portal') return dashboard(db, user, +(q.get('a') || 0), msg, err);
   if (path === '/portal/report-lang' && request.method === 'POST') { // reports in English or Spanish (the rest of the site is English)
     const f = await request.formData();
@@ -483,6 +487,7 @@ ${hist.length ? `<div class="card hc">${lbl('Renewals')}${hist.map(hrow).join(''
 
   // ---------------- Two tabs (approved sketch, Jan 2027): Training and Sessions
   const rs = await rescheduleTab(db, a);
+  if (member && rs.waiting > 0 && monthEnd(period) <= addDays(today, 7)) await alertParentOf(db, a.id, { kind: 'rebook', title: `Rebook ${rs.waiting} session${rs.waiting === 1 ? '' : 's'} before ${formatDate(monthEnd(period), { month: 'short', day: 'numeric' })}`, body: 'Cancelled with notice. Not used by the end of the month, they\'re lost.', label: 'Book', url: `/portal/schedule?a=${a.id}`, key: `rb-${period}-${a.id}` });
   const sec = (id, html) => (html ? `<div id="sec-${id}">${html}</div>` : '');
   // Detail sections open from a "›" link on a Training card and stay hidden until then
   const more = (id, html) => (html ? `<div id="sec-${id}" class="pmore" hidden><button type="button" class="hlink" data-back>‹ Back to Training</button>${html}</div>` : '');
@@ -719,6 +724,7 @@ async function bookSlot(db, a, f) {
   if (source === 'single') await run(db, 'UPDATE athletes SET single_credits = single_credits - 1 WHERE id = ?', a.id);
   const made = await one(db, "SELECT MAX(id) AS id FROM bookings WHERE athlete_id = ? AND date = ? AND hour = ? AND status = 'booked'", a.id, date, hour);
   await bookedAlert(db, a, date, hour);
+  await coachChangeToday(db, { id: made.id, date, hour, coach: null }, 'changed', `New booking · ${formatHour(hour)}`, `${a.name} booked ${formatHour(hour)} today.`);
   return redirect(`/portal/booked/${made.id}`);
 }
 
@@ -727,7 +733,8 @@ export async function cancelBooking(db, b, back, byCoach = false) {
   await run(db, "UPDATE bookings SET status = ?, cancelled_at = datetime('now') WHERE id = ?", late ? 'late_cancel' : 'cancelled', b.id);
   if (!late && b.source === 'single') await run(db, 'UPDATE athletes SET single_credits = single_credits + 1 WHERE id = ?', b.athlete_id);
   if (!late) await slotOpened(db, b.date, b.hour);
-  if (!byCoach) { const ath = await one(db, 'SELECT name FROM athletes WHERE id = ?', b.athlete_id); await cancelAlert(db, ath ? ath.name : 'Athlete', b.date, b.hour, late); }
+  if (!byCoach) { const ath = await one(db, 'SELECT name FROM athletes WHERE id = ?', b.athlete_id); await cancelAlert(db, ath ? ath.name : 'Athlete', b.date, b.hour, late); await coachChangeToday(db, b, 'cancel', `Cancelled · ${formatHour(b.hour)}`, `${ath ? ath.name : 'Athlete'} cancelled${late ? ' (late: counts as used)' : ''}.`); }
+  else await alertParentOf(db, b.athlete_id, { kind: 'changed', title: 'Session cancelled by us', body: `${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}. It's back in your balance to book again.`, label: 'Book', url: `/portal/schedule?a=${b.athlete_id}`, key: `cx-${b.id}` });
   return redirect(`${back}?msg=` + encodeURIComponent(late ? 'Cancelled. Because it was less than 12 hours away, the session still counts.' : 'Cancelled. The session is back in your balance.'));
 }
 

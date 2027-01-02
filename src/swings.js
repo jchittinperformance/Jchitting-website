@@ -4,6 +4,8 @@ import { one, all, run } from './db.js';
 import { esc, page, redirect } from './html.js';
 import { formatDate, nowLocal } from './schedule.js';
 import { emailOwner, who, parentAlert } from './mail.js';
+import { alertParentOf, coachChangeToday, coachAlert } from './alerts.js';
+
 import { trapFields, looksLikeSpam, phoneOk } from './antispam.js';
 import { phoneDigits, phoneShow } from './crm.js';
 
@@ -80,6 +82,7 @@ export async function parentSwingUpload(env, db, request, athleteId, user) {
   await env.VIDEOS.put(key, request.body, { httpMetadata: { contentType: v.type } });
   const note = clip(new URL(request.url).searchParams.get('note'));
   await run(db, "INSERT INTO submissions (athlete_id, video_url, note, r2_key, type, size) VALUES (?, '', ?, ?, ?, ?)", a.id, note, key, v.type, v.size);
+  await coachAlert(db, null, { kind: 'review', title: 'Swing video to review', body: `${a.online === 'pro' ? 'Online Pro' : a.online === 'track' ? 'College Tracker' : 'Online'} · ${a.name} sent a video.`, label: 'Review', url: `/coach/athletes/${a.id}#online`, key: `sub-${a.id}-${Date.now()}` });
   emailOwner(`New swing video: ${a.name}`, 'New swing video to review', [['Note', note || '—'], ...(await who(db, a.id))], `/coach/athletes/${a.id}#online`, 'Open athlete');
   return json({ ok: true, go: `/portal?a=${a.id}&msg=` + encodeURIComponent('Video sent! Your coach will review it and reply here.') });
 }
@@ -121,6 +124,7 @@ export async function coachReplyUpload(env, db, request, id, user) {
   const r = await run(db, 'INSERT INTO videos (athlete_id, r2_key, title, size, type, coach, date) VALUES (?, ?, ?, ?, ?, ?, ?)', s.athlete_id, key, 'Swing review', v.size, v.type, user.name || 'Coach', nowLocal().date);
   const note = clip(new URL(request.url).searchParams.get('note'), 2000);
   await run(db, "UPDATE submissions SET reply_id = ?, reply_note = ?, reply_by = ?, reviewed_at = COALESCE(reviewed_at, datetime('now')) WHERE id = ?", r.meta?.last_row_id, note || null, user.name || 'Coach', s.id);
+  await alertParentOf(db, s.athlete_id, { kind: 'video', title: 'Swing review ready', body: `Your coach reviewed ${s.name.split(' ')[0]}'s swing.`, label: 'Watch it', url: `/portal?a=${s.athlete_id}`, key: `rev-${s.id}` });
   if (s.parent_id) await parentAlert(db, s.parent_id, `${s.name.split(' ')[0]}'s swing review is ready`, `Your coach reviewed ${s.name.split(' ')[0]}'s swing. Watch it in the portal: jchitting.com/portal`);
   return json({ ok: true, go: `/coach/athletes/${s.athlete_id}?msg=` + encodeURIComponent('Review sent.') + '#online' });
 }

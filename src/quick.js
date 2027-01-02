@@ -5,6 +5,7 @@ import { esc, redirect } from './html.js';
 import { nowLocal, formatDate, formatHour, currentPeriod } from './schedule.js';
 import { METRICS, AREAS, AREA_GROUPS, GRADE, EVALS, saveGrades as saveMonth, REPORT_CSS } from './coaching.js';
 import { hasReport } from './addons.js';
+import { alertParentOf } from './alerts.js';
 import { gradeTaps, ideas, COMMENT_IDEAS, COACH_UI_CSS } from './coachui.js';
 
 // Drill library from JC's Daily Plan app (stations → drills)
@@ -117,6 +118,7 @@ export async function saveQuickNote(db, user, f) {
   for (const w of worked) { const i = w.indexOf(':'); const st = i > 0 ? w.slice(0, i).trim() : ''; const d = i > 0 ? w.slice(i + 1).trim() : w; (byStation[st] ||= []).push(d); }
   const workedText = [Object.entries(byStation).map(([st, ds]) => (st ? `${st}: ${ds.join(' / ')}` : ds.join(', '))).join(' · '), extra].filter(Boolean).join('. ');
   await run(db, 'INSERT INTO notes (athlete_id, date, coach, worked_on, cues, homework, video_url) VALUES (?, ?, ?, ?, ?, ?, ?)', id, bk ? bk.date : nowLocal().date, user.name, workedText, cue, homework, video || null);
+  { const txt = String(cue || workedText || '').trim(); await alertParentOf(db, id, { kind: 'notes', title: 'Coach notes', body: `${user.name ? 'Coach ' + user.name.split(' ')[0] + ': ' : ''}${txt ? '"' + txt.slice(0, 120) + '"' : 'New notes from today.'}`, label: 'See notes', url: `/portal?a=${id}#notes`, key: `note-${id}-${Date.now()}` }); }
   return redirect('/coach?msg=' + encodeURIComponent(`Note saved for ${a.name}.`));
 }
 

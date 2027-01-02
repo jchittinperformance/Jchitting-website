@@ -6,6 +6,7 @@ import { esc, redirect } from './html.js';
 import { PLANS, SINGLE_PRICE, currentPeriod, formatDate, nowLocal, PAY_BY_DAY } from './schedule.js';
 import { ONLINE } from './online.js';
 import { grantAddon, REPORT_PRICE, PERF_PRICE } from './addons.js';
+import { alertParentOf } from './alerts.js';
 
 const money = (cents) => '$' + Math.round((cents || 0) / 100).toLocaleString('en-US');
 export const METHODS = { cash: 'Cash', zelle: 'Zelle', other: 'Other' };
@@ -136,10 +137,11 @@ export async function requestAction(db, path, f) {
   const r = await one(db, 'SELECT * FROM pay_requests WHERE id = ? AND confirmed_at IS NULL AND declined_at IS NULL', +m[1]);
   if (!r) return redirect(back);
   const a = await one(db, 'SELECT * FROM athletes WHERE id = ?', r.athlete_id);
-  if (m[2] === 'decline') { await run(db, "UPDATE pay_requests SET declined_at = datetime('now') WHERE id = ?", r.id); return redirect(`${back}?msg=Declined`); }
+  if (m[2] === 'decline') { await run(db, "UPDATE pay_requests SET declined_at = datetime('now') WHERE id = ?", r.id); await alertParentOf(db, a.id, { kind: 'notpaid', title: `We haven't received your ${money(r.amount)} yet`, body: `${r.method === 'zelle' ? 'Zelle' : 'Cash'} · check your bank app, or text us at (786) 580-8385.`, label: 'Pay now', url: `/portal?a=${a.id}#cash`, key: `np-${r.id}` }); return redirect(`${back}?msg=` + encodeURIComponent(`${a.name}: marked not received yet. The family sees it.`)); }
   const opt = findOption(a, r.item);
   const what = await applyAccess(db, a, r.item);
   await run(db, 'INSERT INTO payments (athlete_id, kind, amount, method) VALUES (?, ?, ?, ?)', a.id, opt ? opt.payKind : 'other', r.amount, r.method);
   await run(db, "UPDATE pay_requests SET confirmed_at = datetime('now') WHERE id = ?", r.id);
+  await alertParentOf(db, a.id, { kind: 'paid', title: 'Payment confirmed', body: `${opt ? opt.label : r.item} · ${r.method === 'zelle' ? 'Zelle' : 'Cash'} ${money(r.amount)}`, label: opt && /^(plan|single|extra)/.test(r.item) ? 'Book' : '', url: `/portal/schedule?a=${a.id}`, key: `pd-${r.id}` });
   return redirect(`${back}?msg=` + encodeURIComponent(`${a.name}: ${money(r.amount)} confirmed. ${what}.`));
 }

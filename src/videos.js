@@ -3,6 +3,7 @@
 import { one, all, run } from './db.js';
 import { esc } from './html.js';
 import { formatDate, nowLocal } from './schedule.js';
+import { alertParentOf } from './alerts.js';
 
 export const MAX_MB = 95; // Cloudflare accepts uploads up to 100 MB
 const TYPES = /^video\/(mp4|quicktime|webm|x-m4v)$/;
@@ -23,6 +24,7 @@ export async function uploadVideo(env, db, request, athleteId, coach) {
   const key = `athletes/${athleteId}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${type.includes('quicktime') ? 'mov' : type.split('/')[1].replace('x-m4v', 'm4v')}`;
   await env.VIDEOS.put(key, request.body, { httpMetadata: { contentType: type } });
   const r = await run(db, 'INSERT INTO videos (athlete_id, r2_key, title, size, type, coach, date) VALUES (?, ?, ?, ?, ?, ?, ?)', athleteId, key, title, size, type, coach, nowLocal().date);
+  await alertParentOf(db, athleteId, { kind: 'video', title: 'New video from your coach', body: title || 'Watch it in the portal.', label: 'Watch it', url: `/portal?a=${athleteId}#notes`, key: `vid-${r.meta?.last_row_id || Date.now()}` });
   if (u.searchParams.get('motm') === '1' && r.meta?.last_row_id) await setMotm(db, athleteId, nowLocal().date.slice(0, 7), r.meta.last_row_id);
   return json({ ok: true, id: r.meta?.last_row_id });
 }

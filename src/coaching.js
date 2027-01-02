@@ -3,6 +3,7 @@ import { one, all, run } from './db.js';
 import { esc, redirect } from './html.js';
 import { nowLocal, formatDate, currentPeriod } from './schedule.js';
 import { hasReport, hasPerf } from './addons.js';
+import { alertParentOf } from './alerts.js';
 
 // Monthly report card: 12 areas a coach can see in the cage, in 3 groups. timing/hands keep their old columns so history carries over.
 export const AREAS = [
@@ -68,7 +69,11 @@ export async function saveGrades(db, athleteId, period, vals, ev, coach, today) 
   const data = [...AREAS.map(([k]) => vals[k] ?? null), ...EVALS.map(([k]) => (ev[k] || '').trim().slice(0, 1000) || null)];
   const ex = await one(db, 'SELECT id FROM grades WHERE athlete_id = ? AND period = ?', athleteId, period);
   if (ex) await run(db, `UPDATE grades SET ${keys.map((k) => `${k} = ?`).join(', ')}, coach = ?, updated = ? WHERE id = ?`, ...data, coach, today, ex.id);
-  else await run(db, `INSERT INTO grades (athlete_id, period, ${keys.join(', ')}, coach, updated) VALUES (?, ?, ${keys.map(() => '?').join(', ')}, ?, ?)`, athleteId, period, ...data, coach, today);
+  else {
+    await run(db, `INSERT INTO grades (athlete_id, period, ${keys.join(', ')}, coach, updated) VALUES (?, ?, ${keys.map(() => '?').join(', ')}, ?, ?)`, athleteId, period, ...data, coach, today);
+    const a = await one(db, 'SELECT * FROM athletes WHERE id = ?', athleteId);
+    if (a && hasReport(a)) await alertParentOf(db, athleteId, { kind: 'report', title: 'New report ready', body: `${formatDate(period + '-01', { month: 'long' })} report card`, label: 'See report', url: `/portal?a=${athleteId}#report`, key: `rep-${athleteId}-${period}` });
+  }
 }
 export const GRADE = ['', 'Needs work', 'Developing', 'Solid', 'Strong', 'Elite'];
 export const LEARNS = ['Seeing it (show me)', 'Hearing it (explain it)', 'Feeling it (hands-on)'];

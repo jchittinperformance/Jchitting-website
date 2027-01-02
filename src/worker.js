@@ -10,6 +10,7 @@ import { handleCoach, calendarFeed, tvScreen } from './coach.js';
 import { handleWebhook } from './payments.js';
 import { setMail } from './mail.js';
 import { runReminders } from './reminders.js';
+import { runAlerts } from './alerts.js';
 import { streamDrillVideo } from './routines.js';
 import { timedDB, logPerf } from './perf.js';
 import { langOf, langCookie, translateHtml, langSwitch } from './i18n.js';
@@ -37,6 +38,8 @@ export default {
   async scheduled(event, env, ctx) {
     setMail(env, ctx);
     // Monday 10 AM: close the weekly confirm. Daily 9 AM: reminders + release unpaid holds.
+    // Every hour: alerts in the portal bell (families and coaches). Nothing is sent outside the site.
+    if (event.cron === '5 * * * *') { ctx.waitUntil(ensureSchema(env.DB).then(() => runAlerts(env.DB)).catch((e) => console.error('alerts', e))); return; }
     if (event.cron === '0 15 * * 1') { ctx.waitUntil(ensureSchema(env.DB).then(() => maybeCloseWeek(env.DB)).catch((e) => console.error('week close', e))); return; }
     ctx.waitUntil(ensureSchema(env.DB).then(() => runReminders(env)).then(() => releaseAllHeld(env.DB)).catch((e) => console.error('reminders', e)));
   },

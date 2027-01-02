@@ -17,6 +17,8 @@ import { CAPACITY, CANCEL_HOURS, PLANS, nowLocal, currentPeriod, periodOf, addDa
   hoursUntil, formatDate, formatHour, slotCounts, closedSet, isClosed, getHours } from './schedule.js';
 import { emailOwner, who, parentAlert } from './mail.js';
 import { pushOwner, cancelAlert } from './notify.js';
+import { alertParentOf, coachChangeToday, coachAlert } from './alerts.js';
+
 
 export const MOVE_MIN_HOURS = 1;
 export const MOVE_CUTOFF_HOURS = 4; // no moves in the last 4 hours before a session (coaches prepare each session)
@@ -217,6 +219,9 @@ export async function moveBooking(db, b, date, hour, by = 'parent') {
   if (by === 'parent') {
     emailOwner(`Moved: ${short(ath?.name)} · ${whenTxt(b.date, b.hour)} → ${formatHour(hour)}`, 'Session moved', [['From', whenTxt(b.date, b.hour)], ['To', whenTxt(date, hour)], ...(await who(db, b.athlete_id))], `/coach/schedule?v=day&date=${date}#h${hour}`, 'Open schedule');
     await pushOwner(db, 'Session moved', `${short(ath?.name)}: ${whenTxt(b.date, b.hour)} → ${date === b.date ? formatHour(hour) : whenTxt(date, hour)}`);
+    await coachChangeToday(db, { ...b, toDate: date }, 'moved', `Moved · ${formatHour(b.hour)} → ${formatHour(hour)}`, `${ath?.name || 'Athlete'} moved to ${date === nowLocal().date ? formatHour(hour) + ' today' : whenTxt(date, hour)}.`);
+  } else {
+    await alertParentOf(db, b.athlete_id, { kind: 'changed', title: 'Session moved by us', body: `${(ath?.name || '').split(' ')[0]}: ${whenTxt(b.date, b.hour)} → ${whenTxt(date, hour)}`, label: 'See sessions', url: `/portal?a=${b.athlete_id}#pay`, key: `mv-${b.id}-${date}-${hour}` });
   }
   await slotOpened(db, b.date, b.hour);
 }
@@ -235,6 +240,7 @@ export async function cancelWithReason(db, b, reason) {
   if (b.source === 'single') await run(db, 'UPDATE athletes SET single_credits = single_credits + 1 WHERE id = ?', b.athlete_id);
   const ath = await one(db, 'SELECT name FROM athletes WHERE id = ?', b.athlete_id);
   await cancelAlert(db, `${ath ? ath.name : 'Athlete'} (${reason})`, b.date, b.hour, false);
+  await coachChangeToday(db, b, 'cancel', `Cancelled · ${formatHour(b.hour)}`, `${ath ? ath.name : 'Athlete'} cancelled${over ? ' (3rd this month: counts as used)' : ''}.`);
   await slotOpened(db, b.date, b.hour);
 }
 
@@ -272,6 +278,8 @@ export async function slotOpened(db, date, hour) {
   if (!rows.length) return 0;
   await run(db, "UPDATE waitlist SET notified_at = datetime('now') WHERE date = ? AND hour = ?", date, hour);
   const when = `${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })} at ${formatHour(hour)}`;
+  const stamp = new Date().toISOString().slice(0, 16);
+  for (const r of rows) await alertParentOf(db, r.athlete_id, { kind: 'spot', title: 'A spot opened', body: `${when} is free for ${r.name.split(' ')[0]}. You're on the waitlist. First to book gets it.`, label: 'Take it', url: `/portal/schedule?a=${r.athlete_id}`, key: `open-${date}-${hour}-${r.athlete_id}-${stamp}` });
   for (const r of rows) await parentAlert(db, r.parent_id, `A spot opened: ${when}`, `A spot just opened ${when} for ${r.name.split(' ')[0]}. First to book gets it: jchitting.com/portal/schedule`);
   return rows.length;
 }

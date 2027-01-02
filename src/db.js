@@ -332,6 +332,8 @@ const MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS crm_imports (id INTEGER PRIMARY KEY AUTOINCREMENT, file TEXT, rows TEXT NOT NULL, created_by TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
   'ALTER TABLE athletes ADD COLUMN photo_key TEXT',
   'ALTER TABLE athletes ADD COLUMN photo_at TEXT',
+  `CREATE TABLE IF NOT EXISTS password_resets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, token_hash TEXT, expires_at INTEGER NOT NULL DEFAULT 0, requested_at INTEGER, handled_at INTEGER, used_at INTEGER)`,
+  'CREATE INDEX IF NOT EXISTS password_resets_t ON password_resets(token_hash)',
 ];
 
 // The setup below only runs when the tables change. A fingerprint of SCHEMA + MIGRATIONS

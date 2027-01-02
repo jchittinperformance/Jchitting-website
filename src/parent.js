@@ -18,6 +18,7 @@ import { groupFor, rate } from './benchmarks.js';
 import { emailOwner, who, kindLabel } from './mail.js';
 import { parentWorkout, saveDrillCheck, sessionRoutine } from './routines.js';
 import { parentCompare, parentCompareFull } from './ranking.js';
+import { forgotPage, forgotSubmit, resetPage, resetSubmit, matchScript } from './resets.js';
 import { perms } from './permissions.js';
 import { homeSpotCard, spotPage, saveSpots, bookHomeSpots, dropHomeSpots, manageBookingBody, moveBooking, cancelWithReason, rescheduleTab, joinWaitlist, leaveWaitlist, openedForParent, slotOpened, spotsOf, spotsText, prevPeriod, nextPeriod } from './spots.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
@@ -106,6 +107,8 @@ export async function handleParent(request, env, url, user) {
     if (!coachEmails.includes(data.email)) { const nid = data.athlete ? (await one(db, 'SELECT MAX(id) AS id FROM athletes WHERE parent_id = ?', id)).id : null; emailOwner(`New account: ${data.name}${data.athlete ? ' · ' + data.athlete : ''}`, 'New parent account', [['Parent', data.name], ['Email', data.email], ['Phone', data.phone], ['Athlete', data.athlete], ['Level', data.ath?.level], ['Age', data.ath?.age], ['Heard about us', data.heard]], nid ? `/coach/athletes/${nid}` : '/coach/athletes', 'Open athlete'); }
     return redirect(coachEmails.includes(data.email) ? '/coach' : '/portal?msg=' + encodeURIComponent(`Welcome! ${data.athlete} is signed up. Choose a plan to get started.`), await startSession(db, id));
   }
+  if (path === '/portal/forgot') return method === 'POST' ? forgotSubmit(db, env, page, await request.formData()) : forgotPage(page);
+  if (path === '/portal/reset') return method === 'POST' ? resetSubmit(db, page, await request.formData()) : resetPage(db, page, q.get('t'));
   if (path === '/portal/signup') return q.get('coach') ? coachSignupPage() : signupPage();
   if (path === '/portal/logout' && method === 'POST') return redirect('/portal', await endSession(db, request));
   if (path === '/portal/coach') return user?.is_coach ? redirect('/coach') : loginPage(null, msg, true);
@@ -223,12 +226,12 @@ function loginPage(error, flash, coach = false) {
 <form class="card" method="post" action="/portal/login">${coach ? '<input type="hidden" name="coach" value="1">' : ''}
 <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required>
 <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
+${coach ? '' : '<div style="text-align:right;margin-top:8px"><a href="/portal/forgot" style="font-size:14px;font-weight:600">Forgot password?</a></div>'}
 <div style="margin-top:18px"><button class="btn" style="width:100%">Log in</button></div></form>
 ${coach
     ? `<p class="muted">Forgot your password? Ask JC to reset it.</p>
 <p style="margin-top:28px"><a class="btn ghost" style="width:100%;text-align:center;box-sizing:border-box" href="/portal">Parent login</a></p></div>`
     : `<p class="muted">New here? <a href="/portal/signup">Create an account</a></p>
-<p class="muted">Forgot your password? Text us at <a href="sms:+17865808385">(786) 580-8385</a> and we'll reset it.</p>
 <p style="margin-top:28px"><a class="btn ghost" style="width:100%;text-align:center;box-sizing:border-box" href="/portal/coach">Coaches</a></p></div>`}` });
 }
 
@@ -236,7 +239,7 @@ function signupPage(error, d = {}) {
   return page({ title: 'Create account', error, body: `
 <div style="max-width:520px;margin:0 auto">
 <h1>Sign up your athlete</h1><p class="muted">Takes about a minute. You can add more athletes later.</p>
-<form class="card" method="post" action="/portal/signup" style="position:relative">${trapFields()}
+<form class="card" id="su" method="post" action="/portal/signup" style="position:relative">${trapFields()}
 <h3>Athlete</h3>
 ${athleteFields(d.ath || {})}
 <h3 style="margin-top:28px">Parent or guardian</h3>
@@ -244,11 +247,11 @@ ${athleteFields(d.ath || {})}
 <label for="phone">Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" value="${esc(d.phone)}" required>
 <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" value="${esc(d.email)}" required>
 <label for="password">Create a password (at least 8 characters)</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
-<label for="password2">Re-enter password</label><input id="password2" name="password2" type="password" autocomplete="new-password" minlength="8" required oninput="this.setCustomValidity(this.value===this.form.password.value?'':'Passwords don\\'t match')">
+<label for="password2">Re-enter password</label><input id="password2" name="password2" type="password" autocomplete="new-password" minlength="8" required><span class="pwh" id="su-h"></span>
 <label for="heard">How did you hear about us?</label><select id="heard" name="heard"><option value="">Choose one</option>${HEARD.map((h) => `<option ${d.heard === h ? 'selected' : ''}>${h}</option>`).join('')}</select>
 <label style="display:flex;gap:10px;align-items:flex-start;font-weight:500;margin-top:20px"><input type="checkbox" name="agree" value="yes" required style="width:22px;height:22px;flex-shrink:0;margin-top:2px"><span>I am the parent or legal guardian, and I have read and agree to the <a href="/policies" target="_blank" rel="noopener">membership policies and waiver</a>.</span></label>
 <div style="margin-top:20px"><button class="btn" style="width:100%">Create account</button></div></form>
-<p class="muted">Already have an account? <a href="/portal">Log in</a></p></div>` });
+<p class="muted">Already have an account? <a href="/portal">Log in</a></p></div><style>.pwh{display:block;font-size:12px;margin-top:6px;color:#a8b6bd}.pwh.ok{color:#4cd28a}.pwh.bad{color:#ff7a7a}input.ok{border-color:#4cd28a!important}input.bad{border-color:#ff7a7a!important}</style>${matchScript('su')}` });
 }
 
 function coachSignupPage(error, d = {}) {
@@ -260,7 +263,7 @@ function coachSignupPage(error, d = {}) {
 <label for="phone">Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" value="${esc(d.phone)}">
 <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" value="${esc(d.email)}" required>
 <label for="password">Create a password (at least 8 characters)</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
-<label for="password2">Re-enter password</label><input id="password2" name="password2" type="password" autocomplete="new-password" minlength="8" required oninput="this.setCustomValidity(this.value===this.form.password.value?'':'Passwords don\\'t match')">
+<label for="password2">Re-enter password</label><input id="password2" name="password2" type="password" autocomplete="new-password" minlength="8" required><span class="pwh" id="su-h"></span>
 <div style="margin-top:20px"><button class="btn" style="width:100%">Create coach account</button></div></form>
 <p class="muted">Already have an account? <a href="/portal">Log in</a></p></div>` });
 }

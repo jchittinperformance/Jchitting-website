@@ -279,7 +279,7 @@ export async function coachOnlinePage(db, P) {
 <div class="trk-row"><span>Last video</span><span>${a.last_video ? when(a.last_video) : '<span class="muted">—</span>'}</span></div>
 ${flags.length ? `<div class="trk-flags">${flags.map((f) => `<span>${esc(f)}</span>`).join('')}</div>` : '<div class="trk-ok">On track ✓</div>'}</a>`;
   const need = track.filter((t) => t.flags.length).length;
-  return P({ title: 'Online', active: '/coach/online', body: `<style>.trk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}.trk{display:block;background:#0b0e12;border:1px solid #1e242b;border-left:6px solid;border-radius:12px;padding:14px;color:inherit;text-decoration:none}
+  return P({ title: 'Online', active: '/coach', body: `<style>.trk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}.trk{display:block;background:#0b0e12;border:1px solid #1e242b;border-left:6px solid;border-radius:12px;padding:14px;color:inherit;text-decoration:none}
 .trk-top{display:flex;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:17px}.trk-row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid #161b21;font-size:14px}.trk-row>span:first-child{color:#8a96a1}
 .trk-flags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.trk-flags span{background:#2a1f10;color:#e0a03a;border-radius:999px;padding:3px 10px;font-size:13px}.trk-ok{color:#3fb27f;margin-top:10px;font-size:14px}</style>
 <h1>Online training</h1>

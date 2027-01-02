@@ -103,7 +103,7 @@ export async function saveQuickNote(db, user, f) {
   const a = await one(db, 'SELECT id, name FROM athletes WHERE id = ?', id);
   if (!a) return redirect('/coach');
   const bk = f.get('booking_id') ? await one(db, 'SELECT * FROM bookings WHERE id = ? AND athlete_id = ?', +f.get('booking_id'), id) : null;
-  if (bk && bk.status === 'booked') await run(db, "UPDATE bookings SET status = 'attended' WHERE id = ?", bk.id);
+  if (bk && bk.status === 'booked') await run(db, "UPDATE bookings SET status = 'attended', coach = COALESCE(coach, ?) WHERE id = ?", user.name || null, bk.id);
   if (f.get('skip')) return redirect('/coach?msg=' + encodeURIComponent(`${a.name}: attended.`));
   const clip = (v, n = 300) => String(v || '').trim().slice(0, n);
   const worked = f.getAll('worked').map((x) => clip(x, 60)).filter(Boolean);

@@ -3,7 +3,7 @@
 // - A routine is an ordered list of drills in blocks (warm-up, tee, front toss, machine, live).
 // - A player gets a main routine for the month (week_plans.routine_id); any single session can use another one
 //   (bookings.routine_id). The family sees it as "Today's workout"; the cage TV and the Day list show it too.
-import { one, all, run } from './db.js';
+import { one, all, run, many } from './db.js';
 import { esc, redirect } from './html.js';
 import { nowLocal, addDays, formatDate, formatHour, currentPeriod } from './schedule.js';
 
@@ -25,6 +25,7 @@ export async function routineItems(db, id) {
   if (!id) return [];
   return all(db, 'SELECT i.id AS item_id, i.pos, i.block, i.reps AS item_reps, d.* FROM routine_items i JOIN drills d ON d.id = i.drill_id WHERE i.routine_id = ? ORDER BY i.pos', id);
 }
+export const coachNames = async (db) => (await all(db, 'SELECT name FROM users WHERE is_coach = 1 ORDER BY name')).map((r) => r.name);
 export const getRoutine = (db, id) => (id ? one(db, 'SELECT * FROM routines WHERE id = ?', id) : null);
 
 // The month's main routine for a player (from his plan of the month, or the latest one before it)
@@ -44,9 +45,9 @@ export async function monthRoutineIds(db, ids, date = nowLocal().date) {
 export async function sessionRoutine(db, athleteId, date, booking = null) {
   const id = (booking && booking.routine_id) || await monthRoutineId(db, athleteId, date);
   if (!id) return null;
-  const r = await getRoutine(db, id);
+  const [[r], items] = await many(db, [['SELECT * FROM routines WHERE id = ?', id], ['SELECT i.id AS item_id, i.pos, i.block, i.reps AS item_reps, d.* FROM routine_items i JOIN drills d ON d.id = i.drill_id WHERE i.routine_id = ? ORDER BY i.pos', id]]);
   if (!r || r.archived) return null;
-  return { ...r, items: await routineItems(db, id), fromSession: !!(booking && booking.routine_id) };
+  return { ...r, items, fromSession: !!(booking && booking.routine_id) };
 }
 // Steps in the old plan format ({ k: station, v: text }) so the TV and Plans page can show a routine
 export const routineSteps = (items) => items.filter((d) => d.block !== 'Homework').map((d) => ({ k: d.station, v: `${d.name}${d.item_reps || d.reps ? ` · ${d.item_reps || d.reps}` : ''}` }));
@@ -209,28 +210,30 @@ export async function saveRoutine(db, f, by, duplicate = 0) {
 export async function assignPage(db, q) {
   const date = /^\d{4}-\d{2}-\d{2}$/.test(q.get('d') || '') ? q.get('d') : nowLocal().date;
   const [rows, routines] = await Promise.all([
-    all(db, "SELECT b.id, b.hour, b.routine_id, a.id AS aid, a.name, a.age FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended') ORDER BY b.hour, a.name", date),
+    all(db, "SELECT b.id, b.hour, b.routine_id, b.coach, a.id AS aid, a.name, a.age FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended') ORDER BY b.hour, a.name", date),
     listRoutines(db),
   ]);
+  const coaches = await coachNames(db);
+  const copts = (sel) => `<option value="">To be set</option>${[...new Set([...coaches, sel].filter(Boolean))].map((c) => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')}`;
   const mm = await monthRoutineIds(db, rows.map((r) => r.aid), date);
   const month = rows.map((r) => mm[r.aid] || null);
   const rname = (id) => (routines.find((x) => x.id === id) || {}).name;
   const opts = (sel, m) => `<option value="">${m ? `Month routine · ${esc(rname(m) || '?')}` : 'No routine'}</option>${routines.map((x) => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}`;
   const empty = rows.filter((r, i) => !r.routine_id && !month[i]).length;
   const prev = addDays(date, -1), next = addDays(date, 1);
-  const tr = rows.map((r, i) => `<tr><td>${formatHour(r.hour)}</td><td><a href="/coach/athletes/${r.aid}#plan">${esc(r.name)}</a>${r.age ? ` <span class="muted">(${r.age})</span>` : ''}</td><td><select name="r_${r.id}" aria-label="Routine for ${esc(r.name)}">${opts(r.routine_id, month[i])}</select></td><td>${!r.routine_id && !month[i] ? '<span style="color:#f2c14e;font-size:13px">Needs a routine</span>' : r.routine_id ? '<span class="muted" style="font-size:13px">This session only</span>' : '<span class="muted" style="font-size:13px">From the month</span>'}</td></tr>`).join('');
-  return `${R_CSS}<div class="card"><h2 style="margin:0">Assign routines</h2><p class="muted" style="margin:4px 0 0">By player, by session. Leave "Month routine" to use the player's main routine.</p></div>${sub('Assign')}
+  const tr = rows.map((r, i) => `<tr><td>${formatHour(r.hour)}</td><td><a href="/coach/athletes/${r.aid}#plan">${esc(r.name)}</a>${r.age ? ` <span class="muted">(${r.age})</span>` : ''}</td><td><select name="c_${r.id}" aria-label="Coach for ${esc(r.name)}" style="min-width:120px">${copts(r.coach)}</select></td><td><select name="r_${r.id}" aria-label="Routine for ${esc(r.name)}">${opts(r.routine_id, month[i])}</select></td><td>${!r.routine_id && !month[i] ? '<span style="color:#f2c14e;font-size:13px">Needs a routine</span>' : r.routine_id ? '<span class="muted" style="font-size:13px">This session only</span>' : '<span class="muted" style="font-size:13px">From the month</span>'}</td></tr>`).join('');
+  return `${R_CSS}<div class="card"><h2 style="margin:0">Assign routines</h2><p class="muted" style="margin:4px 0 0">By player, by session and by coach. Leave "Month routine" to use the player's main routine.</p></div>${sub('Assign')}
 <div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><h2 style="margin:0">${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })}</h2><span class="row" style="gap:6px"><a class="btn small ghost" href="/coach/assign?d=${prev}">‹</a>${date !== nowLocal().date ? '<a class="btn small ghost" href="/coach/assign">Today</a>' : ''}<a class="btn small ghost" href="/coach/assign?d=${next}">›</a></span></div>
 ${rows.length ? `<p class="muted" style="font-size:14px">${rows.length} session${rows.length === 1 ? '' : 's'}${empty ? ` · <span style="color:#f2c14e">${empty} without a routine</span>` : ' · all have a routine'}</p>
-<form method="post" action="/coach/assign/save"><input type="hidden" name="d" value="${date}"><div class="scroll"><table class="rt-t"><thead><tr><th>Hour</th><th>Player</th><th>Routine</th><th></th></tr></thead><tbody>${tr}</tbody></table></div>
-<div style="margin-top:14px"><button class="btn">Save routines</button></div></form>` : '<p class="muted" style="margin:12px 0 0">No sessions this day.</p>'}
+<form method="post" action="/coach/assign/save"><input type="hidden" name="d" value="${date}"><div class="scroll"><table class="rt-t"><thead><tr><th>Hour</th><th>Player</th><th>Coach</th><th>Routine</th><th></th></tr></thead><tbody>${tr}</tbody></table></div>
+<div style="margin-top:14px"><button class="btn">Save</button></div></form>` : '<p class="muted" style="margin:12px 0 0">No sessions this day.</p>'}
 <p class="muted" style="font-size:13px;margin:12px 0 0">The coach sees it on the Day list and the cage TV. The family sees it in their Plan tab as today's workout.</p></div>`;
 }
 
 export async function saveAssign(db, f) {
   const d = String(f.get('d') || '');
   const stmts = [];
-  for (const [k, v] of f.entries()) { const m = k.match(/^r_(\d+)$/); if (m) stmts.push(db.prepare('UPDATE bookings SET routine_id = ? WHERE id = ?').bind(+v || null, +m[1])); }
+  for (const [k, v] of f.entries()) { const m = k.match(/^r_(\d+)$/), c = k.match(/^c_(\d+)$/); if (m) stmts.push(db.prepare('UPDATE bookings SET routine_id = ? WHERE id = ?').bind(+v || null, +m[1])); if (c) stmts.push(db.prepare('UPDATE bookings SET coach = ? WHERE id = ?').bind(String(v).slice(0, 60) || null, +c[1])); }
   if (stmts.length) await db.batch(stmts);
   return redirect(`/coach/assign?d=${encodeURIComponent(d)}&msg=` + encodeURIComponent('Routines saved.'));
 }

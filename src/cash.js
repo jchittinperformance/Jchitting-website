@@ -98,7 +98,7 @@ export async function parentCashBox(db, a) {
 <div style="background:#07090b;border:1px solid #1e242b;border-radius:10px;padding:12px 14px;margin-bottom:12px"><b>Zelle:</b> (786) 580-8385 · JC Hitting Performance<br><span class="muted" style="font-size:14px">Zelle: add your athlete's name in the memo. Cash: pay at the facility.</span></div>
 <form method="post" action="/portal/athletes/${a.id}/cash" class="row" style="align-items:flex-end">
 <div style="flex:2;min-width:200px"><label>Paying for</label><select name="key">${opts.map((o) => `<option value="${o.key}"${a.plan && o.key === 'plan' + a.plan ? ' selected' : ''}>${esc(o.label)} · $${o.price}</option>`).join('')}</select></div>
-<div style="flex:1;min-width:120px"><label>Method</label><select name="method"><option value="zelle">Zelle</option><option value="cash">Cash</option></select></div>
+<div style="flex:1;min-width:120px"><label>Method</label><select name="method">${(() => { let p = {}; try { p = JSON.parse(a.perms || '{}'); } catch { p = {}; } return [p.pay_zelle === false ? '' : '<option value="zelle">Zelle</option>', p.pay_cash === false ? '' : '<option value="cash">Cash</option>'].join(''); })()}</select></div>
 <div><button class="btn ghost">Let us know</button></div></form>${pendingHtml}</div>`;
 }
 

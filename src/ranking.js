@@ -24,24 +24,26 @@ const fmtD = (ind, v) => `${v >= 0 ? '+' : '−'}${ind.dec ? Math.abs(v).toFixed
 // Every active player's numbers, computed in a handful of queries
 export async function computeRanking(db) {
   const today = nowLocal().date, d90 = addDays(today, -90), d30 = addDays(today, -30), d180 = addDays(today, -180);
-  const [ath, tests, grades, att, drills] = await Promise.all([
+  const [ath, tests, grades, att, drills, cm] = await Promise.all([
     all(db, "SELECT id, name, age, dob, level, status FROM athletes WHERE status IN ('Active Member','Session by Session') AND parent_id <> 0"),
     all(db, 'SELECT athlete_id, date, exit_velo, bat_speed FROM rapsodo WHERE exit_velo IS NOT NULL OR bat_speed IS NOT NULL ORDER BY athlete_id, date'),
     all(db, `SELECT athlete_id, period, ${GRADE_KEYS.join(', ')} FROM grades ORDER BY athlete_id, period DESC`),
     all(db, "SELECT athlete_id, SUM(status = 'attended') AS a, SUM(status IN ('attended','no_show','late_cancel')) AS t FROM bookings WHERE date BETWEEN ? AND ? GROUP BY athlete_id", d90, today),
     all(db, 'SELECT athlete_id, COUNT(*) AS n FROM drill_checks WHERE date BETWEEN ? AND ? GROUP BY athlete_id', d30, today).catch(() => []),
+    all(db, "SELECT athlete_id, coach, COUNT(*) AS n FROM bookings WHERE status = 'attended' AND coach IS NOT NULL AND date >= ? GROUP BY athlete_id, coach ORDER BY n DESC", d90).catch(() => []),
   ]);
   const T = {}; for (const t of tests) (T[t.athlete_id] ||= []).push(t);
   const G = {}; for (const g of grades) if (!G[g.athlete_id]) G[g.athlete_id] = g;
   const A = Object.fromEntries(att.map((x) => [x.athlete_id, x]));
   const D = Object.fromEntries(drills.map((x) => [x.athlete_id, x.n]));
+  const C = {}; for (const x of cm) if (!C[x.athlete_id]) C[x.athlete_id] = x.coach;
   const players = ath.map((a) => {
     const ts = T[a.id] || [];
     const last = (k) => { for (let i = ts.length - 1; i >= 0; i--) if (ts[i][k] != null) return ts[i][k]; return null; };
     const recent = ts.filter((t) => t.date >= d180 && t.exit_velo != null);
     const g = G[a.id]; const gv = g ? GRADE_KEYS.map((k) => g[k]).filter((v) => v != null) : [];
     const at = A[a.id];
-    return { id: a.id, name: a.name, age: a.age, g: groupFor(a), v: {
+    return { id: a.id, name: a.name, age: a.age, coach: C[a.id] || '', g: groupFor(a), v: {
       ev: last('exit_velo'), bs: last('bat_speed'),
       rc: gv.length ? gv.reduce((s, x) => s + x, 0) / gv.length : null,
       att: at && at.t >= 3 ? Math.round(at.a / at.t * 100) : null,
@@ -105,7 +107,7 @@ export async function rankingPage(db, q) {
   const chips = `<div class="rk-chips">${INDICATORS.map((x) => `<a href="${link(x.k, g)}" class="${x.k === ind.k ? 'on' : ''}">${x.label}</a>`).join('')}</div>`;
   const groups = `<div class="rk-chips" style="margin-top:10px">${GROUPS.map((n, gi) => counts[gi] ? `<a href="${link(ind.k, gi)}" class="${gi === g ? 'on' : ''}">${n}${gi < 5 ? ' yrs' : ''} · ${counts[gi]}</a>` : '').join('')}<a href="${link(ind.k, 'all')}" class="${g === 'all' ? 'on' : ''}">All ages</a></div>`;
   const kpi = st.n ? `<div class="rk-k"><div><div class="l">Average · ${esc(gname)}</div><div class="v">${fmt(ind, st.avg)}</div><div class="s">${st.n} player${st.n === 1 ? '' : 's'} with this number</div></div><div><div class="l">Above average</div><div class="v rk-up">${st.above}</div><div class="s">${Math.round(st.above / st.n * 100)}%</div></div><div><div class="l">Below average</div><div class="v rk-dn">${st.below}</div><div class="s">${Math.round(st.below / st.n * 100)}%</div></div><div><div class="l">${st.small ? 'Best' : 'Top 10 starts at'}</div><div class="v rk-top">${fmt(ind, st.small ? st.top[0].v[ind.k] : st.topFrom)}</div><div class="s">${st.small ? `${esc(st.top[0].name)} · Top 10 line shows from 20 players` : `#1 ${esc(st.top[0].name)}`}</div></div></div>` : '';
-  const top = st.n ? `<div class="card"><h2 style="margin-top:0">Top 10 · ${esc(ind.label)} · ${esc(gname)}</h2><div class="scroll"><table class="rk-t"><thead><tr><th>#</th><th>Player</th><th>Age</th><th>${esc(ind.label)}</th><th>vs average</th></tr></thead><tbody>${st.top.map((p, i) => `<tr><td style="font-weight:700${i < 3 ? ';color:#f2c14e' : ''}">${i + 1}</td><td><a href="/coach/athletes/${p.id}">${esc(p.name)}</a></td><td>${p.age ?? ''}</td><td><b>${fmt(ind, p.v[ind.k])}</b></td><td class="rk-up">${fmtD(ind, p.v[ind.k] - st.avg)}</td></tr>`).join('')}</tbody></table></div></div>` : '';
+  const top = st.n ? `<div class="card"><h2 style="margin-top:0">Top 10 · ${esc(ind.label)} · ${esc(gname)}</h2><div class="scroll"><table class="rk-t"><thead><tr><th>#</th><th>Player</th><th>Age</th><th>${esc(ind.label)}</th><th>vs average</th><th>Coach</th></tr></thead><tbody>${st.top.map((p, i) => `<tr><td style="font-weight:700${i < 3 ? ';color:#f2c14e' : ''}">${i + 1}</td><td><a href="/coach/athletes/${p.id}">${esc(p.name)}</a></td><td>${p.age ?? ''}</td><td><b>${fmt(ind, p.v[ind.k])}</b></td><td class="${p.v[ind.k] >= st.avg ? 'rk-up' : 'rk-dn'}">${fmtD(ind, p.v[ind.k] - st.avg)}</td><td class="muted">${esc(p.coach || '—')}</td></tr>`).join('')}</tbody></table></div></div>` : '';
   const glance = `<div class="card"><h2 style="margin-top:0">All indicators · ${esc(gname)}</h2><div class="scroll"><table class="rk-t"><thead><tr><th>Indicator</th><th>Average</th><th>Top 10 from</th><th>#1</th><th>Players</th></tr></thead><tbody>${INDICATORS.map((x) => { const s = groupStats(players, x.k, g); return `<tr><td><a href="${link(x.k, g)}">${x.label}</a></td><td>${s.n ? fmt(x, s.avg) : '—'}</td><td class="rk-top">${s.n ? fmt(x, s.topFrom) : '—'}</td><td>${s.n ? esc(s.top[0].name) : '—'}</td><td class="muted">${s.n}</td></tr>`; }).join('')}</tbody></table></div><p class="muted" style="font-size:13px;margin:10px 0 0">Players are compared inside their age group. Overall score turns each number into 0–100 against the group, then averages them. ${ind.note ? `${esc(ind.label)}: ${esc(ind.note)}.` : ''}</p></div>`;
   return `${CSS}<div class="card"><h2 style="margin:0">Ranking</h2><p class="muted" style="margin:4px 0 12px">Every number has an academy average. See who is above, who is below, and the Top 10.</p>${chips}${groups}</div>
 ${st.n ? `${kpi}<div class="rk-two"><div style="display:flex;flex-direction:column;gap:16px"><div class="card"><h2 style="margin-top:0">Every player vs the average</h2>${dotChart(st, ind)}</div>${glance}</div>${top}</div>` : `<div class="card"><p style="margin:0">No players with ${esc(ind.label.toLowerCase())} in this group yet.</p></div>${glance}`}`;

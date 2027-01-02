@@ -307,7 +307,7 @@ ${c.reply_key ? `<div class="rev"><div class="t">Your reply</div><div class="vv2
 ${uploader({ url: `/coach/swing-checks/${c.id}/reply`, done: '', button: 'Save reply', label: '📹 Pick your reply video', noteLabel: 'Note for the family (optional)', note: 'First fix and one drill…' })}`}
 ${isOwner ? `<form method="post" action="/coach/swing-checks/${c.id}/delete" onsubmit="return confirm('Delete this swing check and its videos?')" style="margin-top:12px"><button class="btn small ghost" style="color:#e57373;border-color:#4a1f1f">Delete</button></form>` : ''}</div>`;
   };
-  return P({ title: 'Free swing checks', active: '/coach/online', body: `${UPLOAD_CSS}<p><a href="/coach/online">← Online</a></p><h1>Free swing checks</h1>
+  return P({ title: 'Free swing checks', active: '/coach', body: `${UPLOAD_CSS}<p><a href="/coach/online">← Online</a></p><h1>Free swing checks</h1>
 <p class="muted">${open ? `${open} waiting for a reply.` : 'All caught up.'} Families send these from <a href="/portal/swing-check" target="_blank">jchitting.com/portal/swing-check</a>. Each one is added to the CRM as a Lead / Prospect.</p>
 ${list.map(card).join('') || '<div class="card"><p class="muted" style="margin:0">No swing checks yet.</p></div>'}${UPLOAD_JS}` });
 }

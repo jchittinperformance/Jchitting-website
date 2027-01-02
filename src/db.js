@@ -283,6 +283,8 @@ const MIGRATIONS = [
   'ALTER TABLE week_plans ADD COLUMN routine_id INTEGER',
   'ALTER TABLE bookings ADD COLUMN routine_id INTEGER',
   'ALTER TABLE athletes ADD COLUMN compare_view TEXT',
+  'ALTER TABLE athletes ADD COLUMN perms TEXT',
+  'ALTER TABLE bookings ADD COLUMN coach TEXT',
   'ALTER TABLE athletes ADD COLUMN carry_period TEXT',
   'ALTER TABLE closures ADD COLUMN spots INTEGER',
   'ALTER TABLE users ADD COLUMN lang TEXT',
@@ -384,6 +386,8 @@ export async function ensureSchema(db) {
 export const one = (db, sql, ...args) => db.prepare(sql).bind(...args).first();
 export const all = async (db, sql, ...args) => (await db.prepare(sql).bind(...args).all()).results || [];
 export const run = (db, sql, ...args) => db.prepare(sql).bind(...args).run();
+// Several reads in one trip to the database (counts as one query on the free plan): [[sql, ...args], ...] -> [rows, ...]
+export async function many(db, list) { const res = await db.batch(list.map(([sql, ...a]) => db.prepare(sql).bind(...a))); return res.map((r) => (r && r.results) || []); }
 
 // Settings are small: read them all in one trip, at most every 10 seconds
 let SETTINGS = null, settingsAt = 0;

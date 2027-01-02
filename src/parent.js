@@ -11,13 +11,14 @@ import { stripe } from './stripe.js';
 import { parentCashBox, parentCashRequest } from './cash.js';
 import { parentBlueprint, AREAS, GRADE, METRICS, gradeGroups, gradeCompact, evalHtml, hasEval, attendance, attendanceHtml, REPORT_CSS } from './coaching.js';
 import { bookedAlert, cancelAlert, bookingForParent, confirmationBody, bookingIcs, CONFIRM_SHEET } from './notify.js';
-import { UI_CSS, UI_JS, shareBtn, ring, bigNumber, monthBars, spark, track, trendChart, videoTiles, tabsShell } from './parentui.js';
+import { UI_CSS, UI_JS, shareBtn, ring, bigNumber, monthBars, spark, track, trendChart, videoTiles, tabsShell, bottomNav } from './parentui.js';
 import { PERF_START, hasReport, hasPerf, reportUpsell, perfUpsell, addonStatus, addonAction, checkoutParams } from './addons.js';
 import { logsSection } from './online.js';
 import { groupFor, rate } from './benchmarks.js';
 import { emailOwner, who, kindLabel } from './mail.js';
-import { parentWorkout, saveDrillCheck } from './routines.js';
+import { parentWorkout, saveDrillCheck, sessionRoutine } from './routines.js';
 import { parentCompare } from './ranking.js';
+import { perms } from './permissions.js';
 import { homeSpotCard, spotPage, saveSpots, bookHomeSpots, dropHomeSpots, manageBookingBody, moveBooking, cancelWithReason, rescheduleTab, joinWaitlist, leaveWaitlist, openedForParent, slotOpened, spotsOf, spotsText, prevPeriod, nextPeriod } from './spots.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
 import { avatar, photoScript, photoRemove } from './photos.js';
@@ -151,7 +152,7 @@ export async function handleParent(request, env, url, user) {
       }
       if ((action === 'waitlist' || action === 'waitlist-leave') && method === 'POST') {
         const f = await request.formData(), d = String(f.get('date') || ''), h = parseInt(f.get('hour'), 10), w = +(f.get('w') || 0);
-        try { if (action === 'waitlist') await joinWaitlist(db, athlete, d, h); else await leaveWaitlist(db, athlete, d, h); }
+        try { if (action === 'waitlist' && !perms(athlete).waitlist) throw new Error('The waitlist is off for this athlete.'); if (action === 'waitlist') await joinWaitlist(db, athlete, d, h); else await leaveWaitlist(db, athlete, d, h); }
         catch (e) { return redirect(`/portal/schedule?a=${athlete.id}&w=${w}&err=` + encodeURIComponent(e.message)); }
         return redirect(`/portal/schedule?a=${athlete.id}&w=${w}&msg=` + encodeURIComponent(action === 'waitlist' ? `On the waitlist for ${formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(h)}. We'll let you know if a spot opens.` : 'Removed from the waitlist.'));
       }
@@ -160,8 +161,9 @@ export async function handleParent(request, env, url, user) {
       if (action.startsWith('addon-')) return addonAction(env, url, user, athlete, action, (kind) => addonCheckout(env, url, user, athlete, kind));
       if (/^(online-|video$|message$|log$)/.test(action)) return parentOnlineAction(env, url, user, athlete, action, await request.formData());
       if (action === 'plan') return startPlanCheckout(env, url, user, athlete, +(await request.formData()).get('plan'));
-      if (action === 'extra') return startOneTimeCheckout(env, url, user, athlete, 'extra');
+      if (action === 'extra') { if (!perms(athlete).extra) throw new Error('Extra sessions are off for this athlete. Text us to add one.'); return startOneTimeCheckout(env, url, user, athlete, 'extra'); }
       if (action === 'single') return startOneTimeCheckout(env, url, user, athlete, 'single');
+      if ((action === 'cancel-plan' || action === 'change-plan') && !perms(athlete).change_plan) throw new Error('Text us to change or cancel the plan.');
       if (action === 'cancel-plan') return cancelPlan(env, athlete);
       if (action === 'change-plan') return changePlan(env, athlete, await request.formData());
       if (action === 'drill') return saveDrillCheck(env.DB, athlete, await request.formData());
@@ -309,7 +311,8 @@ async function athleteView(db, a, user = {}) {
   const monthName = (p) => formatDate(p + '-01', { month: 'long', year: 'numeric' });
   const shortMonth = (p) => formatDate(p + '-01', { month: 'short' });
   const member = a.status === 'Active Member';
-  const showVideos = member || !!a.online;
+  const PM = perms(a);
+  const showVideos = (member || !!a.online) && PM.see_videos;
   const report = hasReport(a), perf = hasPerf(a);
   const onlineOnly = a.online && a.status === 'Inactive' && !bal.total && !upcoming.length;
   const planFirst = (!bal.total && !member && !a.online) || (member && !a.stripe_subscription_id && a.period !== currentPeriod() && !bal.grace);
@@ -336,11 +339,8 @@ async function athleteView(db, a, user = {}) {
   const cardShare = { k: monthName(period), t: a.name, s: a.level ? `${a.level} · JC Hitting Performance` : 'JC Hitting Performance',
     stats: [[String(doneMonth), 'Sessions this month'], [String(doneAll), 'Total sessions'], ...(keyMetric && perf ? [[keyMetric.v, keyMetric.m[1]]] : [])],
     ...(report && gradeRow(grades) ? { bars: AREAS.filter(([k]) => grades[k]).map(([k, l]) => [l, grades[k], GRADE[grades[k]]]) } : {}) };
-  const hero = `<div class="pc"><div class="pc-top"><div style="display:flex;gap:14px;align-items:center;min-width:0">${avatar(a, 64, true)}<div style="min-width:0"><h1>${esc(a.name)}</h1><div style="margin-top:6px">${onlineOnly ? '' : statusPill(a.status)}${onlinePill(a)}</div></div></div>${shareBtn(cardShare)}</div>${photoRemove(a)}${photoScript}
-<div class="pc-body">${member && a.period === period ? ring(doneMonth, allowed, 'done') : bigNumber(bal.total, bal.total === 1 ? 'session to book' : 'sessions to book')}
-<div class="pc-side"><p class="pc-next">${next ? `Next: <b>${formatDate(next.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(next.hour)}</b>` : onlineOnly ? 'Online training' : 'No session booked yet'}</p>
-${member && a.period === period ? `<p class="pc-next" style="margin-top:-6px">${bal.planLeft} left to book this month</p>` : ''}
-${onlineOnly ? '' : `<a class="btn small" href="/portal/schedule?a=${a.id}">${bal.total ? 'Book a session' : 'See schedule'}</a>`}</div></div></div>`;
+  const hero = `<div class="ph-head">${avatar(a, 52, true)}<div style="min-width:0;flex:1"><h1>${esc(a.name)}</h1><div class="ph-sub">${member && a.plan ? `Member · ${a.plan} sessions a month` : onlineOnly ? 'Online training' : esc(a.status)}${onlinePill(a)}</div></div></div>${photoRemove(a)}${photoScript}`;
+  const shareTop = `<div style="display:flex;justify-content:flex-end;margin:0 0 8px">${shareBtn(cardShare)}</div>`;
 
   // ---- Home
   const monthsChart = [...months].reverse().map((m) => ({ label: shortMonth(m.period), value: m.done || 0 })).concat([{ label: shortMonth(period), value: doneMonth, current: true }]);
@@ -351,14 +351,45 @@ ${b.home ? '<span class="pill active" style="margin-left:6px">Home</span>' : ''}
   }).join('') + `<p class="muted" style="font-size:13px;margin:10px 0 0">Change or cancel ${CANCEL_HOURS}+ hours ahead. Later: move once, same day.</p>` : '<p class="muted" style="margin:0">No sessions booked.</p>';
   const lastNote = notes[0];
   const goalsDone = goals.filter((g) => g.done).length;
-  const home = `${planFirst ? `<div class="alert err" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>${member ? "This month isn't paid yet, so booking is paused." : 'Choose a plan or a single session to start booking.'}</span><button class="btn small" data-go="pay">${member ? 'Pay now' : 'See options'}</button></div>` : ''}
-${onlineOnly ? '' : await homeSpotCard(db, a)}${onlineOnly ? '' : `<div class="card"><h2>Upcoming</h2>${upcomingHtml}</div>
-<div class="card"><div class="hd"><h2>Sessions</h2><span class="muted" style="font-size:14px">${doneAll} total</span></div>
-<div class="mini" style="margin-bottom:10px"><div><b data-count="${doneMonth}">${doneMonth}</b><span>Done this month</span></div><div><b data-count="${upcoming.length}">${upcoming.length}</b><span>Booked</span></div><div><b data-count="${bal.total}">${bal.total}</b><span>Left to book</span></div></div>
-${monthsChart.length > 1 ? monthBars(monthsChart) : ''}</div>`}
-${member || a.online ? `${report && (goals.length || gradeRow(grades)) ? `<button class="jump" data-go="report"><div><b>Report card</b><br><span>${goals.length ? `${goalsDone} of ${goals.length} goals achieved` : 'Grades are in for this month'}</span></div></button>` : ''}
-${perf && keyMetric ? `<button class="jump" data-go="data"><div><b>Performance data</b><br><span>${esc(keyMetric.m[1])}: ${keyMetric.v}${unit(keyMetric.m[2])}${keyMetric.dtxt ? ' · ' + esc(keyMetric.dtxt) : ''}</span></div></button>` : ''}` : ''}
-${lastNote ? `<button class="jump" data-go="notes"><div><b>Latest coach note · ${formatDate(lastNote.date, { month: 'short', day: 'numeric' })}</b><br><span>${esc((lastNote.worked_on || lastNote.cues || 'Session notes').slice(0, 90))}</span></div></button>` : ''}`;
+  const spots = onlineOnly ? [] : await spotsOf(db, a.id);
+  const nx = upcoming[0];
+  const lbl = (t) => `<div class="hl">${t}</div>`;
+  const nextCard = onlineOnly ? '' : `<div class="card hc">${lbl('Next session')}${nx ? `<div class="hbig">${formatDate(nx.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(nx.hour)}</div>
+${nx.coach ? `<div class="hcoach"><span class="hav">${esc(nx.coach.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>Your coach: <b>${esc(nx.coach)}</b></div>` : '<div class="muted" style="font-size:14px">Coach to be set</div>'}
+<div class="h2b">${nx.confirmed_at ? '<span class="hbtn ok">Confirmed ✓</span>' : hoursUntil(nx.date, nx.hour) <= CONFIRM_HOURS ? `<form method="post" action="/portal/bookings/${nx.id}/confirm" style="margin:0"><button class="hbtn pri">Confirm</button></form>` : '<span class="hbtn muted">Confirm opens 72 h before</span>'}<a class="hbtn" href="/portal/bookings/${nx.id}">Change</a></div>` : '<p class="muted" style="margin:4px 0 0">No session booked yet.</p>'}</div>
+<a class="hbook" href="/portal/schedule?a=${a.id}">${bal.total ? 'Book a session' : 'See schedule'}</a>`;
+  const allowedN = member ? Math.max(allowed, 1) : Math.max(doneMonth + upcoming.length, 1);
+  const bookedMonth = upcoming.filter((b) => b.period === period).length;
+  const sessCard = onlineOnly ? '' : `<div class="card hc">${lbl(`Sessions · ${formatDate(period + '-01', { month: 'long' })}`)}<div style="display:flex;align-items:baseline;gap:8px"><span class="hbig">${doneMonth}</span><span class="muted" style="font-size:14px">done${member ? ` of ${allowed}` : ''} · ${bookedMonth} booked${member ? ` · ${bal.planLeft} left to book` : ''}</span></div>
+<div class="hbar"><i style="width:${Math.min(100, doneMonth / allowedN * 100)}%;background:#60C9E7"></i><i style="width:${Math.min(100, bookedMonth / allowedN * 100)}%;background:#2b6a7c"></i></div>
+${upcoming.slice(0, 3).map((b) => `<div class="hrow"><span>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</span><span class="${b.coach ? '' : 'muted'}">${b.coach ? `Coach ${esc(b.coach)}` : 'Coach to be set'}</span></div>`).join('')}
+${member ? `<div class="hrow"><span>Home spot</span><span>${spots.length ? esc(spotsText(spots)) : '<span class="muted">Not picked</span>'} · <a href="/portal/athletes/${a.id}/spot">${spots.length ? 'Change' : 'Pick'}</a></span></div>` : ''}</div>`;
+  const paid = a.period === period;
+  const planCard = member && a.plan ? `<div class="card hc">${lbl('Your plan')}<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span class="hmid">${a.plan} SESSIONS A MONTH</span>${a.cancel_at ? `<span class="hchip">Ends ${esc(a.cancel_at)}</span>` : paid ? `<span class="hchip ok">${formatDate(period + '-01', { month: 'long' })} paid ✓</span>` : bal.grace ? '<span class="hchip warn">Pay by the 5th</span>' : '<span class="hchip bad">Not paid</span>'}</div>
+<div style="font-size:14px;color:#dfe8eb">${bal.planLeft} session${bal.planLeft === 1 ? '' : 's'} left${a.cancel_at ? '' : ` · next payment ${formatDate(nextPeriod(period) + '-01', { month: 'short', day: 'numeric' })}–5 · $${(a.next_plan && PLANS[a.next_plan] ? a.next_plan * PLANS[a.next_plan] : a.plan * (a.plan_rate || 0))}`}</div>
+<button type="button" class="hlink" data-go="pay">Pay, change or cancel ›</button></div>` : '';
+  const wr = member && !a.online && PM.see_routine ? await sessionRoutine(db, a.id, nx ? nx.date : today, nx || null) : null;
+  const wn = wr ? wr.items.filter((d) => d.block !== 'Homework').length : 0;
+  const workCard = wr && wn ? `<button type="button" class="hwork" data-go="workout"><span class="k">${nx && nx.date === today ? "Today's workout" : 'Next workout'}${nx ? ` · session ${upcoming.length ? doneMonth + 1 : doneMonth} of ${allowed || '?'}` : ''}</span><span class="n">${esc(wr.name.toUpperCase())}</span><span class="s">${wn} drill${wn === 1 ? '' : 's'} with videos${wr.minutes ? ` · about ${wr.minutes} min` : ''}</span><span class="go">Start workout ›</span></button>` : '';
+  const tile = (l, v, d) => `<div class="htile"><div class="l">${l}</div><div class="v">${v}${d ? ` <small class="${d.startsWith('▼') ? 'dn' : ''}">${d.replace('▲ ', '+').replace('▼ ', '−').replace(/ since.*/, '')}</small>` : ''}</div></div>`;
+  const ev = metrics.find((x) => x.m[0] === 'exit_velo'), bs = metrics.find((x) => x.m[0] === 'bat_speed');
+  const gvals = grades ? AREAS.map(([k]) => grades[k]).filter((v) => v != null) : [];
+  const attRow = await one(db, "SELECT SUM(status = 'attended') AS a, SUM(status IN ('attended','no_show','late_cancel')) AS t FROM bookings WHERE athlete_id = ? AND date >= ?", a.id, addDays(today, -90));
+  const progCard = member ? `<div class="card hc">${lbl('Progress')}<div class="htiles">${tile('Exit velo', ev && perf && PM.see_tests ? ev.v : '—', ev && perf && PM.see_tests ? ev.dtxt : '')}${tile('Bat speed', bs && perf && PM.see_tests ? bs.v : '—', bs && perf && PM.see_tests ? bs.dtxt : '')}${tile('Report card', gvals.length && report ? `${(gvals.reduce((x, y) => x + y, 0) / gvals.length).toFixed(1)} / 5` : '—', '')}${tile('Attendance', attRow && attRow.t ? `${Math.round(attRow.a / attRow.t * 100)}%` : '—', '')}</div>
+<button type="button" class="hlink" data-go="progress">${report ? 'Report and video of the month ›' : 'See progress ›'}</button></div>` : '';
+  const noteCard = lastNote && PM.see_notes ? `<div class="card hc">${lbl(`Last session · ${formatDate(lastNote.date, { month: 'short', day: 'numeric' })}${lastNote.coach ? ` · Coach ${esc(lastNote.coach)}` : ''}`)}<div style="font-size:15px;line-height:1.5">${lastNote.worked_on ? `Worked on: ${esc(lastNote.worked_on)}.` : ''}${lastNote.homework ? ` Homework: ${esc(lastNote.homework)}.` : ''}</div></div>` : '';
+  const HOME_CSS = `<style>.ph-head{display:flex;align-items:center;gap:14px;margin:0 0 14px}.ph-head h1{margin:0;font:700 26px/1.1 Oswald,sans-serif;text-transform:uppercase}.ph-sub{font-size:14px;color:#a8b6bd;margin-top:3px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.hc{display:flex;flex-direction:column;gap:8px}.hl{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#a8b6bd}.hbig{font:700 30px/1.15 Oswald,sans-serif}.hmid{font:600 22px/1.2 Oswald,sans-serif}
+.hcoach{display:flex;align-items:center;gap:8px;font-size:15px}.hav{width:28px;height:28px;border-radius:50%;background:#2a2340;color:#cdbdf5;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+.h2b{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}.h2b form{display:contents}.hbtn{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid #2a3a44;border-radius:10px;color:#fff;text-decoration:none;font:700 15px Inter,sans-serif;background:none;width:100%;cursor:pointer;text-align:center;padding:0 8px;box-sizing:border-box}.hbtn.ok{border-color:#1f5a3c;color:#4cd28a}.hbtn.pri{background:#60C9E7;border-color:#60C9E7;color:#000}.hbtn.muted{color:#a8b6bd;font-weight:600;font-size:13px}
+.hbook{display:block;text-align:center;background:#60C9E7;color:#000;border-radius:14px;padding:15px;font:700 17px Inter,sans-serif;text-decoration:none;margin:0 0 14px}
+.hbar{height:10px;background:#16202a;border-radius:5px;display:flex;overflow:hidden}.hbar i{display:block;height:100%}.hrow{display:flex;justify-content:space-between;gap:10px;font-size:14px;color:#dfe8eb;padding-top:6px;border-top:1px solid #1b262c}
+.hchip{font-size:12px;font-weight:700;border:1px solid #2a3a44;border-radius:999px;padding:3px 10px;white-space:nowrap}.hchip.ok{color:#4cd28a;border-color:#1f5a3c}.hchip.warn{color:#f2c14e;border-color:#8a6a1c}.hchip.bad{color:#ef7d7d;border-color:#6b2a2a}
+.hlink{background:none;border:0;padding:0;color:#60C9E7;font:600 14px Inter,sans-serif;text-decoration:underline;text-align:left;cursor:pointer;align-self:flex-start}
+.hwork{display:flex;flex-direction:column;gap:4px;width:100%;text-align:left;background:#60C9E7;color:#000;border:0;border-radius:14px;padding:14px 16px;margin:0 0 14px;cursor:pointer;font-family:Inter,sans-serif}.hwork .k{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}.hwork .n{font:700 22px/1.15 Oswald,sans-serif}.hwork .s{font-size:14px;font-weight:600}.hwork .go{align-self:flex-start;background:#000;color:#fff;border-radius:10px;padding:10px 14px;font-weight:700;font-size:14px;margin-top:6px}
+.htiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.htile{border:1px solid #22313a;border-radius:12px;padding:10px 12px}.htile .l{font-size:12px;color:#a8b6bd}.htile .v{font:600 24px Oswald,sans-serif}.htile small{font-size:13px;color:#4cd28a}.htile small.dn{color:#ef7d7d}</style>`;
+  const home = `${HOME_CSS}${planFirst ? `<div class="alert err" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>${member ? "This month isn't paid yet, so booking is paused." : 'Choose a plan or a single session to start booking.'}</span><button class="btn small" data-go="pay">${member ? 'Pay now' : 'See options'}</button></div>` : ''}
+${nextCard}${sessCard}${planCard}${workCard}${progCard}${noteCard}`;
 
   // ---- Training
   const routineCard = !a.online && member && a.routine ? `<div class="card"><h2>Training plan</h2><div>${esc(a.routine).replace(/\n/g, '<br>')}</div>${a.routine_updated ? `<p class="muted" style="font-size:14px;margin-bottom:0">Updated ${formatDate(a.routine_updated, { month: 'long', day: 'numeric' })}</p>` : ''}</div>` : '';
@@ -441,8 +472,8 @@ ${showVideos && n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video
     planHtml = `<style>.paybox{border:1px solid #22313a;border-radius:14px;padding:14px 16px;margin:0 0 12px;background:#0d1417}.paybox .pl{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#a8b6bd;margin-bottom:6px}.paybox .pv{font-family:Oswald,sans-serif;font-size:26px;line-height:1.2}.paybox .pv small{font-family:Inter,sans-serif;font-size:14px;color:#a8b6bd}.paybox .pm{margin:6px 0 0;font-size:14px;color:#dfe8eb}.pv.ok{color:#4cd28a}.pv.warn{color:#f2c14e}.pv.bad{color:#ef7d7d}.chip{display:inline-block;font-size:12px;font-weight:700;border:1px solid #2a3a44;border-radius:999px;padding:3px 10px;white-space:nowrap}.chip.ok{color:#4cd28a;border-color:#1f5a3c}.chip.warn{color:#f2c14e;border-color:#8a6a1c}.chip.bad{color:#ef7d7d;border-color:#6b2a2a}.payhist{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #1b262c;font-size:14px}.payhist:first-of-type{border-top:0}</style>
 ${box('Your plan', `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div class="pv">${a.plan ? `${a.plan} sessions a month` : 'Monthly membership'}</div>${status}</div><p class="pm">${price ? `$${price} a month · ` : ''}prepaid · ${cashMember ? 'cash or Zelle' : 'card'}</p>${a.next_plan && a.next_plan !== a.plan && !ends ? `<p class="pm" style="color:#60C9E7">Changing to ${a.next_plan} a month from ${formatDate(nextP + '-01', { month: 'long', day: 'numeric' })}.</p>` : ''}`)}
 ${monthBox}${nextBox}
-${a.plan_rate && (paid || grace) ? `<form method="post" action="/portal/athletes/${a.id}/extra" style="margin:0 0 12px"><button class="btn ghost" style="width:100%">Add an extra session · $${a.plan_rate}</button></form>` : ''}
-${ends ? '' : `<details class="paybox"><summary style="cursor:pointer;font-weight:700">Change or cancel my plan</summary>
+${a.plan_rate && (paid || grace) && PM.extra ? `<form method="post" action="/portal/athletes/${a.id}/extra" style="margin:0 0 12px"><button class="btn ghost" style="width:100%">Add an extra session · $${a.plan_rate}</button></form>` : ''}
+${ends || !PM.change_plan ? '' : `<details class="paybox"><summary style="cursor:pointer;font-weight:700">Change or cancel my plan</summary>
 <form method="post" action="/portal/athletes/${a.id}/change-plan" style="margin:12px 0 0"><p class="pm" style="margin:0 0 8px">Pick a plan. The change starts on ${formatDate(nextP + '-01', { month: 'long', day: 'numeric' })}.</p><div style="display:grid;gap:8px">${choices}</div></form>
 <form method="post" action="/portal/athletes/${a.id}/cancel-plan" style="margin:14px 0 0" onsubmit="return confirm('Cancel the monthly plan? You keep this month and nothing is charged after it.')"><p class="pm" style="margin:0 0 8px">Cancel any time before the 1st. You keep this month's sessions and nothing is charged after it.</p><button class="btn danger" style="width:100%;margin:0">Cancel my plan</button></form></details>`}
 ${hist.length ? box('Payment history', hist.map((h) => `<div class="payhist"><span>${esc(h.kind === 'plan' ? 'Monthly plan' : kindLabel(h.kind))}<br><small class="muted">${formatDate(h.created_at.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}${h.method ? ` · ${esc({ cash: 'Cash', zelle: 'Zelle', card: 'Card', other: 'Other' }[h.method] || h.method)}` : ''}</small></span><b style="color:#4cd28a">$${(h.amount / 100).toFixed(2).replace(/\.00$/, '')}</b></div>`).join('')) : ''}`;
@@ -464,16 +495,16 @@ ${hist.length ? box('Payment history', hist.map((h) => `<div class="payhist"><sp
   const sec = (id, html) => (html ? `<div id="sec-${id}">${html}</div>` : '');
   const resched = !onlineOnly && rs.waiting > 0 ? sec('reschedule', rs.html) : '';
   const homeHtml = resched + (home.trim() || (resched ? '' : '<div class="card"><p class="muted" style="margin:0">Nothing here yet.</p></div>'));
-  const progressHtml = (await progressTab(db, a, { report, perf })) + sec('compare', await parentCompare(db, a)) + sec('data', dataTab);
-  const workout = member && !a.online ? await parentWorkout(db, a) : '';
-  const trainingHtml = [sec('workout', workout), sec('notes', notesTab), sec('videos', videosTab), sec('training', training)].join('');
-  return UI_CSS + hero + tabsShell(`a${a.id}`, [
+  const progressHtml = shareTop + (await progressTab(db, a, { report, perf })) + sec('report', PM.see_report ? reportTab : '') + sec('compare', await parentCompare(db, a)) + sec('data', PM.see_tests ? dataTab : '');
+  const workout = member && !a.online && PM.see_routine ? await parentWorkout(db, a) : '';
+  const trainingHtml = [sec('workout', workout), sec('notes', PM.see_notes ? notesTab : ''), sec('videos', videosTab), sec('training', training)].join('');
+  return UI_CSS + `<style>.ph-head h1{margin:0;font:700 26px/1.1 Oswald,sans-serif;text-transform:uppercase}.ph-head{display:flex;align-items:center;gap:14px;margin:0 0 14px}.ph-sub{font-size:14px;color:#a8b6bd;margin-top:3px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}</style>` + hero + tabsShell(`a${a.id}`, [
     { id: 'home', label: 'Home', html: homeHtml, dot: rs.waiting > 0 && !onlineOnly },
-    { id: 'report', label: 'Report', html: reportTab },
-    { id: 'progress', label: 'Progress', html: progressHtml },
+    ...(onlineOnly ? [] : [{ id: 'book', label: 'Book', href: `/portal/schedule?a=${a.id}` }]),
     { id: 'train', label: a.online ? 'Online' : 'Plan', html: trainingHtml },
     { id: 'pay', label: member ? 'Pay' : 'Plans', html: planTab, dot: planFirst },
-  ], planFirst ? 'pay' : 'home') + UI_JS;
+    { id: 'progress', label: 'Progress', html: progressHtml },
+  ], planFirst ? 'pay' : 'home', planFirst, true) + UI_JS;
 }
 
 const CONFIRM_HOURS = 72; // the Confirm button shows 3 days before the session
@@ -539,7 +570,7 @@ async function schedulePage(db, user, athleteId, w, flash, error) {
     : bal.isMember ? `<div class="alert">All of ${esc(a.name.split(' ')[0])}'s sessions this month are booked. Need one more? <a href="/portal/athletes/${a.id}">Add an extra session</a>.</div>`
     : `<div class="alert">${esc(a.name)} has no sessions to book right now. <a href="/portal/athletes/${a.id}">Choose a plan or a single session</a> to book a time.</div>`;
 
-  return page({ title: 'Schedule', user, tabs: TABS, active: '/portal/schedule', flash, error, body: `
+  return page({ title: 'Schedule', user, tabs: TABS, active: '/portal/schedule', flash, error, body: `${athleteId ? UI_CSS + bottomNav(athleteId, 'book') : ''}
 <h1>Schedule</h1>
 ${await upcomingCard(db, user, 50, false)}
 <h2 style="margin-top:28px">Open times</h2>
@@ -555,6 +586,7 @@ async function bookSlot(db, a, f) {
   const date = String(f.get('date') || ''), hour = parseInt(f.get('hour'), 10);
   const back = `/portal/schedule?a=${a.id}&w=${Math.max(0, Math.min(4, +(f.get('w') || 0)))}`;
   const fail = (m) => redirect(`${back}&err=` + encodeURIComponent(m));
+  if (!perms(a).book_online) return fail('Online booking is off for this athlete. Text us at (786) 580-8385 to book.');
   const today = nowLocal().date;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !hoursFor(date).includes(hour)) return fail('That time is not available.');
   if (date > addDays(today, BOOK_DAYS_AHEAD) || hoursUntil(date, hour) <= 0) return fail('That time is not available.');

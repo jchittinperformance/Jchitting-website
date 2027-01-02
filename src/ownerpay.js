@@ -44,10 +44,11 @@ ${a.cancel_at ? '' : `<div class="op-r"><span>Next payment</span><b>${mname(s.ne
 export async function ownerPayTab(db, a, bal, openPay) {
   const s = state(a);
   const pays = await all(db, 'SELECT kind, amount, method, created_at FROM payments WHERE athlete_id = ? ORDER BY created_at DESC LIMIT 60', a.id);
+  // (reminder_log read below is skipped while reminders are off)
   const remOn = (await getSetting(db, 'pay_reminders')) === 'on';
   const KINDS = { week: '7 days before', first: 'the 1st', last: 'the 4th' };
   let sent = [];
-  try { sent = await all(db, 'SELECT period, kind, sent_at FROM reminder_log WHERE athlete_id = ? ORDER BY sent_at DESC LIMIT 6', a.id); } catch { sent = []; }
+  if (remOn) { try { sent = await all(db, 'SELECT period, kind, sent_at FROM reminder_log WHERE athlete_id = ? ORDER BY sent_at DESC LIMIT 6', a.id); } catch { sent = []; } }
   // Month by month: the last 6 months of the plan
   const months = []; let p = s.per;
   const since = String(a.created_at || '').slice(0, 7);

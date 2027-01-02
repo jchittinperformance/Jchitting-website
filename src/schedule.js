@@ -120,7 +120,8 @@ export const PAY_BY_DAY = 5;
 export function inGrace(a, now = nowLocal()) {
   if (!a || a.status !== 'Active Member' || a.stripe_subscription_id || !a.plan || a.cancel_at) return false;
   const period = periodOf(now.date);
-  return now.day <= PAY_BY_DAY && a.period === prevOf(period);
+  let by = PAY_BY_DAY; try { const g = JSON.parse(a.perms || '{}').grace; if (g != null) by = +g; } catch { /* default */ }
+  return now.day <= by && a.period === prevOf(period);
 }
 // How many sessions an athlete can still book this month
 export async function sessionBalance(db, athlete) {

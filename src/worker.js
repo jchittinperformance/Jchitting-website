@@ -10,6 +10,7 @@ import { handleCoach, calendarFeed, tvScreen } from './coach.js';
 import { handleWebhook } from './payments.js';
 import { setMail } from './mail.js';
 import { runReminders } from './reminders.js';
+import { streamDrillVideo } from './routines.js';
 import { timedDB, logPerf } from './perf.js';
 import { langOf, langCookie, translateHtml, langSwitch } from './i18n.js';
 
@@ -76,6 +77,8 @@ const app = {
       }
 
       const user = await currentUser(env.DB, request);
+      const dvm = p.match(/^\/portal\/drills\/(\d+)\/video$/);
+      if (dvm) return user ? streamDrillVideo(env, env.DB, request, +dvm[1]) : new Response('Log in to watch', { status: 401 });
       const vm = p.match(/^\/portal\/videos\/(\d+)$/);
       if (vm) return user ? streamVideo(env, env.DB, request, +vm[1], user, !!user.is_coach) : new Response('Log in to watch', { status: 401 });
       const phm = p.match(/^\/portal\/athletes\/(\d+)\/photo(\/delete)?$/);

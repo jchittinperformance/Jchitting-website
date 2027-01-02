@@ -1,3 +1,4 @@
+import { sessionRoutine, routineSteps } from './routines.js';
 import { avatar } from './photos.js';
 // Weekly plan for every athlete (moved in from the JC Daily Plan app).
 // One plan per athlete per month (stored as that month's 1st day in the week column). If a month has no plan yet, the last one carries forward.
@@ -119,7 +120,7 @@ export async function parentPlanCard(db, a) {
   return `<div class="card" style="border-top:4px solid #60C9E7"><div class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:1px">${esc(p.current ? 'This month' : p.label)}</div>
 ${p.cue ? `<div style="font:700 26px/1.15 Oswald,sans-serif;color:#60C9E7;margin:6px 0 10px">${esc(p.cue)}</div>` : ''}
 ${p.goal ? `<p style="margin:0 0 6px"><b>Goal:</b> ${esc(p.goal)}</p>` : ''}${p.execution ? `<p style="margin:0 0 10px" class="muted">${esc(p.execution)}</p>` : ''}
-${p.steps.length ? `<ol style="margin:6px 0 0;padding-left:22px">${p.steps.map((s) => `<li style="margin:4px 0"><b>${esc(fixStation(s.k))}</b> · ${esc(s.v)}</li>`).join('')}</ol>` : ''}</div>`;
+${p.steps.length && !p.routine_id ? `<ol style="margin:6px 0 0;padding-left:22px">${p.steps.map((s) => `<li style="margin:4px 0"><b>${esc(fixStation(s.k))}</b> · ${esc(s.v)}</li>`).join('')}</ol>` : ''}</div>`;
 }
 
 // ---------- Screen: everyone booked this hour, with their plan (for the facility TV / iPad)
@@ -128,8 +129,13 @@ export async function screenPage(db, date, hour, tv = '') { // tv: the private T
   const base = tv || '/coach/screen';
   const H = hoursFor(date);
   if (!H.includes(hour)) hour = H.find((h) => h >= nowLocal().hour) ?? H[0];
-  const rows = hour == null ? [] : await all(db, "SELECT a.* FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.hour = ? AND b.status IN ('booked','attended') ORDER BY a.name", date, hour);
-  const plans = await Promise.all(rows.map((a) => planFor(db, a, date)));
+  const rows = hour == null ? [] : await all(db, "SELECT a.*, b.routine_id AS b_routine FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.hour = ? AND b.status IN ('booked','attended') ORDER BY a.name", date, hour);
+  const plans = await Promise.all(rows.map(async (a) => {
+    const p = await planFor(db, a, date);
+    const r = await sessionRoutine(db, a.id, date, { routine_id: a.b_routine });
+    if (!r || !r.items.length) return p;
+    return { ...(p || {}), steps: routineSteps(r.items), goal: (p && p.goal) || r.fixes || '', cue: (p && p.cue) || r.name };
+  }));
   const i = H.indexOf(hour), prev = H[i - 1], next = H[i + 1];
   const card = (a, p) => `<div class="sc-card"><div class="sc-name" style="display:flex;align-items:center;gap:14px">${avatar(tv ? { ...a, photo_key: null, photo_at: null } : a, 72)}<span>${esc(a.name)}</span></div>${p ? `${p.cue ? `<div class="sc-cue">${esc(p.cue)}</div>` : ''}${p.goal ? `<div class="sc-goal">${esc(p.goal)}</div>` : ''}<ol class="sc-steps">${p.steps.map((s) => `<li><b>${esc(fixStation(s.k))}</b><span>${esc(s.v)}</span></li>`).join('')}</ol>` : '<div class="sc-none">Needs plan</div>'}</div>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Screen · ${hour == null ? 'Closed' : formatHour(hour)}</title><meta http-equiv="refresh" content="60">

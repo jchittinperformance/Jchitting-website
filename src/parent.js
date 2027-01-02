@@ -16,6 +16,8 @@ import { PERF_START, hasReport, hasPerf, reportUpsell, perfUpsell, addonStatus, 
 import { logsSection } from './online.js';
 import { groupFor, rate } from './benchmarks.js';
 import { emailOwner, who, kindLabel } from './mail.js';
+import { parentWorkout, saveDrillCheck } from './routines.js';
+import { parentCompare } from './ranking.js';
 import { homeSpotCard, spotPage, saveSpots, bookHomeSpots, dropHomeSpots, manageBookingBody, moveBooking, cancelWithReason, rescheduleTab, joinWaitlist, leaveWaitlist, openedForParent, slotOpened, spotsOf, spotsText, prevPeriod, nextPeriod } from './spots.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
 import { avatar, photoScript, photoRemove } from './photos.js';
@@ -133,7 +135,7 @@ export async function handleParent(request, env, url, user) {
     return addAthletePage(user, null, msg);
   }
 
-  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan|change-plan|online-blueprint|online-pro|online-track|online-cancel|video|message|log|cash|addon-report|addon-perf|addon-report-cancel|spot|waitlist|waitlist-leave))?$/);
+  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan|change-plan|drill|online-blueprint|online-pro|online-track|online-cancel|video|message|log|cash|addon-report|addon-perf|addon-report-cancel|spot|waitlist|waitlist-leave))?$/);
   if (m) {
     const athlete = await one(db, 'SELECT * FROM athletes WHERE id = ? AND parent_id = ?', +m[1], user.id);
     if (!athlete) return redirect('/portal?err=' + encodeURIComponent('Athlete not found.'));
@@ -162,6 +164,7 @@ export async function handleParent(request, env, url, user) {
       if (action === 'single') return startOneTimeCheckout(env, url, user, athlete, 'single');
       if (action === 'cancel-plan') return cancelPlan(env, athlete);
       if (action === 'change-plan') return changePlan(env, athlete, await request.formData());
+      if (action === 'drill') return saveDrillCheck(env.DB, athlete, await request.formData());
     } catch (e) {
       return redirect(`/portal/athletes/${athlete.id}?err=` + encodeURIComponent(e.message));
     }
@@ -461,13 +464,14 @@ ${hist.length ? box('Payment history', hist.map((h) => `<div class="payhist"><sp
   const sec = (id, html) => (html ? `<div id="sec-${id}">${html}</div>` : '');
   const resched = !onlineOnly && rs.waiting > 0 ? sec('reschedule', rs.html) : '';
   const homeHtml = resched + (home.trim() || (resched ? '' : '<div class="card"><p class="muted" style="margin:0">Nothing here yet.</p></div>'));
-  const progressHtml = (await progressTab(db, a, { report, perf })) + sec('data', dataTab);
-  const trainingHtml = [sec('notes', notesTab), sec('videos', videosTab), sec('training', training)].join('');
+  const progressHtml = (await progressTab(db, a, { report, perf })) + sec('compare', await parentCompare(db, a)) + sec('data', dataTab);
+  const workout = member && !a.online ? await parentWorkout(db, a) : '';
+  const trainingHtml = [sec('workout', workout), sec('notes', notesTab), sec('videos', videosTab), sec('training', training)].join('');
   return UI_CSS + hero + tabsShell(`a${a.id}`, [
     { id: 'home', label: 'Home', html: homeHtml, dot: rs.waiting > 0 && !onlineOnly },
     { id: 'report', label: 'Report', html: reportTab },
     { id: 'progress', label: 'Progress', html: progressHtml },
-    { id: 'train', label: a.online ? 'Online' : 'Training', html: trainingHtml },
+    { id: 'train', label: a.online ? 'Online' : 'Plan', html: trainingHtml },
     { id: 'pay', label: member ? 'Pay' : 'Plans', html: planTab, dot: planFirst },
   ], planFirst ? 'pay' : 'home') + UI_JS;
 }

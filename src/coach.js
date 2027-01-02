@@ -2,6 +2,8 @@
 import { hcWidget, handleHC } from './hitcoach.js';
 import { remindersCard, saveReminders } from './reminders.js';
 import { ownerPayTab, ownerPlanBox, OWNERPAY_CSS } from './ownerpay.js';
+import { rankingPage, compareSettingsCard, saveCompareDefault, comparePlayerCard, savePlayerCompare } from './ranking.js';
+import { drillsPage, drillForm, saveDrill, importDrillNames, uploadDrillVideo, routinesPage, saveRoutine, assignPage, saveAssign, playerRoutineCard, saveMonthRoutine, saveSessionRoutines, routineNames } from './routines.js';
 import { testEmail } from './mail.js';
 import { forgetLogins } from './auth.js';
 import { auditStart, changeLogCard } from './audit.js';
@@ -27,12 +29,12 @@ import { coachToolsAction, todayLists } from './coaching.js';
 import { coachSections, COACH_UI_CSS, ES_NOTE } from './coachui.js';
 import { UI_CSS, UI_JS, tabsShell } from './parentui.js';
 import { coachAddonPills } from './addons.js';
-import { quickNotePage, saveQuickNote, testDayPage, saveTestDay, gradesPage, saveGrades, quickSettingsCard, saveQuickSettings, templatePicker } from './quick.js';
+import { quickNotePage, saveQuickNote, testDayPage, saveTestDay, gradesPage, saveGrades, quickSettingsCard, saveQuickSettings, templatePicker, getLists } from './quick.js';
 import { sampleCard, addSamples, deleteSamples } from './sample.js';
 import { coachOnlineCard, coachOnlineAction, coachOnlinePage, onlineCounts, onlinePill } from './online.js';
 import { nowLocal, currentPeriod, addDays, hoursFor, formatHour, formatDate, sessionBalance, CAPACITY, TZ, mondayOf, hoursSummary, blockedMap } from './schedule.js';
 
-const COACH_TABS = [['/coach', 'Today'], ['/coach/schedule', 'Schedule'], ['/coach/athletes', 'Athletes'], ['/coach/online', 'Online'], ['/coach/settings', 'Settings']];
+const COACH_TABS = [['/coach', 'Today'], ['/coach/schedule', 'Schedule'], ['/coach/athletes', 'Athletes'], ['/coach/routines', 'Routines'], ['/coach/ranking', 'Ranking'], ['/coach/online', 'Online'], ['/coach/settings', 'Settings']];
 const OWNER_TABS = [['/coach/business', 'Business'], ...COACH_TABS];
 const STATUSES = ['Active Member', 'Session by Session', 'Inactive'];
 
@@ -107,6 +109,12 @@ async function handleCoachInner(request, env, url, user) {
   const vu = path.match(/^\/coach\/athletes\/(\d+)\/videos$/);
   if (vu && method === 'PUT') return uploadVideo(env, db, request, +vu[1], user.name || 'Coach');
   if (path === '/coach/todo' && method === 'GET') return todoPage(db, P, isOwner);
+  if (path === '/coach/drills' && method === 'GET') return P({ title: 'Drills', active: '/coach/routines', body: await drillsPage(db, q) });
+  { const dm = path.match(/^\/coach\/drills\/(new|\d+)$/); if (dm && method === 'GET') { const body = await drillForm(db, dm[1] === 'new' ? 0 : +dm[1], env); return body ? P({ title: 'Drill', active: '/coach/routines', body }) : redirect('/coach/drills'); } }
+  { const dv = path.match(/^\/coach\/drills\/(\d+)\/video$/); if (dv && method === 'PUT') return uploadDrillVideo(env, db, request, +dv[1]); }
+  if (path === '/coach/ranking' && method === 'GET') return P({ title: 'Ranking', active: '/coach/ranking', body: await rankingPage(db, q) });
+  if (path === '/coach/routines' && method === 'GET') return P({ title: 'Routines', active: '/coach/routines', body: await routinesPage(db, q) });
+  if (path === '/coach/assign' && method === 'GET') return P({ title: 'Assign routines', active: '/coach/routines', body: await assignPage(db, q) });
   if (path === '/coach/screen' && method === 'GET') return new Response(await screenPage(db, /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') || '') ? q.get('date') : nowLocal().date, q.get('h') ? +q.get('h') : nowLocal().hour), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
   if (path === '/coach/settings' && method === 'GET') return settings(db, P, url, user, isOwner, owners, env);
 
@@ -160,6 +168,15 @@ async function handleCoachInner(request, env, url, user) {
     if (path === '/coach/grades') return saveGrades(db, user, f);
     if (path === '/coach/settings/quick') return isOwner ? saveQuickSettings(db, f) : redirect('/coach?err=' + encodeURIComponent('Only JC can do that.'));
     if (path === '/coach/settings/reminders') return isOwner ? saveReminders(db, f) : redirect('/coach?err=' + encodeURIComponent('Only JC can do that.'));
+    if (path === '/coach/drills/save') return saveDrill(db, f, user.name || 'Coach');
+    if (path === '/coach/drills/import') return importDrillNames(db, (await getLists(db)).drills);
+    { const da = path.match(/^\/coach\/drills\/(\d+)\/archive$/); if (da) { await run(db, "UPDATE drills SET archived = 1 WHERE id = ?", +da[1]); await run(db, 'DELETE FROM routine_items WHERE drill_id = ?', +da[1]); return redirect('/coach/drills?msg=' + encodeURIComponent('Drill removed.')); } }
+    if (path === '/coach/routines/save') return saveRoutine(db, f, user.name || 'Coach');
+    { const rd = path.match(/^\/coach\/routines\/(\d+)\/(duplicate|archive)$/); if (rd) { if (rd[2] === 'duplicate') return saveRoutine(db, f, user.name || 'Coach', 1); await run(db, 'UPDATE routines SET archived = 1 WHERE id = ?', +rd[1]); await run(db, 'UPDATE week_plans SET routine_id = NULL WHERE routine_id = ?', +rd[1]); await run(db, 'UPDATE bookings SET routine_id = NULL WHERE routine_id = ?', +rd[1]); return redirect('/coach/routines?msg=' + encodeURIComponent('Routine removed.')); } }
+    if (path === '/coach/assign/save') return saveAssign(db, f);
+    if (path === '/coach/settings/compare') return isOwner ? saveCompareDefault(db, f) : redirect('/coach?err=' + encodeURIComponent('Only JC can do that.'));
+    { const cm = path.match(/^\/coach\/athletes\/(\d+)\/compare$/); if (cm) { if (!isOwner) return redirect('/coach?err=' + encodeURIComponent('Only JC can do that.')); const ath = await one(db, 'SELECT * FROM athletes WHERE id = ?', +cm[1]); return ath ? savePlayerCompare(db, ath, f) : redirect('/coach/athletes'); } }
+    { const mr = path.match(/^\/coach\/athletes\/(\d+)\/(month-routine|session-routines)$/); if (mr) { const ath = await one(db, 'SELECT * FROM athletes WHERE id = ?', +mr[1]); if (!ath) return redirect('/coach/athletes'); return mr[2] === 'month-routine' ? saveMonthRoutine(db, ath, f, user.name || 'Coach') : saveSessionRoutines(db, ath, f); } }
     const tool = await coachToolsAction(db, user, path, f, isOwner);
     if (tool) return tool;
     const online = await coachOnlineAction(db, user, path, f);
@@ -289,7 +306,7 @@ async function handleCoachInner(request, env, url, user) {
 async function dayList(db, P, date, isOwner) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) date = nowLocal().date;
   const [rows, closures] = await Promise.all([
-    all(db, `SELECT b.id, b.hour, b.status, b.source, b.confirmed_at, b.confirmed_by, b.athlete_id, a.name, a.age, a.level, a.status AS mstatus, a.plan, a.online,
+    all(db, `SELECT b.id, b.hour, b.status, b.source, b.routine_id, b.confirmed_at, b.confirmed_by, b.athlete_id, a.name, a.age, a.level, a.status AS mstatus, a.plan, a.online,
       COALESCE(u.name, '') AS parent, COALESCE(u.phone, a.phone) AS phone,
       (SELECT COUNT(*) FROM bookings x WHERE x.athlete_id = b.athlete_id AND x.status = 'attended' AND x.date < b.date) AS before,
       (SELECT COUNT(*) FROM bookings x WHERE x.athlete_id = b.athlete_id AND x.period = b.period AND x.status IN ('booked','attended','no_show','late_cancel') AND (x.date < b.date OR (x.date = b.date AND x.hour <= b.hour))) AS nth,
@@ -326,10 +343,11 @@ async function dayList(db, P, date, isOwner) {
     if (r.open_flags && isOwner) t.push(tag(`${r.open_flags} flag${r.open_flags > 1 ? 's' : ''}`, 'bad', A));
     return t.join('');
   };
+  const RN = await routineNames(db, rows.map((r) => ({ id: r.id, routine_id: r.routine_id, athlete_id: r.athlete_id, date })));
   const kind = (r) => r.source === 'extra' ? 'Extra' : r.mstatus === 'Active Member' && r.plan ? `${r.nth} of ${r.plan}` : r.mstatus === 'Session by Session' ? 'Single' : '';
   const askText = (r) => `Hi ${String(r.parent || '').split(' ')[0]}, this is JC Hitting Performance. Can you confirm ${String(r.name).split(' ')[0]}'s session on ${formatDate(date, { weekday: 'long', month: 'short', day: 'numeric' })} at ${formatHour(r.hour)}? You can tap Confirm in the portal or reply here. Thank you! ⚾`;
   const confirmActions = (r) => r.status !== 'booked' || r.confirmed_at || isPast(r) ? '' : `<form class="inline" method="post" action="/coach/bookings/${r.id}/confirm"><button class="dl-tag dl-btn">Confirm</button></form>${isOwner && r.phone ? `<a class="dl-tag dl-btn" href="sms:${esc(String(r.phone).replace(/[^\d+]/g, ''))}?&body=${encodeURIComponent(askText(r))}">Text</a>` : ''}`;
-  const row = (r) => `<div class="dl-row"><div class="dl-main"><a href="/coach/athletes/${r.athlete_id}"><b>${esc(r.name)}</b></a> ${pill(r)}<div class="dl-sub">${[r.age ? `${r.age} yrs` : '', esc(r.level || ''), kind(r)].filter(Boolean).join(' · ')}${isOwner && (r.parent || r.phone) ? ` · ${esc(r.parent)}${r.phone ? ` <a href="tel:${esc(String(r.phone).replace(/[^\d+]/g, ''))}">${esc(r.phone)}</a>` : ''}` : ''}</div>${r.last_focus ? `<div class="dl-last">Last time: ${esc(String(r.last_focus).slice(0, 120))}</div>` : ''}</div><div class="dl-tags">${tags(r)}${confirmActions(r)}</div></div>`;
+  const row = (r) => `<div class="dl-row"><div class="dl-main"><a href="/coach/athletes/${r.athlete_id}"><b>${esc(r.name)}</b></a> ${pill(r)}<div class="dl-sub">${[r.age ? `${r.age} yrs` : '', esc(r.level || ''), kind(r)].filter(Boolean).join(' · ')}${RN[r.id] ? `<br><span style="color:#60C9E7">Routine: ${esc(RN[r.id])}</span>` : ''}${isOwner && (r.parent || r.phone) ? ` · ${esc(r.parent)}${r.phone ? ` <a href="tel:${esc(String(r.phone).replace(/[^\d+]/g, ''))}">${esc(r.phone)}</a>` : ''}` : ''}</div>${r.last_focus ? `<div class="dl-last">Last time: ${esc(String(r.last_focus).slice(0, 120))}</div>` : ''}</div><div class="dl-tags">${tags(r)}${confirmActions(r)}</div></div>`;
   const blocks = (allDay || !hrs.length) ? `<div class="card"><p class="muted" style="margin:0">Closed${allDay && allDay.reason ? `: ${esc(allDay.reason)}` : ''}.</p></div>`
     : hrs.map((h) => { const list = byHour[h] || []; const closed = closures.find((c) => c.hour === h && c.spots == null); return `<div class="dl-hour"><div class="dl-h"><b>${formatHour(h)}</b><span>${closed ? 'Closed' : `${list.length} / ${CAPACITY}`}</span></div>${list.length ? list.map(row).join('') : `<div class="dl-empty">${closed ? '' : 'Open'}</div>`}</div>`; }).join('');
   const prev = addDays(date, -1), next = addDays(date, 1), today = nowLocal().date;
@@ -455,7 +473,7 @@ ${notes[0] ? `<button class="jump" data-go="notes"><div><b>Last note · ${format
 <div class="card"><h2>Notes</h2>${notesList}</div>
 <details class="card"><summary style="cursor:pointer;font-weight:600">Session history (${bookings.length})</summary><div class="scroll"><table><tbody>${bookings.map((b) => `<tr><td>${formatDate(b.date)}</td><td>${formatHour(b.hour)}</td><td>${esc(b.status.replace('_', ' '))}</td><td class="muted">${esc(b.source)}</td></tr>`).join('') || '<tr><td class="muted">No sessions yet.</td></tr>'}</tbody></table></div></details>`;
 
-  const planTab = `${a.online ? '' : `${await planEditor(db, a)}<details class="card"><summary style="cursor:pointer;font-weight:600">Monthly notes (old plan box)</summary><p class="muted" style="font-size:14px">Pick a template, adjust, save. The family sees it on their portal.${a.status === 'Active Member' ? '' : ' Pay-as-you-go athletes don\'t see it.'}</p>
+  const planTab = `${a.online ? '' : `${await playerRoutineCard(db, a)}${await planEditor(db, a)}<details class="card"><summary style="cursor:pointer;font-weight:600">Monthly notes (old plan box)</summary><p class="muted" style="font-size:14px">Pick a template, adjust, save. The family sees it on their portal.${a.status === 'Active Member' ? '' : ' Pay-as-you-go athletes don\'t see it.'}</p>
 <form method="post" action="/coach/athletes/${a.id}/routine">${await templatePicker(db)}<label>Plan</label><textarea name="routine" rows="8" placeholder="This month's focus, drills, reps…">${esc(a.routine || '')}</textarea><div style="margin-top:10px"><button class="btn small">Save training plan</button></div></form>${a.routine_updated ? `<p class="muted" style="font-size:13px;margin-bottom:0">Updated ${formatDate(a.routine_updated)}</p>` : ''}</details>`}${S.bpHtml}`;
 
   const account = isOwner ? `${a.parent_id ? `<div class="card"><h2>Parent</h2><div class="sumrow"><b>${esc(a.parent)}</b><span><a href="sms:${esc(a.contact_phone)}">Text</a> · <a href="tel:${esc(a.contact_phone)}">Call</a></span></div><div class="sumrow"><span class="muted">${esc(a.contact_phone)}</span><a href="mailto:${esc(a.email)}">${esc(a.email)}</a></div>${a.heard_from ? `<p class="muted" style="font-size:13px;margin:8px 0 0">Heard about us: ${esc(a.heard_from)}${a.dob ? ` · Born ${esc(a.dob)}` : ''}</p>` : ''}</div>` : `<div class="card"><h2>Family</h2><p class="muted" style="margin:0">No portal account yet. ${a.contact_phone ? `<a href="sms:${esc(a.contact_phone)}">Text</a> · <a href="tel:${esc(a.contact_phone)}">Call</a> ${esc(a.contact_phone)}` : 'Add a phone below.'}</p></div>`}
@@ -463,7 +481,7 @@ ${crmCard(a, `/coach/athletes/${a.id}`)}
 <details class="card" style="border-color:#4a1f1f"><summary style="cursor:pointer;color:#e57373;font-weight:600">Delete athlete</summary>
 <p class="muted" style="font-size:14px">For spam or test sign-ups. Deletes ${esc(a.name)} and all their sessions, notes and videos${a.parent_id ? ', and the parent account if it has no other athletes' : ''}. This can't be undone. Athletes with payment history can't be deleted; set them to Inactive instead.</p>
 <form method="post" action="/coach/athletes/${a.id}/delete" onsubmit="return confirm('Delete this athlete for good? This cannot be undone.')"><label>Type DELETE to confirm</label><input name="confirm" autocomplete="off" placeholder="DELETE" style="max-width:200px"><div style="margin-top:10px"><button class="btn small" style="background:#b3261e;border-color:#b3261e;color:#fff">Delete for good</button></div></form></details>
-<div class="card"><h2>Plan &amp; status</h2><div class="sumrow"><span>${a.plan ? `${a.plan} sessions / month${a.cancel_at ? ` · ends ${esc(a.cancel_at)}` : ''}` : 'No plan'}</span><span class="muted">${bal.total} left to book</span></div>
+${comparePlayerCard(a)}<div class="card"><h2>Plan &amp; status</h2><div class="sumrow"><span>${a.plan ? `${a.plan} sessions / month${a.cancel_at ? ` · ends ${esc(a.cancel_at)}` : ''}` : 'No plan'}</span><span class="muted">${bal.total} left to book</span></div>
 <div class="sumrow"><span>Home spot</span><span>${(await spotsOf(db, a.id)).length ? esc(spotsText(await spotsOf(db, a.id))) : '<span class="muted">None yet</span>'} · <a href="/coach/athletes/${a.id}/spot">${(await spotsOf(db, a.id)).length ? 'Change' : 'Set'}</a></span></div>
 <form method="post" action="/coach/athletes/${a.id}/credit" onsubmit="return confirm('Add 1 single session (paid in cash)?')" style="margin:10px 0"><button class="btn small ghost">+1 session (paid in person)</button></form>
 <form method="post" action="/coach/athletes/${a.id}/status" class="row"><select name="status" style="flex:1">${STATUSES.map((s) => `<option ${s === a.status ? 'selected' : ''}>${s}</option>`).join('')}</select><button class="btn small">Save</button></form>
@@ -627,7 +645,7 @@ ${isOwner ? `<div class="card"><h2>Coaches</h2><p class="muted" style="font-size
 <div style="display:flex;flex-direction:column;gap:8px;margin:12px 0">${coaches.map((c) => `<div class="row" style="justify-content:space-between;align-items:center;border-bottom:1px solid #1e242b;padding:8px 0"><span>${esc(c.name)} · <span class="muted">${esc(c.email)}</span>${owners.includes(c.email) ? ' <span class="muted">(owner)</span>' : ''}</span>${isOwner && !owners.includes(c.email) ? `<form method="post" action="/coach/settings/remove-coach" onsubmit="return confirm('Remove coach access for ${esc(c.email)}?')"><input type="hidden" name="email" value="${esc(c.email)}"><button class="btn small ghost">Remove</button></form>` : ''}</div>`).join('')}</div>
 ${isOwner ? `<h3>Add a coach</h3><form method="post" action="/coach/settings/coach"><div class="row"><input name="name" placeholder="Coach name" style="flex:1;min-width:160px"><input name="email" type="email" placeholder="coach@email.com" style="flex:1;min-width:200px" required><button class="btn small">Add coach</button></div></form>
 <p class="muted" style="font-size:14px">You'll get a temporary password to send them. They log in at jchitting.com/portal/coach.</p>` : ''}</div>
-${hoursCard()}${await quickSettingsCard(db)}${isOwner ? await remindersCard(db, env) : ''}${isOwner ? `<div id="tv">${await tvCard(db, url.origin)}</div>` : ''}${isOwner ? await sampleCard(db) : ''}
+${hoursCard()}${await quickSettingsCard(db)}${isOwner ? await remindersCard(db, env) : ''}${isOwner ? await compareSettingsCard(db) : ''}${isOwner ? `<div id="tv">${await tvCard(db, url.origin)}</div>` : ''}${isOwner ? await sampleCard(db) : ''}
 <div class="card"><h2>Reset a password</h2><form method="post" action="/coach/settings/reset" class="row"><input name="email" type="email" placeholder="parent@email.com" style="flex:1;min-width:200px" required><button class="btn small">Reset</button></form></div>` : ''}
 ${isOwner ? `<div class="card"><h2>Import from the Daily Plan</h2><p class="muted" style="font-size:14px">Send the Backup .zip (or database.json) from the JC Daily Plan app. Plans and drills are added; nothing already here is replaced.</p><form method="post" action="/coach/import-plan" enctype="multipart/form-data"><input type="file" name="file" accept=".zip,.json" required><div style="margin-top:10px"><button class="btn small">Import</button></div></form></div>` : ''}${isOwner ? await changeLogCard(db) : ''}${isOwner ? await speedCard(db) : ''}` });
 }

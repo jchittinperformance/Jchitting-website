@@ -59,7 +59,7 @@ export async function runAlerts(db, now = nowLocal()) {
     ["SELECT b.hour, b.coach, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended') AND b.hour <= ? AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.athlete_id = b.athlete_id AND n.date = b.date)", today, now.hour - 1],
   ]);
   const out = [];
-  for (const b of tmr) out.push(row(b.parent_id, { kind: 'tomorrow', title: 'Session tomorrow', body: `${b.name.split(' ')[0]} · ${when(tomorrow, b.hour)}${b.coach ? ` · with Coach ${b.coach}` : ''}`, label: 'See sessions', url: `/portal?a=${b.aid}#pay`, key: `tmr-${b.id}-${tomorrow}-${b.hour}` }));
+  for (const b of tmr) out.push(row(b.parent_id, { kind: 'tomorrow', title: 'Session tomorrow', body: `${b.name.split(' ')[0]} · ${when(tomorrow, b.hour)}`, label: 'See sessions', url: `/portal?a=${b.aid}#pay`, key: `tmr-${b.id}-${tomorrow}-${b.hour}` }));
   for (const w of wk) {
     const slots = String(w.slots || '').split(',').filter(Boolean).sort().map((s) => { const [d, h] = s.split('|'); return `${formatDate(d, { weekday: 'short' })} ${formatHour(+h)}`; }).join(' · ');
     out.push(row(w.parent_id, { kind: 'confirm', title: dow === 1 ? 'Last call: confirm this week' : 'Confirm next week', body: `${w.name.split(' ')[0]} · ${slots} · closes Monday 10 AM`, label: w.n > 1 ? `Confirm ${w.n === 2 ? 'both' : 'all ' + w.n}` : 'Confirm', url: `/portal?a=${w.aid}#pay`, key: `wk-${mon}-${dow}-${w.aid}` }));

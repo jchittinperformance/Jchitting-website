@@ -161,17 +161,17 @@ export async function handleParent(request, env, url, user) {
         return redirect(`/portal/schedule?a=${athlete.id}&w=${w}&msg=` + encodeURIComponent(action === 'waitlist' ? `On the waitlist for ${formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(h)}. We'll let you know if a spot opens.` : 'Removed from the waitlist.'));
       }
       if (method !== 'POST') return redirect(`/portal/athletes/${athlete.id}`);
-      if (action === 'cash') return parentCashRequest(db, athlete, await request.formData());
-      if (action.startsWith('addon-')) return addonAction(env, url, user, athlete, action, (kind) => addonCheckout(env, url, user, athlete, kind));
-      if (/^(online-|video$|message$|log$)/.test(action)) return parentOnlineAction(env, url, user, athlete, action, await request.formData());
-      if (action === 'plan') return startPlanCheckout(env, url, user, athlete, +(await request.formData()).get('plan'));
-      if (action === 'extra') { if (!perms(athlete).extra) throw new Error('Extra sessions are off for this athlete. Text us to add one.'); return startOneTimeCheckout(env, url, user, athlete, 'extra'); }
-      if (action === 'single') return startOneTimeCheckout(env, url, user, athlete, 'single');
+      if (action === 'cash') return await parentCashRequest(db, athlete, await request.formData());
+      if (action.startsWith('addon-')) return await addonAction(env, url, user, athlete, action, (kind) => addonCheckout(env, url, user, athlete, kind));
+      if (/^(online-|video$|message$|log$)/.test(action)) return await parentOnlineAction(env, url, user, athlete, action, await request.formData());
+      if (action === 'plan') return await startPlanCheckout(env, url, user, athlete, +(await request.formData()).get('plan'));
+      if (action === 'extra') { if (!perms(athlete).extra) throw new Error('Extra sessions are off for this athlete. Text us to add one.'); return await startOneTimeCheckout(env, url, user, athlete, 'extra'); }
+      if (action === 'single') return await startOneTimeCheckout(env, url, user, athlete, 'single');
       if ((action === 'cancel-plan' || action === 'change-plan') && !perms(athlete).change_plan) throw new Error('Text us to change or cancel the plan.');
-      if (action === 'cancel-plan') return cancelPlan(env, athlete);
-      if (action === 'change-plan') return changePlan(env, athlete, await request.formData());
-      if (action === 'drill') return saveDrillCheck(env.DB, athlete, await request.formData());
-      if (action === 'confirm-week') return confirmWeek(db, athlete, await request.formData());
+      if (action === 'cancel-plan') return await cancelPlan(env, athlete);
+      if (action === 'change-plan') return await changePlan(env, athlete, await request.formData());
+      if (action === 'drill') return await saveDrillCheck(env.DB, athlete, await request.formData());
+      if (action === 'confirm-week') return await confirmWeek(db, athlete, await request.formData());
     } catch (e) {
       return redirect(`/portal/athletes/${athlete.id}?err=` + encodeURIComponent(e.message));
     }

@@ -1,5 +1,6 @@
 // Coach page: Today, schedule, athletes, notes, training plans, online. Owner also gets Business, payments, statuses, closures, accounts
 import { hcWidget, handleHC } from './hitcoach.js';
+import { remindersCard, saveReminders } from './reminders.js';
 import { testEmail } from './mail.js';
 import { forgetLogins } from './auth.js';
 import { auditStart, changeLogCard } from './audit.js';
@@ -64,7 +65,7 @@ async function handleCoachInner(request, env, url, user) {
   const isOwner = owners.includes(String(user.email || '').toLowerCase());
   const flash = q.get('msg'), error = q.get('err');
   const freshP = newBookingCount(db, user); // runs while the page loads its own data
-  const P = async (opts) => { const fresh = await freshP; return page({ user, tabs: (isOwner ? OWNER_TABS : COACH_TABS).map(([h, l]) => [h, h === '/coach' && fresh ? `${l} · ${fresh}` : l]), flash, error, head: COACH_HEAD, foot: COACH_LIVE + hcWidget(isOwner), coach: true, ...opts }); };
+  const P = async (opts) => { const fresh = await freshP; return page({ user, tabs: (isOwner ? OWNER_TABS : COACH_TABS).map(([h, l]) => [h, h === '/coach' && fresh ? `${l} · ${fresh}` : l]), flash, error, head: COACH_HEAD, foot: COACH_LIVE + (env.ANTHROPIC_API_KEY ? hcWidget(isOwner) : ''), coach: true, ...opts }); };
   if (path === '/coach/hc') return handleHC(env, db, request, user, isOwner);
   if (path === '/coach/api/alerts') {
     const [seen, fresh] = await Promise.all([seenAt(db, user), freshP]);
@@ -106,7 +107,7 @@ async function handleCoachInner(request, env, url, user) {
   if (vu && method === 'PUT') return uploadVideo(env, db, request, +vu[1], user.name || 'Coach');
   if (path === '/coach/todo' && method === 'GET') return todoPage(db, P, isOwner);
   if (path === '/coach/screen' && method === 'GET') return new Response(await screenPage(db, /^\d{4}-\d{2}-\d{2}$/.test(q.get('date') || '') ? q.get('date') : nowLocal().date, q.get('h') ? +q.get('h') : nowLocal().hour), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
-  if (path === '/coach/settings' && method === 'GET') return settings(db, P, url, user, isOwner, owners);
+  if (path === '/coach/settings' && method === 'GET') return settings(db, P, url, user, isOwner, owners, env);
 
   if (method === 'POST') {
     const f = await request.formData();
@@ -157,6 +158,7 @@ async function handleCoachInner(request, env, url, user) {
     if (path === '/coach/tests') return saveTestDay(db, user, f);
     if (path === '/coach/grades') return saveGrades(db, user, f);
     if (path === '/coach/settings/quick') return isOwner ? saveQuickSettings(db, f) : redirect('/coach?err=' + encodeURIComponent('Only JC can do that.'));
+    if (path === '/coach/settings/reminders') return isOwner ? saveReminders(db, f) : redirect('/coach?err=' + encodeURIComponent('Only JC can do that.'));
     const tool = await coachToolsAction(db, user, path, f, isOwner);
     if (tool) return tool;
     const online = await coachOnlineAction(db, user, path, f);
@@ -607,7 +609,7 @@ ${closures.length ? `<div class="card"><h3>Closed &amp; blocked</h3>${closures.m
 ${hrs.length && isOwner ? `<div class="card"><h3>Close or block a time</h3><form method="post" action="/coach/closures" class="row"><input type="hidden" name="date" value="${date}"><select name="hour" style="max-width:160px"><option value="all">All day</option>${hrs.map((h) => `<option value="${h}">${formatHour(h)}</option>`).join('')}</select><select name="places" style="max-width:170px"><option value="0">Whole hour</option>${[...Array(CAPACITY - 1)].map((_, i) => `<option value="${i + 1}">Block ${i + 1} place${i ? 's' : ''}</option>`).join('')}</select><input name="reason" placeholder="Reason (private lesson, camp…)" style="flex:1;min-width:160px"><button class="btn small">Save</button></form><p class="muted" style="font-size:13px;margin-bottom:0">Blocking places keeps the hour open with fewer spots for parents.</p></div>` : ''}` });
 }
 
-async function settings(db, P, url, user, isOwner, owners) {
+async function settings(db, P, url, user, isOwner, owners, env = {}) {
   let token = await getSetting(db, 'calendar_token');
   if (!token) { token = randomToken(16); await setSetting(db, 'calendar_token', token); }
   const coaches = await all(db, 'SELECT name, email FROM users WHERE is_coach = 1 ORDER BY name');
@@ -622,7 +624,7 @@ ${isOwner ? `<div class="card"><h2>Coaches</h2><p class="muted" style="font-size
 <div style="display:flex;flex-direction:column;gap:8px;margin:12px 0">${coaches.map((c) => `<div class="row" style="justify-content:space-between;align-items:center;border-bottom:1px solid #1e242b;padding:8px 0"><span>${esc(c.name)} · <span class="muted">${esc(c.email)}</span>${owners.includes(c.email) ? ' <span class="muted">(owner)</span>' : ''}</span>${isOwner && !owners.includes(c.email) ? `<form method="post" action="/coach/settings/remove-coach" onsubmit="return confirm('Remove coach access for ${esc(c.email)}?')"><input type="hidden" name="email" value="${esc(c.email)}"><button class="btn small ghost">Remove</button></form>` : ''}</div>`).join('')}</div>
 ${isOwner ? `<h3>Add a coach</h3><form method="post" action="/coach/settings/coach"><div class="row"><input name="name" placeholder="Coach name" style="flex:1;min-width:160px"><input name="email" type="email" placeholder="coach@email.com" style="flex:1;min-width:200px" required><button class="btn small">Add coach</button></div></form>
 <p class="muted" style="font-size:14px">You'll get a temporary password to send them. They log in at jchitting.com/portal/coach.</p>` : ''}</div>
-${hoursCard()}${await quickSettingsCard(db)}${isOwner ? `<div id="tv">${await tvCard(db, url.origin)}</div>` : ''}${isOwner ? await sampleCard(db) : ''}
+${hoursCard()}${await quickSettingsCard(db)}${isOwner ? await remindersCard(db, env) : ''}${isOwner ? `<div id="tv">${await tvCard(db, url.origin)}</div>` : ''}${isOwner ? await sampleCard(db) : ''}
 <div class="card"><h2>Reset a password</h2><form method="post" action="/coach/settings/reset" class="row"><input name="email" type="email" placeholder="parent@email.com" style="flex:1;min-width:200px" required><button class="btn small">Reset</button></form></div>` : ''}
 ${isOwner ? `<div class="card"><h2>Import from the Daily Plan</h2><p class="muted" style="font-size:14px">Send the Backup .zip (or database.json) from the JC Daily Plan app. Plans and drills are added; nothing already here is replaced.</p><form method="post" action="/coach/import-plan" enctype="multipart/form-data"><input type="file" name="file" accept=".zip,.json" required><div style="margin-top:10px"><button class="btn small">Import</button></div></form></div>` : ''}${isOwner ? await changeLogCard(db) : ''}${isOwner ? await speedCard(db) : ''}` });
 }

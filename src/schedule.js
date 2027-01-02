@@ -114,17 +114,26 @@ export async function rescheduleCredits(db, athlete) {
   return { n: Math.max(0, unused - rebooked), from: prev, by: rescheduleBy(prev) };
 }
 
+// Prepaid plans: the month is paid between the 1st and the 5th. Cash/Zelle members who paid last month
+// can keep booking until the 5th while JC confirms this month's payment; on the 6th booking pauses.
+export const PAY_BY_DAY = 5;
+export function inGrace(a, now = nowLocal()) {
+  if (!a || a.status !== 'Active Member' || a.stripe_subscription_id || !a.plan || a.cancel_at) return false;
+  const period = periodOf(now.date);
+  return now.day <= PAY_BY_DAY && a.period === prevOf(period);
+}
 // How many sessions an athlete can still book this month
 export async function sessionBalance(db, athlete) {
   const period = currentPeriod();
-  const isMember = athlete.status === 'Active Member' && athlete.period === period;
+  const grace = inGrace(athlete);
+  const isMember = athlete.status === 'Active Member' && (athlete.period === period || grace);
   let planLeft = 0;
   if (isMember) {
     const used = await one(db, `SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND source IN ('plan','extra') AND status IN ${COUNTING}`, athlete.id, period);
-    planLeft = Math.max(0, (athlete.sessions_allowed || 0) + (athlete.extra_credits || 0) - used.n);
+    planLeft = Math.max(0, (grace ? athlete.plan : (athlete.sessions_allowed || 0) + (athlete.extra_credits || 0)) - used.n);
   }
   const rs = await rescheduleCredits(db, athlete);
-  return { isMember, planLeft, makeupLeft: rs.n, makeupBy: rs.by, makeupOf: rs.from, singleLeft: athlete.single_credits || 0, total: planLeft + rs.n + (athlete.single_credits || 0) };
+  return { isMember, grace, planLeft, makeupLeft: rs.n, makeupBy: rs.by, makeupOf: rs.from, singleLeft: athlete.single_credits || 0, total: planLeft + rs.n + (athlete.single_credits || 0) };
 }
 
 export async function slotCounts(db, fromDate, toDate) {

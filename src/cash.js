@@ -3,7 +3,7 @@ import { one, all, run } from './db.js';
 import { emailOwner, who } from './mail.js';
 import { bookHomeSpots } from './spots.js';
 import { esc, redirect } from './html.js';
-import { PLANS, SINGLE_PRICE, currentPeriod, formatDate, nowLocal } from './schedule.js';
+import { PLANS, SINGLE_PRICE, currentPeriod, formatDate, nowLocal, PAY_BY_DAY } from './schedule.js';
 import { ONLINE } from './online.js';
 import { grantAddon, REPORT_PRICE, PERF_PRICE } from './addons.js';
 
@@ -14,7 +14,7 @@ export const METHODS = { cash: 'Cash', zelle: 'Zelle', other: 'Other' };
 export function options(a) {
   const rate = a?.plan_rate || 0;
   return [
-    ...Object.entries(PLANS).map(([n, r]) => ({ key: `plan${n}`, label: `Membership · ${n} sessions/month`, price: n * r, payKind: 'plan' })),
+    ...Object.entries(PLANS).sort(([x], [y]) => (+y === +(a?.next_plan || a?.plan)) - (+x === +(a?.next_plan || a?.plan))).map(([n, r]) => ({ key: `plan${n}`, label: `Membership · ${n} sessions/month`, price: n * r, payKind: 'plan' })),
     { key: 'single', label: 'Single session', price: SINGLE_PRICE, payKind: 'single' },
     ...(a && a.status === 'Active Member' && rate ? [{ key: 'extra', label: `Extra session (member rate)`, price: rate, payKind: 'extra' }] : []),
     { key: 'blueprint', label: 'Online Swing Assessment', price: ONLINE.blueprint.price, payKind: 'blueprint' },
@@ -32,7 +32,7 @@ export async function applyAccess(db, a, key, sessions) {
   if (m && PLANS[m[1]]) {
     const n = +m[1];
     const count = sessions >= 1 && sessions <= n ? sessions : n;
-    await run(db, "UPDATE athletes SET status = 'Active Member', plan = ?, plan_rate = ?, period = ?, sessions_allowed = ?, extra_credits = 0, cancel_at = NULL WHERE id = ?", n, PLANS[n], period, count, a.id);
+    await run(db, "UPDATE athletes SET status = 'Active Member', plan = ?, plan_rate = ?, period = ?, sessions_allowed = ?, extra_credits = 0, cancel_at = NULL, next_plan = NULL WHERE id = ?", n, PLANS[n], period, count, a.id);
     await bookHomeSpots(db, await one(db, 'SELECT * FROM athletes WHERE id = ?', a.id));
     return `${n}-session membership active · ${count} session${count === 1 ? '' : 's'} this month`;
   }
@@ -94,7 +94,7 @@ export async function parentCashBox(db, a) {
   const pendingHtml = pending.map((p) => { const o = findOption(a, p.item); return `<div class="alert" style="margin:10px 0 0">Waiting for us to confirm: <b>${esc(o ? o.label : p.item)}</b> · ${money(p.amount)} by ${esc(METHODS[p.method] || p.method)}. You can book once it's confirmed.</div>`; }).join('');
   return `<div id="cash" style="margin-top:18px;border-top:1px solid #1e242b;padding-top:16px;scroll-margin-top:90px">
 <h3 style="margin-top:0">Paying with cash or Zelle?</h3>
-<p class="muted" style="font-size:15px">Pay before your first session. Your sessions show once we confirm it.</p>
+<p class="muted" style="font-size:15px">Members pay each month between the 1st and the 5th. Tell us below when you've sent it, and JC confirms it.</p>
 <div style="background:#07090b;border:1px solid #1e242b;border-radius:10px;padding:12px 14px;margin-bottom:12px"><b>Zelle:</b> (786) 580-8385 · JC Hitting Performance<br><span class="muted" style="font-size:14px">Zelle: add your athlete's name in the memo. Cash: pay at the facility.</span></div>
 <form method="post" action="/portal/athletes/${a.id}/cash" class="row" style="align-items:flex-end">
 <div style="flex:2;min-width:200px"><label>Paying for</label><select name="key">${opts.map((o) => `<option value="${o.key}"${a.plan && o.key === 'plan' + a.plan ? ' selected' : ''}>${esc(o.label)} · $${o.price}</option>`).join('')}</select></div>
@@ -119,13 +119,14 @@ export async function parentCashRequest(db, a, f) {
 export async function pendingList(db, back = 'today') {
   const rows = await all(db, 'SELECT r.*, a.name, a.status, a.plan_rate, a.online, a.period FROM pay_requests r JOIN athletes a ON a.id = r.athlete_id WHERE r.confirmed_at IS NULL AND r.declined_at IS NULL ORDER BY r.id');
   const period = currentPeriod();
-  const due = nowLocal().day >= 1 ? await all(db, "SELECT id, name, plan, plan_rate FROM athletes WHERE status = 'Active Member' AND stripe_subscription_id IS NULL AND plan IS NOT NULL AND (period IS NULL OR period < ?) ORDER BY name", period) : [];
-  if (!rows.length && !due.length) return '';
+  const due = await all(db, "SELECT id, name, plan, plan_rate, next_plan FROM athletes WHERE status = 'Active Member' AND stripe_subscription_id IS NULL AND plan IS NOT NULL AND cancel_at IS NULL AND (period IS NULL OR period < ?) ORDER BY name", period);
+  const changes = await all(db, "SELECT id, name, plan, next_plan, stripe_subscription_id FROM athletes WHERE next_plan IS NOT NULL AND status = 'Active Member' AND cancel_at IS NULL ORDER BY name");
+  if (!rows.length && !due.length && !changes.length) return '';
   const row = 'display:flex;justify-content:space-between;gap:10px;align-items:center;border-bottom:1px solid #1e242b;padding:10px 0;flex-wrap:wrap';
   return `<div class="card" style="border-left:4px solid #60C9E7"><h2>Cash &amp; Zelle</h2>
 ${rows.map((r) => { const o = findOption(r, r.item); return `<div style="${row}"><span><a href="/coach/athletes/${r.athlete_id}"><b>${esc(r.name)}</b></a> · ${esc(o ? o.label : r.item)}<br><span class="muted" style="font-size:14px">${money(r.amount)} by ${esc(METHODS[r.method] || r.method)} · sent ${formatDate(String(r.created_at).slice(0, 10))}</span></span>
 <span class="row" style="gap:6px"><form class="inline" method="post" action="/coach/requests/${r.id}/confirm" onsubmit="return confirm('Confirm you received ${money(r.amount)} from ${esc(String(r.name).replace(/['"\\]/g, ''))}? Their access turns on now.')"><input type="hidden" name="back" value="${back}"><button class="btn small">Received · give access</button></form><form class="inline" method="post" action="/coach/requests/${r.id}/decline"><input type="hidden" name="back" value="${back}"><button class="btn small ghost">Decline</button></form></span></div>`; }).join('')}
-${due.length ? `<h3 style="margin-top:16px">Members who pay cash/Zelle, not paid for ${formatDate(period + '-01', { month: 'long' })}</h3>${due.map((d) => `<div style="${row}"><a href="/coach/athletes/${d.id}">${esc(d.name)}</a><span class="muted">${d.plan} sessions · $${d.plan * d.plan_rate}</span></div>`).join('')}<p class="muted" style="font-size:14px">They can't book this month until you record their payment.</p>` : ''}</div>`;
+${due.length ? `<h3 style="margin-top:16px">Cash/Zelle members, ${formatDate(period + '-01', { month: 'long' })} not paid · ${nowLocal().day <= PAY_BY_DAY ? `they can book until the ${PAY_BY_DAY}th` : 'booking paused'}</h3>${due.map((d) => { const n = d.next_plan || d.plan; return `<div style="${row}"><a href="/coach/athletes/${d.id}">${esc(d.name)}</a><span class="muted">${n} sessions · $${n * PLANS[n]}${d.next_plan ? ' (new plan)' : ''}</span></div>`; }).join('')}<p class="muted" style="font-size:14px">Record the payment when it arrives. From the 6th they can't book until it's recorded.</p>` : ''}${changes.length ? `<h3 style="margin-top:16px">Plan changes for next month</h3>${changes.map((c) => `<div style="${row}"><a href="/coach/athletes/${c.id}">${esc(c.name)}</a><span class="muted">${c.plan} → ${c.next_plan} a month${c.stripe_subscription_id ? ' · card: change it in Stripe' : ' · applied when you record next payment'}</span></div>`).join('')}` : ''}</div>`;
 }
 
 export async function requestAction(db, path, f) {

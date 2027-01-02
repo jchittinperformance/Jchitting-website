@@ -22,6 +22,7 @@
     "COACH_EMAILS": "jc@jchitting.com",
     "SITE_URL": "https://jchitting.com"
   },
+  "triggers": { "crons": ["0 14 * * *"] },
   "routes": [
     { "pattern": "jchitting.com", "custom_domain": true },
     { "pattern": "www.jchitting.com", "custom_domain": true }

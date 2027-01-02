@@ -9,6 +9,7 @@ import { parentSwingUpload, streamSwing, handleSwingCheck } from './swings.js';
 import { handleCoach, calendarFeed, tvScreen } from './coach.js';
 import { handleWebhook } from './payments.js';
 import { setMail } from './mail.js';
+import { runReminders } from './reminders.js';
 import { timedDB, logPerf } from './perf.js';
 import { langOf, langCookie, translateHtml, langSwitch } from './i18n.js';
 
@@ -30,6 +31,10 @@ function secure(res) {
 }
 
 export default {
+  async scheduled(event, env, ctx) {
+    setMail(env, ctx);
+    ctx.waitUntil(ensureSchema(env.DB).then(() => runReminders(env)).catch((e) => console.error('reminders', e)));
+  },
   async fetch(request, env, ctx) {
     try {
       return secure(await handle(request, env, ctx));

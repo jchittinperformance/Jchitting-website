@@ -15,13 +15,13 @@ import { UI_CSS, UI_JS, shareBtn, ring, bigNumber, monthBars, spark, track, tren
 import { PERF_START, hasReport, hasPerf, reportUpsell, perfUpsell, addonStatus, addonAction, checkoutParams } from './addons.js';
 import { logsSection } from './online.js';
 import { groupFor, rate } from './benchmarks.js';
-import { emailOwner, who } from './mail.js';
+import { emailOwner, who, kindLabel } from './mail.js';
 import { homeSpotCard, spotPage, saveSpots, bookHomeSpots, dropHomeSpots, manageBookingBody, moveBooking, cancelWithReason, rescheduleTab, joinWaitlist, leaveWaitlist, openedForParent, slotOpened, spotsOf, spotsText, prevPeriod, nextPeriod } from './spots.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
 import { avatar, photoScript, photoRemove } from './photos.js';
 import {
   PLANS, SINGLE_PRICE, CAPACITY, CANCEL_HOURS, BOOK_DAYS_AHEAD, nowLocal, currentPeriod, addDays, hoursFor,
-  hoursUntil, nextFirstUnix, formatHour, formatDate, sessionBalance, mondayOf, hoursSummary, slotCounts, closedSet, isClosed, daysInMonth, periodOf,
+  hoursUntil, nextFirstUnix, formatHour, formatDate, sessionBalance, mondayOf, hoursSummary, slotCounts, closedSet, isClosed, daysInMonth, periodOf, monthEnd,
 } from './schedule.js';
 
 const TABS = [['/portal', 'My athletes'], ['/portal/schedule', 'Schedule'], ['/portal/athletes/new', 'Add athlete']];
@@ -133,7 +133,7 @@ export async function handleParent(request, env, url, user) {
     return addAthletePage(user, null, msg);
   }
 
-  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan|online-blueprint|online-pro|online-track|online-cancel|video|message|log|cash|addon-report|addon-perf|addon-report-cancel|spot|waitlist|waitlist-leave))?$/);
+  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan|change-plan|online-blueprint|online-pro|online-track|online-cancel|video|message|log|cash|addon-report|addon-perf|addon-report-cancel|spot|waitlist|waitlist-leave))?$/);
   if (m) {
     const athlete = await one(db, 'SELECT * FROM athletes WHERE id = ? AND parent_id = ?', +m[1], user.id);
     if (!athlete) return redirect('/portal?err=' + encodeURIComponent('Athlete not found.'));
@@ -161,6 +161,7 @@ export async function handleParent(request, env, url, user) {
       if (action === 'extra') return startOneTimeCheckout(env, url, user, athlete, 'extra');
       if (action === 'single') return startOneTimeCheckout(env, url, user, athlete, 'single');
       if (action === 'cancel-plan') return cancelPlan(env, athlete);
+      if (action === 'change-plan') return changePlan(env, athlete, await request.formData());
     } catch (e) {
       return redirect(`/portal/athletes/${athlete.id}?err=` + encodeURIComponent(e.message));
     }
@@ -308,7 +309,7 @@ async function athleteView(db, a, user = {}) {
   const showVideos = member || !!a.online;
   const report = hasReport(a), perf = hasPerf(a);
   const onlineOnly = a.online && a.status === 'Inactive' && !bal.total && !upcoming.length;
-  const planFirst = (!bal.total && !member && !a.online) || (member && !a.stripe_subscription_id && a.period !== currentPeriod());
+  const planFirst = (!bal.total && !member && !a.online) || (member && !a.stripe_subscription_id && a.period !== currentPeriod() && !bal.grace);
   const gradeRow = (g) => g && AREAS.some(([k]) => g[k]);
   const avg = (g) => { const v = AREAS.map(([k]) => g[k]).filter(Boolean); return v.reduce((x, y) => x + y, 0) / v.length; };
   const lastWith = (k) => [...rap].reverse().find((r) => r[k] != null);
@@ -347,7 +348,7 @@ ${b.home ? '<span class="pill active" style="margin-left:6px">Home</span>' : ''}
   }).join('') + `<p class="muted" style="font-size:13px;margin:10px 0 0">Change or cancel ${CANCEL_HOURS}+ hours ahead. Later: move once, same day.</p>` : '<p class="muted" style="margin:0">No sessions booked.</p>';
   const lastNote = notes[0];
   const goalsDone = goals.filter((g) => g.done).length;
-  const home = `${planFirst ? `<div class="alert err" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>${member ? "This month's payment isn't confirmed yet." : 'Choose a plan or a single session to start booking.'}</span><button class="btn small" data-go="plan">${member ? 'Pay now' : 'See options'}</button></div>` : ''}
+  const home = `${planFirst ? `<div class="alert err" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>${member ? "This month isn't paid yet, so booking is paused." : 'Choose a plan or a single session to start booking.'}</span><button class="btn small" data-go="pay">${member ? 'Pay now' : 'See options'}</button></div>` : ''}
 ${onlineOnly ? '' : await homeSpotCard(db, a)}${onlineOnly ? '' : `<div class="card"><h2>Upcoming</h2>${upcomingHtml}</div>
 <div class="card"><div class="hd"><h2>Sessions</h2><span class="muted" style="font-size:14px">${doneAll} total</span></div>
 <div class="mini" style="margin-bottom:10px"><div><b data-count="${doneMonth}">${doneMonth}</b><span>Done this month</span></div><div><b data-count="${upcoming.length}">${upcoming.length}</b><span>Booked</span></div><div><b data-count="${bal.total}">${bal.total}</b><span>Left to book</span></div></div>
@@ -415,17 +416,33 @@ ${grp('Rapsodo', 'Ball flight · Rapsodo')}${sprayRow ? `<p style="margin:10px 0
 ${n.worked_on ? `<p><b>Worked on:</b> ${esc(n.worked_on)}</p>` : ''}${n.cues ? `<p><b>Cues:</b> ${esc(n.cues)}</p>` : ''}${n.homework ? `<p><b>Homework:</b> ${esc(n.homework)}</p>` : ''}
 ${showVideos && n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video_url)}" target="_blank" rel="noopener">Watch video</a></p>` : ''}</div></details>`).join('')}</div>` : `<p class="muted" style="margin:0">${a.online ? 'Video reviews and notes show here.' : 'Session notes show here.'}</p>`}</div>`;
 
-  // ---- Plan & payments
+  // ---- Plan & payments (prepaid monthly plan)
   let planHtml;
   if (member) {
     const cashMember = !a.stripe_subscription_id;
-    const unpaid = cashMember && a.period !== currentPeriod();
-    planHtml = `<p><b>${a.plan ? `${a.plan}-session monthly plan` : 'Monthly membership'}</b>${a.plan && a.plan_rate ? ` · $${a.plan * a.plan_rate}/month` : ''}, ${cashMember ? 'paid by cash or Zelle before your first session of the month' : 'charged on the 1st'}.</p>
-${unpaid ? `<div class="alert err">Payment not confirmed yet. Pay by cash or Zelle below; you can book once it's confirmed.</div>` : ''}
-${unpaid ? '' : `<div class="goalbar">${track(allowed ? (allowed - bal.planLeft) / allowed : 0)}<span class="muted" style="white-space:nowrap;font-size:14px">${bal.planLeft} of ${allowed} left</span></div>`}
-${a.cancel_at ? `<p class="muted">Your plan ends on ${esc(a.cancel_at)}.</p>` : ''}
-<div class="row">${a.plan_rate ? `<form class="inline" method="post" action="/portal/athletes/${a.id}/extra"><button class="btn ghost">Add extra session · $${a.plan_rate}</button></form>` : ''}
-${a.cancel_at || cashMember ? '' : `<form class="inline" method="post" action="/portal/athletes/${a.id}/cancel-plan" onsubmit="return confirm('Cancel the monthly plan? Cancel by the 25th to avoid the next charge on the 1st.')"><button class="btn small danger">Cancel plan</button></form>`}</div>`;
+    const n = nowLocal(), per = currentPeriod(), nextP = nextPeriod(per);
+    const paid = a.period === per, grace = bal.grace;
+    const price = a.plan && a.plan_rate ? a.plan * a.plan_rate : 0;
+    const daysTo = Math.round((Date.parse(nextP + '-01T12:00:00Z') - Date.parse(n.date + 'T12:00:00Z')) / 864e5);
+    const hist = await all(db, "SELECT amount, method, kind, created_at FROM payments WHERE athlete_id = ? ORDER BY created_at DESC LIMIT 4", a.id);
+    const ends = a.cancel_at;
+    const box = (label, inner, extra = '') => `<div class="paybox"${extra}><div class="pl">${label}</div>${inner}</div>`;
+    const status = ends ? `<span class="chip">Ends ${esc(ends)}</span>` : '<span class="chip ok">Active</span>';
+    const monthBox = paid
+      ? box(`${formatDate(per + '-01', { month: 'long' })}`, `<div class="pv ok">Paid ✓</div><p class="pm">${bal.planLeft} of ${allowed} sessions left · use them by ${formatDate(monthEnd(per), { month: 'short', day: 'numeric' })}</p><div class="goalbar">${track(allowed ? (allowed - bal.planLeft) / allowed : 0)}</div>`)
+      : grace
+        ? box(`${formatDate(per + '-01', { month: 'long' })}`, `<div class="pv warn">Pay by ${formatDate(per + '-05', { month: 'short', day: 'numeric' })}</div><p class="pm">You can keep booking until the 5th. ${bal.planLeft} of ${a.plan} sessions left.</p>`, ' style="border-color:#8a6a1c"')
+        : box(`${formatDate(per + '-01', { month: 'long' })}`, `<div class="pv bad">Booking paused</div><p class="pm">This month isn't paid yet. Pay by cash or Zelle below; you can book again once JC confirms it.</p>`, ' style="border-color:#6b2a2a"');
+    const nextBox = ends ? '' : box('Next payment', `<div class="pv">$${price} <small>${formatDate(nextP + '-01', { month: 'short', day: 'numeric' })}–${formatDate(nextP + '-05', { month: 'short', day: 'numeric' })}</small></div><p class="pm">${cashMember ? `Due in ${daysTo} day${daysTo === 1 ? '' : 's'}. Pay by cash or Zelle between the 1st and the 5th.` : `Your card is charged automatically on ${formatDate(nextP + '-01', { month: 'short', day: 'numeric' })}.`} We send a reminder 7 days before${cashMember ? ', on the 1st and on the 4th' : ''}.</p>`);
+    const choices = Object.entries(PLANS).map(([k, rate]) => `<button class="btn ${+k === (a.next_plan || a.plan) ? '' : 'ghost'}" style="width:100%;margin:0" name="plan" value="${k}"${+k === (a.next_plan || a.plan) ? ' aria-pressed="true"' : ''}>${k} sessions · $${k * rate}${+k === a.plan ? ' · now' : ''}</button>`).join('');
+    planHtml = `<style>.paybox{border:1px solid #22313a;border-radius:14px;padding:14px 16px;margin:0 0 12px;background:#0d1417}.paybox .pl{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#a8b6bd;margin-bottom:6px}.paybox .pv{font-family:Oswald,sans-serif;font-size:26px;line-height:1.2}.paybox .pv small{font-family:Inter,sans-serif;font-size:14px;color:#a8b6bd}.paybox .pm{margin:6px 0 0;font-size:14px;color:#dfe8eb}.pv.ok{color:#4cd28a}.pv.warn{color:#f2c14e}.pv.bad{color:#ef7d7d}.chip{display:inline-block;font-size:12px;font-weight:700;border:1px solid #2a3a44;border-radius:999px;padding:3px 10px;white-space:nowrap}.chip.ok{color:#4cd28a;border-color:#1f5a3c}.chip.warn{color:#f2c14e;border-color:#8a6a1c}.chip.bad{color:#ef7d7d;border-color:#6b2a2a}.payhist{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #1b262c;font-size:14px}.payhist:first-of-type{border-top:0}</style>
+${box('Your plan', `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div class="pv">${a.plan ? `${a.plan} sessions a month` : 'Monthly membership'}</div>${status}</div><p class="pm">${price ? `$${price} a month · ` : ''}prepaid · ${cashMember ? 'cash or Zelle' : 'card'}</p>${a.next_plan && a.next_plan !== a.plan && !ends ? `<p class="pm" style="color:#60C9E7">Changing to ${a.next_plan} a month from ${formatDate(nextP + '-01', { month: 'long', day: 'numeric' })}.</p>` : ''}`)}
+${monthBox}${nextBox}
+${a.plan_rate && (paid || grace) ? `<form method="post" action="/portal/athletes/${a.id}/extra" style="margin:0 0 12px"><button class="btn ghost" style="width:100%">Add an extra session · $${a.plan_rate}</button></form>` : ''}
+${ends ? '' : `<details class="paybox"><summary style="cursor:pointer;font-weight:700">Change or cancel my plan</summary>
+<form method="post" action="/portal/athletes/${a.id}/change-plan" style="margin:12px 0 0"><p class="pm" style="margin:0 0 8px">Pick a plan. The change starts on ${formatDate(nextP + '-01', { month: 'long', day: 'numeric' })}.</p><div style="display:grid;gap:8px">${choices}</div></form>
+<form method="post" action="/portal/athletes/${a.id}/cancel-plan" style="margin:14px 0 0" onsubmit="return confirm('Cancel the monthly plan? You keep this month and nothing is charged after it.')"><p class="pm" style="margin:0 0 8px">Cancel any time before the 1st. You keep this month's sessions and nothing is charged after it.</p><button class="btn danger" style="width:100%;margin:0">Cancel my plan</button></form></details>`}
+${hist.length ? box('Payment history', hist.map((h) => `<div class="payhist"><span>${esc(h.kind === 'plan' ? 'Monthly plan' : kindLabel(h.kind))}<br><small class="muted">${formatDate(h.created_at.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}${h.method ? ` · ${esc({ cash: 'Cash', zelle: 'Zelle', card: 'Card', other: 'Other' }[h.method] || h.method)}` : ''}</small></span><b style="color:#4cd28a">$${(h.amount / 100).toFixed(2).replace(/\.00$/, '')}</b></div>`).join('')) : ''}`;
   } else {
     planHtml = `<p class="muted">Monthly plans include a personal training plan. Single sessions include notes only.</p>
 <div class="grid">${Object.entries(PLANS).map(([n, rate]) => `<form method="post" action="/portal/athletes/${a.id}/plan" class="card" style="margin:0"><input type="hidden" name="plan" value="${n}"><h3>${n / 4}x week</h3><p class="stat">$${n * rate}</p><p class="muted">${n} sessions / month · $${rate} per session</p><button class="btn" style="width:100%">Choose plan</button></form>`).join('')}
@@ -437,7 +454,7 @@ ${a.cancel_at || cashMember ? '' : `<form class="inline" method="post" action="/
 <p>${esc(first)} pays per session and gets coach notes.</p>
 <p><b>Pay-as-you-go athletes don't get an individual training plan.</b> A training plan needs a set weekly schedule, so it comes with a membership.</p>
 <p class="muted" style="margin-bottom:0">Members get a swing blueprint, monthly plan, videos, a weekly spot and a lower price.</p></div>` : '';
-  const planTab = `<div class="card"><h2>${member ? 'Plan' : a.online ? 'Train in person' : 'Choose a plan'}</h2>${planHtml}</div>${addonStatus(a)}${payGo}`;
+  const planTab = `<div class="card"><h2>${member ? 'Pay' : a.online ? 'Train in person' : 'Choose a plan'}</h2>${planHtml}</div>${addonStatus(a)}${payGo}`;
 
   const rs = await rescheduleTab(db, a);
   // 5 tabs. Old tab links (#data, #notes, #videos, #reschedule) still land in the right place (see UI_JS).
@@ -451,8 +468,8 @@ ${a.cancel_at || cashMember ? '' : `<form class="inline" method="post" action="/
     { id: 'report', label: 'Report', html: reportTab },
     { id: 'progress', label: 'Progress', html: progressHtml },
     { id: 'train', label: a.online ? 'Online' : 'Training', html: trainingHtml },
-    { id: 'plan', label: 'Plan', html: planTab, dot: planFirst },
-  ], planFirst ? 'plan' : 'home') + UI_JS;
+    { id: 'pay', label: member ? 'Pay' : 'Plans', html: planTab, dot: planFirst },
+  ], planFirst ? 'pay' : 'home') + UI_JS;
 }
 
 const CONFIRM_HOURS = 72; // the Confirm button shows 3 days before the session
@@ -626,14 +643,22 @@ async function startOneTimeCheckout(env, url, user, a, kind) {
 }
 
 async function cancelPlan(env, a) {
-  if (!a.stripe_subscription_id) throw new Error('No active plan to cancel.');
-  const n = nowLocal();
-  const endsAt = nextFirstUnix(new Date(), n.day <= 25 ? 1 : 2);
-  await stripe(env, 'POST', `subscriptions/${a.stripe_subscription_id}`, { cancel_at: endsAt, proration_behavior: 'none' });
-  const endDate = new Date(endsAt * 1000).toISOString().slice(0, 10);
-  await run(env.DB, 'UPDATE athletes SET cancel_at = ? WHERE id = ?', formatDate(endDate, { month: 'long', day: 'numeric', year: 'numeric' }), a.id);
-  emailOwner(`Plan cancelled: ${a.name}`, 'Membership cancelled', [['Plan', a.plan ? `${a.plan}-session membership` : ''], ['Ends', formatDate(endDate, { month: 'long', day: 'numeric', year: 'numeric' })], ...(await who(env.DB, a.id))], `/coach/athletes/${a.id}`, 'Open athlete');
-  return redirect(`/portal/athletes/${a.id}?msg=` + encodeURIComponent(n.day <= 25 ? 'Your plan is cancelled and won\'t renew. You can use your sessions until the end of the month.' : 'Cancelled after the 25th, so next month is still charged. Your plan ends after next month.'));
+  if (a.status !== 'Active Member' || a.cancel_at) throw new Error('No active plan to cancel.');
+  const endDate = monthEnd(currentPeriod());
+  if (a.stripe_subscription_id) await stripe(env, 'POST', `subscriptions/${a.stripe_subscription_id}`, { cancel_at: nextFirstUnix(new Date(), 1), proration_behavior: 'none' });
+  const ends = formatDate(endDate, { month: 'long', day: 'numeric', year: 'numeric' });
+  await run(env.DB, 'UPDATE athletes SET cancel_at = ?, next_plan = NULL WHERE id = ?', ends, a.id);
+  emailOwner(`Plan cancelled: ${a.name}`, 'Membership cancelled', [['Plan', a.plan ? `${a.plan}-session membership` : ''], ['Ends', ends], ...(await who(env.DB, a.id))], `/coach/athletes/${a.id}`, 'Open athlete');
+  return redirect(`/portal/athletes/${a.id}?msg=` + encodeURIComponent(`Your plan is cancelled. You keep your sessions until ${ends} and nothing is charged after that.`) + '#pay');
+}
+
+// Plan change: starts next month. JC applies it when the next month is paid (cash) or in Stripe (card).
+async function changePlan(env, a, f) {
+  const n = Number(f.get('plan'));
+  if (a.status !== 'Active Member' || !PLANS[n]) throw new Error('Pick a plan.');
+  await run(env.DB, 'UPDATE athletes SET next_plan = ? WHERE id = ?', n === a.plan ? null : n, a.id);
+  if (n !== a.plan) emailOwner(`Plan change: ${a.name}`, 'Plan change for next month', [['Now', `${a.plan} sessions a month`], ['From next month', `${n} sessions a month · $${n * PLANS[n]}`], ['Pays by', a.stripe_subscription_id ? 'Card (change it in Stripe)' : 'Cash or Zelle'], ...(await who(env.DB, a.id))], `/coach/athletes/${a.id}`, 'Open athlete');
+  return redirect(`/portal/athletes/${a.id}?msg=` + encodeURIComponent(n === a.plan ? `You stay on ${n} sessions a month.` : `Done. From next month your plan is ${n} sessions a month ($${n * PLANS[n]}).`) + '#pay');
 }
 
 // First-month sessions are prorated for the days left in the month

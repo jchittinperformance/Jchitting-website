@@ -18,7 +18,7 @@ import { coachReplyUpload, handleCoachChecks } from './swings.js';
 import { contactsPage, crmCard, saveCrm, addPage, saveNew, importPage, startImport, previewImport, finishImport, exportCsv, phoneShow } from './crm.js';
 import { avatar, photoScript, photoRemove } from './photos.js';
 import { planEditor, savePlan, screenPage, importDailyPlan, todoPage, todoSections, plansPage } from './weekplan.js';
-import { spotsOf, spotsText, spotState, spotFill, spotPicker, saveSpots, dropHomeSpots, slotOpened } from './spots.js';
+import { spotsOf, spotsText, spotState, spotFill, spotPicker, saveSpots, dropHomeSpots, slotOpened, movesWatchCard } from './spots.js';
 import { one, all, run, getSetting, setSetting } from './db.js';
 import { randomToken, setPassword } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
@@ -401,7 +401,7 @@ async function overview(db, P, isOwner, user) {
     onlineCounts(db),
     isOwner ? all(db, 'SELECT a.*, u.name AS parent, u.phone FROM athletes a JOIN users u ON u.id = a.parent_id WHERE a.reviewed = 0 ORDER BY a.id DESC LIMIT 20') : [],
     bookingAlertsCard(db, user),
-    isOwner ? (async () => { await maybeCloseWeek(db); return (await weekOwnerCard(db)) + (await resetRequestsCard(db)) + (await pendingList(db, 'today')); })() : '',
+    isOwner ? (async () => { await maybeCloseWeek(db); return (await weekOwnerCard(db)) + (await movesWatchCard(db)) + (await resetRequestsCard(db)) + (await pendingList(db, 'today')); })() : '',
     todayLists(db, isOwner),
     todoSections(db, isOwner),
   ]);

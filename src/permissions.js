@@ -8,7 +8,7 @@ import { RESCHEDULES_PER_MONTH } from './spots.js';
 import { COMPARE } from './ranking.js';
 
 export const DEFAULTS = {
-  book_online: true, extra: true, waitlist: true,
+  book_online: true, extra: true, waitlist: true, move: true,
   pay_card: true, pay_cash: true, pay_zelle: true, grace: 5, change_plan: true,
   see_routine: true, see_notes: true, see_videos: true, see_report: true, see_tests: true,
   texts: true,
@@ -35,7 +35,7 @@ export async function permissionsTab(db, a, isOwner) {
   const card = (title, inner) => `<div class="card" style="margin:0"><h2 style="margin-top:0">${title}</h2>${inner}</div>`;
   return `${CSS}<div class="card" style="border-color:#8a6a1c;background:#1a1608"><p style="margin:0;font-size:14px;color:#efe6cc"><b style="color:#f2c14e">Only the company changes these.</b> The family never sees this tab: buttons just appear or disappear in their portal.${isOwner ? '' : ' Coaches can look, only JC changes them.'}</p></div>
 <form method="post" action="/coach/athletes/${a.id}/permissions"><div class="pm-g">
-${card('Booking', sw('book_online', 'Can book online', 'Off: the portal says "Text us to book"') + fix('Max sessions a week', a.plan ? `${Math.ceil(a.plan / 4)} (from the plan)` : '—', 'from the plan') + fix('Moves a month', String(RESCHEDULES_PER_MONTH)) + fix('Cancel or move until', `${CANCEL_HOURS} h before`) + sw('extra', 'Can book extra sessions', 'charged per session') + sw('waitlist', 'Waitlist for full hours'))}
+${card('Booking', sw('book_online', 'Can book online', 'Off: the portal says "Text us to book"') + fix('Max sessions a week', a.plan ? `${Math.ceil(a.plan / 4)} (from the plan)` : '—', 'from the plan') + sw('move', 'Move sessions', 'Off for a family that takes advantage. They can still cancel with the rules.') + fix('Cancels a month (keep the session)', String(RESCHEDULES_PER_MONTH)) + fix('Cancel until', `${CANCEL_HOURS} h before`) + sw('extra', 'Can book extra sessions', 'charged per session') + sw('waitlist', 'Waitlist for full hours'))}
 ${!isOwner ? '' : card('Payments', sw('pay_card', 'Pay by card') + sw('pay_cash', 'Pay by cash') + sw('pay_zelle', 'Pay by Zelle') + sel('grace', 'Grace days to pay', [[0, 'None'], [3, 'Until the 3rd'], [5, 'Until the 5th'], [10, 'Until the 10th']], p.grace, 'cash and Zelle: can book before paying') + sw('change_plan', 'Can change or cancel plan online'))}
 ${card('What they see', sw('see_routine', 'Routine and workout videos') + sw('see_notes', 'Session notes and homework') + sw('see_videos', 'Videos', 'members only') + sw('see_report', 'Report card', 'add-on active') + sw('see_tests', 'Test numbers', 'Data add-on') + sel('compare', 'Compare with academy', [['', `Default (${COMPARE[compareDefault] || 'Off'})`], ...Object.entries(COMPARE)], a.compare_view || '') + sel('report_lang', 'Report language', [['en', 'English'], ['es', 'Español']], a.report_lang || 'en'))}
 </div><div class="pm-g2">

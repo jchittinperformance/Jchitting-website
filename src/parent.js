@@ -661,7 +661,7 @@ async function schedulePage(db, user, athleteId, w, flash, error) {
 <div style="font-size:14px;color:#a8b6bd">${held ? `Not renewed by ${p5}: they go back to open times.` : hasSpot ? `${used} booked · ${bal.planLeft} to book` : 'Or book them one by one below.'}</div></div>`;
     const upRow = (x, i) => `<div class="hrow"${i > 2 ? ' data-more hidden' : ''}><span>${formatDate(x.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(x.hour)}${x.held ? ' <span style="font-size:12px;color:#f2c14e;border:1px solid #f2c14e;border-radius:999px;padding:1px 8px;margin-left:4px">Held</span>' : ''}</span><a href="/portal/bookings/${x.id}">Change</a></div>`;
     const upcomingCard = up.length ? `<div class="card hc">${`<div class="bk-lab" style="margin:0">Upcoming</div>`}${up.map(upRow).join('')}${up.length > 3 ? `<button type="button" class="hlink" onclick="document.querySelectorAll('[data-more]').forEach(function(x){x.hidden=false});this.remove()">See all ${up.length} ›</button>` : ''}
-<div style="font-size:13px;color:#a8b6bd">Move to another open time that same day, up to ${MOVE_CUTOFF_HOURS} hours before. Another day? Cancel ${CANCEL_HOURS}+ hours before and rebook.</div></div>` : '';
+<div style="font-size:13px;color:#a8b6bd">12+ hours ahead: move to any open time that week. Same day: up to ${MOVE_CUTOFF_HOURS} hours before. 1 move per session.</div></div>` : '';
     // The 3 closest open times: books a plan session while there are some left, otherwise it's an extra session
     const sug = [];
     if (perms(a).book_online) {

@@ -14,6 +14,7 @@ import { streamDrillVideo } from './routines.js';
 import { timedDB, logPerf } from './perf.js';
 import { langOf, langCookie, translateHtml, langSwitch } from './i18n.js';
 import { releaseAllHeld } from './spots.js';
+import { maybeCloseWeek } from './weekly.js';
 
 // Security rules sent with every page: no framing by other sites, no content-type tricks, HTTPS only,
 // forms may only post to us or Stripe checkout, and the browser's camera/mic/location stay off.
@@ -35,6 +36,8 @@ function secure(res) {
 export default {
   async scheduled(event, env, ctx) {
     setMail(env, ctx);
+    // Monday 10 AM: close the weekly confirm. Daily 9 AM: reminders + release unpaid holds.
+    if (event.cron === '0 15 * * 1') { ctx.waitUntil(ensureSchema(env.DB).then(() => maybeCloseWeek(env.DB)).catch((e) => console.error('week close', e))); return; }
     ctx.waitUntil(ensureSchema(env.DB).then(() => runReminders(env)).then(() => releaseAllHeld(env.DB)).catch((e) => console.error('reminders', e)));
   },
   async fetch(request, env, ctx) {

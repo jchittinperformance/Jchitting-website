@@ -97,8 +97,8 @@ export function formatDate(date, opts = { weekday: 'short', month: 'short', day:
 
 const COUNTING = "('booked','attended','late_cancel','no_show')";
 
-// Sessions cancelled 12+ hours ahead with a reason can be rescheduled until 7 days after their month ends.
-export const RESCHEDULE_DAYS = 7;
+// Same-month rule (Jan 2027): sessions cancelled 12+ hours ahead are rebooked within the same month; nothing carries over.
+export const RESCHEDULE_DAYS = 0;
 const prevOf = (period) => { const [y, m] = period.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; };
 export const monthEnd = (period) => { const [y, m] = period.split('-').map(Number); return `${period}-${String(daysInMonth(y, m)).padStart(2, '0')}`; };
 export const rescheduleBy = (period) => addDays(monthEnd(period), RESCHEDULE_DAYS);
@@ -106,7 +106,7 @@ export const rescheduleBy = (period) => addDays(monthEnd(period), RESCHEDULE_DAY
 export async function rescheduleCredits(db, athlete) {
   const today = nowLocal().date, prev = prevOf(periodOf(today));
   if (!athlete.plan || today > rescheduleBy(prev)) return { n: 0, from: prev, by: rescheduleBy(prev) };
-  const reasons = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND source IN ('plan','extra') AND status = 'cancelled' AND cancel_reason IS NOT NULL AND cancel_reason NOT IN ('Home spot changed','Plan ended','Not renewed')", athlete.id, prev)).n;
+  const reasons = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND source IN ('plan','extra') AND status = 'cancelled' AND cancel_reason IS NOT NULL AND cancel_reason NOT IN ('Home spot changed','Plan ended','Not renewed','Not confirmed')", athlete.id, prev)).n;
   if (!reasons) return { n: 0, from: prev, by: rescheduleBy(prev) };
   const used = (await one(db, `SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND source IN ('plan','extra') AND status IN ${"('booked','attended','late_cancel','no_show')"}`, athlete.id, prev)).n;
   const unused = Math.max(0, Math.min(reasons, (athlete.plan || 0) - used));

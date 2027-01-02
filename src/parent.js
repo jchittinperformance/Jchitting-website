@@ -19,6 +19,7 @@ import { emailOwner, who, kindLabel } from './mail.js';
 import { parentWorkout, saveDrillCheck, sessionRoutine } from './routines.js';
 import { parentCompare, parentCompareFull } from './ranking.js';
 import { forgotPage, forgotSubmit, resetPage, resetSubmit, matchScript } from './resets.js';
+import { weekCard as weeklyConfirmCard, WEEK_CSS, confirmWeek, maybeCloseWeek } from './weekly.js';
 import { perms } from './permissions.js';
 import { weeklySpotCard, BK_CSS, MOVE_CUTOFF_HOURS, homeSpotCard, spotPage, saveSpots, bookHomeSpots, dropHomeSpots, manageBookingBody, moveBooking, cancelWithReason, rescheduleTab, joinWaitlist, leaveWaitlist, openedForParent, slotOpened, spotsOf, spotsText, prevPeriod, nextPeriod } from './spots.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
@@ -139,7 +140,7 @@ export async function handleParent(request, env, url, user) {
     return addAthletePage(user, null, msg);
   }
 
-  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|single|cancel-plan|change-plan|drill|online-blueprint|online-pro|online-track|online-cancel|video|message|log|cash|addon-report|addon-perf|addon-report-cancel|spot|waitlist|waitlist-leave))?$/);
+  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|confirm-week|single|cancel-plan|change-plan|drill|online-blueprint|online-pro|online-track|online-cancel|video|message|log|cash|addon-report|addon-perf|addon-report-cancel|spot|waitlist|waitlist-leave))?$/);
   if (m) {
     const athlete = await one(db, 'SELECT * FROM athletes WHERE id = ? AND parent_id = ?', +m[1], user.id);
     if (!athlete) return redirect('/portal?err=' + encodeURIComponent('Athlete not found.'));
@@ -170,6 +171,7 @@ export async function handleParent(request, env, url, user) {
       if (action === 'cancel-plan') return cancelPlan(env, athlete);
       if (action === 'change-plan') return changePlan(env, athlete, await request.formData());
       if (action === 'drill') return saveDrillCheck(env.DB, athlete, await request.formData());
+      if (action === 'confirm-week') return confirmWeek(db, athlete, await request.formData());
     } catch (e) {
       return redirect(`/portal/athletes/${athlete.id}?err=` + encodeURIComponent(e.message));
     }
@@ -210,7 +212,7 @@ export async function handleParent(request, env, url, user) {
       }
       if (f.get('late') === '1') return cancelBooking(db, b, '/portal/schedule');
       if ((await cancelWithReason(db, b, String(f.get('reason') || ''))) === 'counted') return redirect(`/portal?a=${b.athlete_id}&msg=` + encodeURIComponent('Cancelled. You used your 2 reschedules this month, so this session counts.'));
-      return redirect(`/portal?a=${b.athlete_id}&msg=` + encodeURIComponent('Cancelled. Rebook it from the Reschedule tab, up to 7 days after the month ends.') + '#reschedule');
+      return redirect(`/portal?a=${b.athlete_id}&msg=` + encodeURIComponent(`Cancelled. Rebook it by ${formatDate(monthEnd(b.period), { month: 'short', day: 'numeric' })}, or it's lost.`) + '#reschedule');
     } catch (e) { return redirect(here + '?err=' + encodeURIComponent(e.message)); }
   }
 
@@ -282,6 +284,7 @@ async function dashboard(db, user, athleteId, flash, error) {
   if (!athletes.length) return page({ title: 'My athletes', user, tabs: TABS, active: '/portal', flash, error, body: `
 <h1>Hi, ${esc(user.name.split(' ')[0])}</h1><div class="card"><p>You haven't added an athlete yet.</p><a class="btn" href="/portal/athletes/new">Add athlete</a></div>` });
   const a = athletes.find((x) => x.id === athleteId) || athletes[0];
+  await maybeCloseWeek(db);
   for (const x of athletes) await bookHomeSpots(db, x);
   const opened = await openedForParent(db, user.id);
   const openedCard = opened.length ? `<div class="card" style="border-left:4px solid #60C9E7"><h2 style="margin-top:0">A spot opened</h2>${opened.map((o) => `<div class="row" style="justify-content:space-between;border-top:1px solid #1e242b;padding:10px 0"><span><b>${formatDate(o.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(o.hour)}</b><br><span class="muted" style="font-size:14px">${esc(o.name)} · first to book gets it</span></span><a class="btn small" href="/portal/schedule?a=${o.athlete_id}">Book it</a></div>`).join('')}</div>` : '';
@@ -358,7 +361,7 @@ ${b.home ? '<span class="pill active" style="margin-left:6px">Home</span>' : ''}
   const lbl = (t) => `<div class="hl">${t}</div>`;
   const nextCard = onlineOnly ? '' : `<div class="card hc">${lbl('Next session')}${nx ? `<div class="hbig">${formatDate(nx.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(nx.hour)}</div>
 ${nx.coach ? `<div class="hcoach"><span class="hav">${esc(nx.coach.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>Your coach: <b>${esc(nx.coach)}</b></div>` : '<div class="muted" style="font-size:14px">Coach to be set</div>'}
-<div class="h2b">${nx.confirmed_at ? '<span class="hbtn ok">Confirmed ✓</span>' : hoursUntil(nx.date, nx.hour) <= CONFIRM_HOURS ? `<form method="post" action="/portal/bookings/${nx.id}/confirm" style="margin:0"><button class="hbtn pri">Confirm</button></form>` : '<span class="hbtn muted">Confirm opens 72 h before</span>'}<a class="hbtn" href="/portal/bookings/${nx.id}">Change</a></div>` : '<p class="muted" style="margin:4px 0 0">No session booked yet.</p>'}</div>
+<div class="h2b">${member ? '' : nx.confirmed_at ? '<span class="hbtn ok">Confirmed ✓</span>' : hoursUntil(nx.date, nx.hour) <= CONFIRM_HOURS ? `<form method="post" action="/portal/bookings/${nx.id}/confirm" style="margin:0"><button class="hbtn pri">Confirm</button></form>` : '<span class="hbtn muted">Confirm opens 72 h before</span>'}<a class="hbtn" href="/portal/bookings/${nx.id}">Change</a></div>` : '<p class="muted" style="margin:4px 0 0">No session booked yet.</p>'}</div>
 <a class="hbook" href="/portal/schedule?a=${a.id}">${bal.total ? 'Book a session' : 'See schedule'}</a>`;
   const allowedN = member ? Math.max(allowed, 1) : Math.max(doneMonth + upcoming.length, 1);
   const bookedMonth = upcoming.filter((b) => b.period === period).length;
@@ -543,6 +546,7 @@ ${AREA_GROUPS.map(gbar).join('')}${quote ? `<div style="font-size:14px;color:#df
     if (!paidNow && !bal.grace) alertBox = al('bad', `${formatDate(per + '-01', { month: 'long' })} isn't renewed yet`, 'Booking is paused until it\'s renewed.', `<button type="button" class="hbtn pri" data-go="membership">Renew</button>`);
     else if (!paidNow && bal.grace) alertBox = al('warn', `Renew by ${formatDate(per + '-05', { month: 'short', day: 'numeric' })} (cash or Zelle)`, `Bring cash or send Zelle by ${formatDate(per + '-05', { month: 'short', day: 'numeric' })} to keep your spot.`);
     else if (paidNow && nowLocal().day <= 3) alertBox = al('ok', `Plan renewed for ${formatDate(per + '-01', { month: 'long' })}`, `${formatDate(per + '-01', { month: 'long' })} is covered.`);
+    else if (rs.waiting > 0) alertBox = al('warn', `You have ${rs.waiting} session${rs.waiting === 1 ? '' : 's'} to rebook before ${monthEndTxt}`, `${rs.waiting === 1 ? 'It was' : 'They were'} cancelled with notice. Not used by ${monthEndTxt}, ${rs.waiting === 1 ? "it's" : "they're"} lost.`, `<a class="hbtn pri" href="/portal/schedule?a=${a.id}">Book</a>`);
     else if (bal.planLeft > 0 && bal.planLeft <= 2) alertBox = al('warn', `${bal.planLeft} session${bal.planLeft === 1 ? '' : 's'} left this month`, `Book ${bal.planLeft === 1 ? 'it' : 'them'} before ${monthEndTxt}, or add an extra session.`);
     else if (allowed && bal.planLeft === 0 && doneMonth >= allowed) alertBox = al('warn', 'Last session of the month', `Session ${allowed} of ${allowed} is done. See you in ${nextMonthName}.`);
     else if (daysToNext <= 7) alertBox = al('info', `Your plan renews on ${formatDate(nextPeriod(per) + '-01', { month: 'short', day: 'numeric' })}`, a.stripe_subscription_id ? `Nothing to do if you pay by card. Want to change or cancel? Do it before ${formatDate(nextPeriod(per) + '-01', { month: 'short', day: 'numeric' })}.` : `Renew with cash or Zelle between the 1st and the 5th.`);
@@ -558,7 +562,8 @@ ${rowsS.join('')}${member ? `<div class="hrow"><span>Home spot</span><span>${spo
 ${member && a.plan_rate && (a.period === period || bal.grace) && PM.extra ? `<form method="post" action="/portal/athletes/${a.id}/extra" style="margin:0"><button class="hlink">Add an extra session ›</button></form>` : ''}</div>`;
   const resched = !onlineOnly && rs.waiting > 0 ? sec('reschedule', rs.html) : '';
   const planFirstBox = planFirst && !member ? `<div class="alert err">Choose a plan or a single session to start booking.</div>` : '';
-  const sessionsTab = `<h1 class="ptitle">Sessions</h1>${alertBox}${planFirstBox}${resched}${nextCard}${sessions2}${planTab}`;
+  const wkCard = member ? await weeklyConfirmCard(db, a, bal) : '';
+  const sessionsTab = `${WEEK_CSS}<h1 class="ptitle">Sessions</h1>${wkCard}${alertBox}${planFirstBox}${resched}${nextCard}${sessions2}${planTab}`;
 
   const SESS_CSS = `<style>.ptitle{margin:0 0 14px;font:700 26px/1.1 Oswald,sans-serif;text-transform:uppercase}
 .halert{display:flex;flex-direction:column;gap:4px;background:#101a1f;border:1px solid #22313a;border-left:5px solid #60C9E7;border-radius:12px;padding:12px 14px;margin:0 0 14px;font-size:14px;color:#dfe8eb}.halert b{font-size:15px;color:#fff}.halert.warn{border-color:#f2c14e}.halert.bad{border-color:#ef7d7d}.halert.ok{border-color:#4cd28a}.halert .hbtn{margin-top:6px}
@@ -590,6 +595,7 @@ async function schedulePage(db, user, athleteId, w, flash, error) {
   w = Math.max(0, Math.min(weeks.length - 1, w || 0));
   const athletes = await all(db, 'SELECT * FROM athletes WHERE parent_id = ? ORDER BY id', user.id);
   if (!athletes.length) return redirect('/portal/athletes/new');
+  await maybeCloseWeek(db);
   for (const x of athletes) await bookHomeSpots(db, x);
   const bals = {};
   for (const x of athletes) bals[x.id] = await sessionBalance(db, x);

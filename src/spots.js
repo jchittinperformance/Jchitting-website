@@ -21,7 +21,7 @@ import { pushOwner, cancelAlert } from './notify.js';
 export const MOVE_MIN_HOURS = 1;
 export const MOVE_CUTOFF_HOURS = 4; // no moves in the last 4 hours before a session (coaches prepare each session)
 export const RESCHEDULES_PER_MONTH = 2;
-const SYS = "('Home spot changed','Plan ended','Not renewed')";
+const SYS = "('Home spot changed','Plan ended','Not renewed','Not confirmed')";
 export const reschedulesUsed = async (db, athleteId, period) => (await one(db, `SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND status = 'cancelled' AND cancel_reason IS NOT NULL AND cancel_reason NOT IN ${SYS} AND cancel_reason NOT LIKE 'Given back%'`, athleteId, period)).n;
 const DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -130,7 +130,7 @@ export async function bookHomeSpots(db, a) {
   const tried = new Set((await all(db, 'SELECT home_key FROM bookings WHERE athlete_id = ? AND period = ? AND home_key IS NOT NULL', a.id, period)).map((r) => r.home_key));
   const used = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND source IN ('plan','extra') AND status IN ('booked','attended','late_cancel','no_show')", a.id, period)).n;
   // Sessions a parent cancelled with a reason stay theirs to reschedule: home spots never use them up
-  const held = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND source IN ('plan','extra') AND status = 'cancelled' AND cancel_reason IS NOT NULL AND cancel_reason NOT IN ('Home spot changed','Plan ended','Not renewed')", a.id, period)).n;
+  const held = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND source IN ('plan','extra') AND status = 'cancelled' AND cancel_reason IS NOT NULL AND cancel_reason NOT IN ('Home spot changed','Plan ended','Not renewed','Not confirmed')", a.id, period)).n;
   let left = (grace ? (a.plan || 0) : (a.sessions_allowed || 0) + (a.extra_credits || 0)) - used - held;
   const counts = await slotCounts(db, today, end);
   const closed = await closedSet(db, today, end);
@@ -203,7 +203,8 @@ export async function moveBooking(db, b, date, hour, by = 'parent') {
   const ok = opts.slots.find((s) => s.date === date && s.hour === hour);
   if (!ok) throw new Error(opts.rule === 'cutoff' ? `Sessions can’t be moved in the last ${MOVE_CUTOFF_HOURS} hours.` : 'That time is not available to move to.');
   const from = `${b.date}|${b.hour}`;
-  await run(db, 'UPDATE bookings SET date = ?, hour = ?, moves = COALESCE(moves, 0) + 1, moved_from = ? WHERE id = ?', date, hour, from, b.id);
+  // A move counts as confirming that session (weekly confirm)
+  await run(db, "UPDATE bookings SET date = ?, hour = ?, moves = COALESCE(moves, 0) + 1, moved_from = ?, confirmed_at = COALESCE(confirmed_at, datetime('now')), confirmed_by = COALESCE(confirmed_by, ?) WHERE id = ?", date, hour, from, by, b.id);
   const after = await slotCounts(db, date, date);
   if ((after[`${date}|${hour}`] || 0) > CAPACITY) {
     await run(db, 'UPDATE bookings SET date = ?, hour = ?, moves = COALESCE(moves, 1) - 1, moved_from = NULL WHERE id = ?', b.date, b.hour, b.id);
@@ -242,15 +243,15 @@ export async function rescheduleTab(db, a) {
   const { sessionBalance, rescheduleBy } = await import('./schedule.js');
   const bal = await sessionBalance(db, a);
   const period = currentPeriod(), prev = prevPeriod(period), today = nowLocal().date;
-  const rows = await all(db, "SELECT * FROM bookings WHERE athlete_id = ? AND period IN (?, ?) AND status = 'cancelled' AND cancel_reason IS NOT NULL AND cancel_reason NOT IN ('Home spot changed','Plan ended','Not renewed') ORDER BY date DESC", a.id, period, prev);
+  const rows = await all(db, "SELECT * FROM bookings WHERE athlete_id = ? AND period IN (?, ?) AND status = 'cancelled' AND cancel_reason IS NOT NULL AND cancel_reason NOT IN ('Home spot changed','Plan ended','Not renewed','Not confirmed') ORDER BY date DESC", a.id, period, prev);
   const live = rows.filter((r) => today <= rescheduleBy(r.period));
   const curLeft = Math.min(rows.filter((r) => r.period === period).length, bal.planLeft);
   const waiting = bal.makeupLeft + curLeft;
   const by = bal.makeupLeft ? bal.makeupBy : rescheduleBy(period);
   const fmt = (d) => formatDate(d, { month: 'short', day: 'numeric' });
   const head = waiting
-    ? `<div class="card" style="border-left:4px solid #60C9E7"><div class="row" style="justify-content:space-between;align-items:center"><div><h2 style="margin:0">${waiting} to reschedule</h2><p class="muted" style="margin:4px 0 0">Book any open time by <b style="color:#fff">${fmt(by)}</b>. Your monthly price stays the same.</p></div><a class="btn small" href="/portal/schedule?a=${a.id}">Reschedule</a></div></div>`
-    : `<div class="card"><h2 style="margin:0 0 6px">Reschedule</h2><p class="muted" style="margin:0">Nothing to reschedule. Sessions cancelled ${CANCEL_HOURS}+ hours ahead wait here until 7 days after the month ends.</p></div>`;
+    ? `<div class="card" style="border-left:4px solid #60C9E7"><div class="row" style="justify-content:space-between;align-items:center"><div><h2 style="margin:0">${waiting} to reschedule</h2><p class="muted" style="margin:4px 0 0">Book any open time by <b style="color:#fff">${fmt(by)}</b>. Not used by then, it's lost.</p></div><a class="btn small" href="/portal/schedule?a=${a.id}">Reschedule</a></div></div>`
+    : `<div class="card"><h2 style="margin:0 0 6px">Reschedule</h2><p class="muted" style="margin:0">Nothing to reschedule. Sessions cancelled ${CANCEL_HOURS}+ hours ahead wait here until the end of the month.</p></div>`;
   const list = live.length ? `<div class="card"><h3 style="margin-top:0">Cancelled sessions</h3>${live.map((r) => `<div style="border-top:1px solid #1e242b;padding:10px 0"><b>${formatDate(r.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(r.hour)}</b><div class="muted" style="font-size:14px">${esc(r.cancel_reason)} · reschedule by ${fmt(rescheduleBy(r.period))}</div></div>`).join('')}</div>` : '';
   return { html: head + list, waiting };
 }

@@ -34,6 +34,7 @@ import { coachAddonPills, hasReport, hasPerf } from './addons.js';
 import { quickNotePage, saveQuickNote, testDayPage, saveTestDay, gradesPage, saveGrades, quickSettingsCard, saveQuickSettings, templatePicker, getLists } from './quick.js';
 import { sampleCard, addSamples, deleteSamples } from './sample.js';
 import { resetRequestsCard, resetOwnerAction } from './resets.js';
+import { weekOwnerCard, maybeCloseWeek } from './weekly.js';
 import { coachOnlineCard, coachOnlineAction, coachOnlinePage, onlineCounts, onlinePill } from './online.js';
 import { nowLocal, currentPeriod, addDays, hoursFor, formatHour, formatDate, sessionBalance, CAPACITY, TZ, mondayOf, hoursSummary, blockedMap } from './schedule.js';
 
@@ -395,7 +396,7 @@ async function overview(db, P, isOwner, user) {
     onlineCounts(db),
     isOwner ? all(db, 'SELECT a.*, u.name AS parent, u.phone FROM athletes a JOIN users u ON u.id = a.parent_id WHERE a.reviewed = 0 ORDER BY a.id DESC LIMIT 20') : [],
     bookingAlertsCard(db, user),
-    isOwner ? (async () => (await resetRequestsCard(db)) + (await pendingList(db, 'today')))() : '',
+    isOwner ? (async () => { await maybeCloseWeek(db); return (await weekOwnerCard(db)) + (await resetRequestsCard(db)) + (await pendingList(db, 'today')); })() : '',
     todayLists(db, isOwner),
     todoSections(db, isOwner),
   ]);

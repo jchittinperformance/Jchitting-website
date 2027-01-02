@@ -296,13 +296,15 @@ export async function parentWorkout(db, a) {
     const steps = lines(d.steps);
     const th = vid ? thumb(d, 'wk-img') : `<div class="wk-img wk-num">${i + 1}</div>`;
     const cue = d.cue ? ` · ${esc(d.cue.toLowerCase().replace(/^"|"$/g, ''))}` : '';
+    // In person: a reference list (the coach runs the drills in the cage), no videos, no checks
+    if (!vid) return `<div class="wk-d"><div class="wk-row"><span class="wk-n">${i + 1}</span><div class="wk-tx"><b>${esc(d.name)}</b><span class="r">${esc(d.item_reps || d.reps || '')}${cue}</span></div></div></div>`;
     return `<details class="wk-d${ok ? ' ok' : ''}"><summary>${vid ? `<div class="wk-th">${th}</div>` : `<span class="wk-n">${i + 1}</span>`}<div class="wk-tx"><b>${esc(d.name)}</b><span class="r">${esc(d.item_reps || d.reps || '')}${cue}</span></div><span class="wk-ck" aria-label="${ok ? 'Done' : 'Not done'}">${ok ? '✓' : ''}</span></summary>
 <div class="wk-body">${!vid ? '' : d.video_key ? `<video controls playsinline preload="none" src="/portal/drills/${d.id}/video#t=0.1"></video>` : d.video_url ? `<a class="btn ghost" href="${esc(d.video_url)}" target="_blank" rel="noopener" style="display:block;text-align:center">Watch the video</a>` : ''}
 ${steps.length ? `<div class="wk-h">How to do it</div><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}${d.cue ? `<div class="wk-h">Key cue</div><div class="wk-cue">"${esc(d.cue)}"</div>` : ''}${d.mistake ? `<div class="wk-h">Common mistake</div><p>${esc(d.mistake)}</p>` : ''}
 <form method="post" action="/portal/athletes/${a.id}/drill"><input type="hidden" name="drill_id" value="${d.id}"><input type="hidden" name="date" value="${day}"><input type="hidden" name="done" value="${ok ? '0' : '1'}"><button class="btn ${ok ? 'ghost' : ''}" style="width:100%;margin:0${ok ? '' : ';background:#4cd28a;border-color:#4cd28a;color:#000'}">${ok ? 'Mark not done' : 'Mark done ✓'}</button></form></div></details>`;
   };
   const label = `${b && b.date === today ? "Today's workout" : 'Next workout'}${n ? ` · session ${n} of ${a.sessions_allowed || a.plan || n}` : ''}`;
-  return `<style>.wk-d{border-top:1px solid #1b262c}.wk-d summary{display:flex;align-items:center;gap:12px;padding:9px 0;cursor:pointer;list-style:none}.wk-d summary::-webkit-details-marker{display:none}
+  return `<style>.wk-d{border-top:1px solid #1b262c}.wk-d summary,.wk-row{display:flex;align-items:center;gap:12px;padding:9px 0;cursor:pointer;list-style:none}.wk-row{cursor:default}.wk-d summary::-webkit-details-marker{display:none}
 .wk-n{width:34px;height:34px;border-radius:8px;background:#16202a;color:#60C9E7;display:flex;align-items:center;justify-content:center;font:600 18px Oswald,sans-serif;flex-shrink:0}
 .wk-th{width:72px;flex-shrink:0}.wk-img{width:100%;aspect-ratio:4/3;border-radius:8px;background:linear-gradient(135deg,#1b2a33,#10202a);display:flex;align-items:center;justify-content:center;color:#a8b6bd;font-size:11px;object-fit:cover;text-align:center}
 .wk-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.wk-tx b{font-size:15px}.wk-tx .r{font-size:12px;color:#a8b6bd}
@@ -311,7 +313,7 @@ ${steps.length ? `<div class="wk-h">How to do it</div><ol>${steps.map((x) => `<l
 .wk-hw{font-size:13px;color:#a8b6bd;border-top:1px solid #1b262c;padding-top:8px}.wk-hw b{color:#dfe8eb}.wk-tip{font-size:12px;color:#a8b6bd}</style>
 <div class="card hc" id="workout"><div class="hl">${label}</div>
 <div>${work.map(card).join('')}</div>
-${hw.length ? `<div class="wk-hw"><b>Homework:</b> ${hw.map((d) => esc(`${d.name}${d.item_reps || d.reps ? ` ${d.item_reps || d.reps}` : ''}`)).join('; ')}</div>` : ''}<div class="wk-tip">Tap a drill for the steps and the common mistake.</div></div>`;
+${hw.length ? `<div class="wk-hw"><b>Homework:</b> ${hw.map((d) => esc(`${d.name}${d.item_reps || d.reps ? ` ${d.item_reps || d.reps}` : ''}`)).join('; ')}</div>` : ''}<div class="wk-tip">${vid ? 'Tap a drill to watch how it\'s done, then mark it done.' : 'Your coach runs these with you in the cage.'}</div></div>`;
 }
 
 export async function saveDrillCheck(db, a, f) {

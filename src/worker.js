@@ -13,6 +13,7 @@ import { runReminders } from './reminders.js';
 import { streamDrillVideo } from './routines.js';
 import { timedDB, logPerf } from './perf.js';
 import { langOf, langCookie, translateHtml, langSwitch } from './i18n.js';
+import { releaseAllHeld } from './spots.js';
 
 // Security rules sent with every page: no framing by other sites, no content-type tricks, HTTPS only,
 // forms may only post to us or Stripe checkout, and the browser's camera/mic/location stay off.
@@ -34,7 +35,7 @@ function secure(res) {
 export default {
   async scheduled(event, env, ctx) {
     setMail(env, ctx);
-    ctx.waitUntil(ensureSchema(env.DB).then(() => runReminders(env)).catch((e) => console.error('reminders', e)));
+    ctx.waitUntil(ensureSchema(env.DB).then(() => runReminders(env)).then(() => releaseAllHeld(env.DB)).catch((e) => console.error('reminders', e)));
   },
   async fetch(request, env, ctx) {
     try {

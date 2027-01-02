@@ -334,6 +334,10 @@ const MIGRATIONS = [
   'ALTER TABLE athletes ADD COLUMN photo_at TEXT',
   `CREATE TABLE IF NOT EXISTS password_resets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, token_hash TEXT, expires_at INTEGER NOT NULL DEFAULT 0, requested_at INTEGER, handled_at INTEGER, used_at INTEGER)`,
   'CREATE INDEX IF NOT EXISTS password_resets_t ON password_resets(token_hash)',
+  'ALTER TABLE bookings ADD COLUMN held INTEGER',
+  'ALTER TABLE athletes ADD COLUMN held_period TEXT',
+  `CREATE TABLE IF NOT EXISTS session_givebacks (id INTEGER PRIMARY KEY AUTOINCREMENT, athlete_id INTEGER NOT NULL, booking_id INTEGER NOT NULL, reason TEXT NOT NULL, note TEXT, by_name TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))`,
+  'CREATE INDEX IF NOT EXISTS session_givebacks_a ON session_givebacks(athlete_id, created_at)',
 ];
 
 // The setup below only runs when the tables change. A fingerprint of SCHEMA + MIGRATIONS

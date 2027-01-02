@@ -9,16 +9,17 @@ import { routineNames } from './routines.js';
 export const PT_CSS = `<style>.pt-k{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 14px}@media(min-width:760px){.pt-k{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .pt-k>div{border:1px solid #22313a;border-radius:14px;padding:12px 14px;background:#0d1417;min-width:0}.pt-k .l{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#a8b6bd}.pt-k .v{font-family:Oswald,sans-serif;font-size:26px;line-height:1.25;margin-top:4px}.pt-k .s{font-size:13px;color:#a8b6bd;margin-top:2px}
 .pt-t{width:100%;border-collapse:collapse;font-size:14px}.pt-t th{text-align:left;font-size:12px;color:#a8b6bd;text-transform:uppercase;letter-spacing:.04em;padding:8px 10px;border-bottom:1px solid #22313a}.pt-t td{padding:9px 10px;border-bottom:1px solid #1b262c}.pt-t tr:last-child td{border-bottom:0}
+.pt-gb{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;align-items:start}@media(min-width:900px){.pt-gb{grid-template-columns:minmax(0,1fr) 420px}}.pt-gb>.card{margin:0}.pt-gb .pt-t th:nth-child(4),.pt-gb .pt-t td:nth-child(4),.pt-gb .pt-t th:nth-child(6),.pt-gb .pt-t td:nth-child(6),.pt-gb .pt-t th:nth-child(7),.pt-gb .pt-t td:nth-child(7),.pt-gb .pt-t th:nth-child(8),.pt-gb .pt-t td:nth-child(8),.pt-gb .pt-t th:nth-child(9),.pt-gb .pt-t td:nth-child(9){display:none}.pt-gbp .btn{white-space:nowrap;font-size:14px;padding-left:10px;padding-right:10px}.pt-gbp{border:2px solid #60C9E7;display:flex;flex-direction:column;gap:10px}.pt-gbp label{margin:0}.pt-gbl{font-size:12px;color:#60C9E7;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
 .pt-h{font:700 20px Oswald,sans-serif;margin:22px 0 10px;border-bottom:1px solid #22313a;padding-bottom:6px}.pt-ok{color:#4cd28a}.pt-bad{color:#ef7d7d}.pt-warn{color:#f2c14e}
 .pt-two{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}@media(min-width:760px){.pt-two{grid-template-columns:repeat(2,minmax(0,1fr))}}.pt-two>.card{margin:0}.pt-r{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #1b262c;font-size:14px}.pt-r:first-of-type{border-top:0}</style>`;
 const k = (l, v, s, cls = '') => `<div><div class="l">${l}</div><div class="v ${cls}">${v}</div><div class="s">${s}</div></div>`;
-const STATUS = { booked: ['Booked', ''], attended: ['Done', 'pt-ok'], no_show: ['No-show', 'pt-bad'], late_cancel: ['Late cancel', 'pt-bad'], cancelled: ['Cancelled', ''] };
+const STATUS = { booked: ['Booked', ''], attended: ['Done ✓', 'pt-ok'], no_show: ['No-show · used', 'pt-bad'], late_cancel: ['Late cancel · used', 'pt-bad'], cancelled: ['Given back ✓', 'pt-ok'] };
 const TYPE = { plan: 'Plan', extra: 'Extra', single: 'Single', makeup: 'Make-up', free: 'Free' };
 
-export async function sessionsTab(db, a, bal) {
+export async function sessionsTab(db, a, bal, { isOwner = false, give = 0 } = {}) {
   const today = nowLocal().date, per = currentPeriod(), d90 = addDays(today, -90);
   const [[rows, [att]], used, spots] = await Promise.all([
-    many(db, [["SELECT * FROM bookings WHERE athlete_id = ? AND status <> 'cancelled' ORDER BY date DESC, hour DESC LIMIT 40", a.id],
+    many(db, [["SELECT * FROM bookings WHERE athlete_id = ? AND (status <> 'cancelled' OR cancel_reason LIKE 'Given back%') ORDER BY date DESC, hour DESC LIMIT 40", a.id],
       ["SELECT SUM(status = 'attended') AS a, SUM(status IN ('attended','no_show','late_cancel')) AS t, SUM(status = 'no_show') AS ns FROM bookings WHERE athlete_id = ? AND date BETWEEN ? AND ?", a.id, d90, today]]),
     reschedulesUsed(db, a.id, per), spotsOf(db, a.id),
   ]);
@@ -26,10 +27,30 @@ export async function sessionsTab(db, a, bal) {
   const month = rows.filter((b) => b.period === per);
   const done = month.filter((b) => b.status === 'attended').length, booked = month.filter((b) => b.status === 'booked').length;
   const allowed = a.status === 'Active Member' ? (a.sessions_allowed || a.plan || 0) + (a.extra_credits || 0) : 0;
-  const kp = `<div class="pt-k">${k('This month', allowed ? `${done} / ${allowed}` : String(done), allowed ? `${booked} booked · ${bal.planLeft} to book` : `${booked} booked`)}${k('Attendance (3 mo)', att && att.t ? `${Math.round(att.a / att.t * 100)}%` : '—', att && att.t ? `${att.ns || 0} no-show${att.ns === 1 ? '' : 's'}` : 'no sessions yet')}${k('Moves left', String(Math.max(0, RESCHEDULES_PER_MONTH - used)), `of ${RESCHEDULES_PER_MONTH} this month`)}${k('Home spot', spots.length ? esc(spotsText(spots)) : 'None', spots.length ? 'booked every week' : 'not set')}</div>`;
-  const tr = rows.map((b) => { const [st, cls] = STATUS[b.status] || [b.status, '']; return `<tr><td>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })}</td><td>${formatHour(b.hour)}</td><td>${b.coach ? esc(b.coach) : '<span class="muted">To be set</span>'}</td><td>${names[b.id] ? esc(names[b.id]) : '<span class="muted">—</span>'}</td><td class="${cls}">${st}</td><td>${b.confirmed_at ? '<span class="pt-ok">Parent ✓</span>' : '—'}</td><td>${TYPE[b.source] || esc(b.source)}</td><td>${b.status === 'booked' && b.date >= today ? `<a href="/coach/day?d=${b.date}">Day list</a>` : b.status === 'attended' ? `<a href="/coach/quick?b=${b.id}">Note</a>` : ''}</td></tr>`; }).join('');
+  const kp = `<div class="pt-k">${k('This month', allowed ? `${done} / ${allowed}` : String(done), allowed ? `${booked} booked · ${bal.planLeft} to book` : `${booked} booked`)}${k('Attendance (3 mo)', att && att.t ? `${Math.round(att.a / att.t * 100)}%` : '—', att && att.t ? `${att.ns || 0} no-show${att.ns === 1 ? '' : 's'}` : 'no sessions yet')}${k('Cancels left', String(Math.max(0, RESCHEDULES_PER_MONTH - used)), `of ${RESCHEDULES_PER_MONTH} this month`)}${k('Home spot', spots.length ? esc(spotsText(spots)) : 'None', spots.length ? 'booked every week' : 'not set')}</div>`;
+  const tr = rows.map((b) => { const [st, cls] = STATUS[b.status] || [b.status, '']; return `<tr><td>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })}</td><td>${formatHour(b.hour)}</td><td>${b.coach ? esc(b.coach) : '<span class="muted">To be set</span>'}</td><td>${names[b.id] ? esc(names[b.id]) : '<span class="muted">—</span>'}</td><td class="${cls}">${st}</td><td>${b.confirmed_at ? '<span class="pt-ok">Parent ✓</span>' : '—'}</td><td>${TYPE[b.source] || esc(b.source)}</td><td>${b.status === 'booked' && b.date >= today ? `<a href="/coach/day?d=${b.date}">Day list</a>` : b.status === 'attended' ? `<a href="/coach/quick?b=${b.id}">Note</a>` : ''}</td><td>${isOwner && (b.status === 'late_cancel' || b.status === 'no_show') ? `<a class="btn small ghost" style="border-color:#60C9E7;color:#60C9E7" href="/coach/athletes/${a.id}?give=${b.id}#sessions">Give session back</a>` : ''}</td></tr>`; }).join('');
   return `${PT_CSS}${kp}<div class="row" style="gap:8px;margin:0 0 14px;flex-wrap:wrap"><a class="btn" href="/coach/schedule">Book for him</a><a class="btn ghost" href="#account" data-go="account">Add extra session</a><a class="btn ghost" href="/coach/athletes/${a.id}/spot">Change home spot</a><span class="muted" style="margin-left:auto;align-self:center;font-size:13px">The family sees the same list.</span></div>
-<div class="card"><div class="scroll"><table class="pt-t"><thead><tr><th>Date</th><th>Hour</th><th>Coach</th><th>Routine</th><th>Status</th><th>Confirmed</th><th>Type</th><th></th></tr></thead><tbody>${tr || '<tr><td colspan="8" class="muted">No sessions yet.</td></tr>'}</tbody></table></div></div>`;
+${give ? `<div class="pt-gb">` : ''}<div class="card"><div class="scroll"><table class="pt-t"><thead><tr><th>Date</th><th>Hour</th><th>Coach</th><th>Routine</th><th>Status</th><th>Confirmed</th><th>Type</th><th></th><th></th></tr></thead><tbody>${tr || '<tr><td colspan="9" class="muted">No sessions yet.</td></tr>'}</tbody></table></div></div>${give ? (await giveBackPanel(db, a, give)) + '</div>' : ''}`;
+}
+
+// Owner only: give a late-cancelled or no-show session back (real emergencies). Families never see this option.
+export const GIVE_REASONS = ['Sick', 'Injury', 'Family emergency', 'School or team conflict', 'Other'];
+async function giveBackPanel(db, a, id) {
+  const b = await one(db, "SELECT * FROM bookings WHERE id = ? AND athlete_id = ? AND status IN ('late_cancel','no_show')", id, a.id);
+  if (!b) return '';
+  const hist = await all(db, "SELECT g.*, bk.date FROM session_givebacks g LEFT JOIN bookings bk ON bk.id = g.booking_id WHERE g.athlete_id = ? AND g.created_at >= datetime('now', '-12 months') ORDER BY g.id DESC", a.id);
+  const recent = hist.filter((h) => h.created_at >= new Date(Date.now() - 92 * 864e5).toISOString().slice(0, 19).replace('T', ' '));
+  const last = hist[0];
+  const fmt = (d) => formatDate(String(d).slice(0, 10), { month: 'short', day: 'numeric' });
+  const warn = recent.length ? `<div style="background:#1f1a0e;border:1px solid #5a4a1c;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.5"><b class="pt-warn">${recent.length === 1 ? 'Second' : `${recent.length + 1}th`} emergency in 3 months</b><br>Last one: ${fmt(last.date || last.created_at)} · ${esc(last.reason)} · you gave it back.</div>` : '';
+  return `<form class="card pt-gbp" method="post" action="/coach/bookings/${b.id}/giveback">
+<div class="pt-gbl">Give session back · owner only</div>
+<div style="font:600 22px Oswald,sans-serif;text-transform:uppercase">${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour).replace(':00', '')} · ${b.status === 'no_show' ? 'No-show' : 'Late cancel'}</div>
+<label for="gbr">Reason (required)</label><select id="gbr" name="reason" required><option value="">Choose one</option>${GIVE_REASONS.map((r) => `<option>${r}</option>`).join('')}</select>
+<label for="gbn">Note</label><input id="gbn" name="note" maxlength="200" placeholder="Mom texted at 11 AM, fever.">
+${warn}<div class="muted" style="font-size:13px">Emergencies in the last 12 months: ${hist.length}</div>
+<div class="row" style="gap:10px"><button class="btn" name="do" value="give" style="flex:1">Give session back</button><a class="btn ghost" style="flex:1;text-align:center" href="/coach/athletes/${a.id}#sessions">Keep as used</a></div>
+<p class="muted" style="font-size:12px;margin:0">The session goes back to his ${formatDate(b.period + '-01', { month: 'long' })} balance to rebook. Coaches don't see this button. Everything is saved in his history.</p></form>`;
 }
 
 // "Company only" (owner): money summary, risk, where he came from, then the old Account tools

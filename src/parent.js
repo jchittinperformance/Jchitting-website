@@ -20,7 +20,7 @@ import { parentWorkout, saveDrillCheck, sessionRoutine } from './routines.js';
 import { parentCompare, parentCompareFull } from './ranking.js';
 import { forgotPage, forgotSubmit, resetPage, resetSubmit, matchScript } from './resets.js';
 import { perms } from './permissions.js';
-import { homeSpotCard, spotPage, saveSpots, bookHomeSpots, dropHomeSpots, manageBookingBody, moveBooking, cancelWithReason, rescheduleTab, joinWaitlist, leaveWaitlist, openedForParent, slotOpened, spotsOf, spotsText, prevPeriod, nextPeriod } from './spots.js';
+import { weeklySpotCard, BK_CSS, MOVE_CUTOFF_HOURS, homeSpotCard, spotPage, saveSpots, bookHomeSpots, dropHomeSpots, manageBookingBody, moveBooking, cancelWithReason, rescheduleTab, joinWaitlist, leaveWaitlist, openedForParent, slotOpened, spotsOf, spotsText, prevPeriod, nextPeriod } from './spots.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
 import { avatar, photoScript, photoRemove } from './photos.js';
 import {
@@ -199,7 +199,7 @@ export async function handleParent(request, env, url, user) {
     if (!b || b.parent_id !== user.id) return redirect('/portal');
     const here = `/portal/bookings/${b.id}`;
     if (b.status !== 'booked' || hoursUntil(b.date, b.hour) <= 0) return redirect('/portal/schedule?err=' + encodeURIComponent('That session can no longer be changed.'));
-    if (!m[2]) return page({ title: 'Change session', user, tabs: TABS, active: '/portal/schedule', flash: msg, error: err, body: (err || msg ? (await manageBookingBody(db, b, b)).replace(/^<div class="pop"[\s\S]*?<\/script>/, '') : await manageBookingBody(db, b, b)) + CONFIRM_SHEET });
+    if (!m[2]) return page({ title: 'Change session', user, tabs: TABS, active: '/portal/schedule', flash: msg, error: err, body: (await manageBookingBody(db, b, b, { cancel: q.get('cancel') === '1' })) + CONFIRM_SHEET });
     if (method !== 'POST') return redirect(here);
     const f = await request.formData();
     try {
@@ -628,19 +628,58 @@ async function schedulePage(db, user, athleteId, w, flash, error) {
   }).join('');
 
   const picker = athletes.length > 1 ? `<div class="row" style="margin-bottom:12px">${athletes.map((x) => `<a class="btn small ${x.id === a.id ? '' : 'ghost'}" href="?a=${x.id}&w=${w}">${esc(x.name.split(' ')[0])}</a>`).join('')}</div>` : '';
-  const info = bal.total
+  const weekChips = `<div class="row" style="margin-bottom:16px">${weeks.map((m, i) => `<a class="btn small ${i === w ? '' : 'ghost'}" href="?a=${a.id}&w=${i}#all">${m === mondayOf(nowLocal().date) ? 'This week' : m === addDays(mondayOf(nowLocal().date), 7) ? 'Next week' : formatDate(m, { month: 'short', day: 'numeric' })}</a>`).join('')}</div>`;
+  const grid = `${weekChips}${dayHtml || '<p class="muted">No open days this week.</p>'}`;
+
+  // Members: weekly spot → this month → upcoming → book/extra (approved sketch, Jan 2027)
+  let top = '', showGrid = true;
+  if (bal.isMember) {
+    const period = currentPeriod(), paid = a.period === period, held = !paid && bal.grace;
+    const spotCard = await weeklySpotCard(db, a);
+    const hasSpot = !spotCard.includes('Pick my weekly spot');
+    const allowed = held ? (a.plan || 0) : (a.sessions_allowed || 0) + (a.extra_credits || 0);
+    const [[cnt], up] = await Promise.all([
+      all(db, "SELECT SUM(status IN ('booked','attended','late_cancel','no_show')) AS used, SUM(status = 'booked' AND date >= ?) AS ahead FROM bookings WHERE athlete_id = ? AND period = ? AND source IN ('plan','extra')", today, a.id, period),
+      all(db, "SELECT * FROM bookings WHERE athlete_id = ? AND status = 'booked' AND (date > ? OR (date = ? AND hour > ?)) ORDER BY date, hour LIMIT 40", a.id, today, today, nowLocal().hour ?? 0),
+    ]);
+    const used = (cnt && cnt.used) || 0;
+    const p5 = formatDate(period + '-05', { month: 'short', day: 'numeric' });
+    const monthCard = `<div class="card"><div class="bk-lab">${formatDate(period + '-01', { month: 'long' })} · ${allowed} sessions</div>
+<div style="display:flex;align-items:baseline;gap:8px"><span style="font:600 36px Oswald,sans-serif;color:${held ? '#f2c14e' : hasSpot && used ? '#4cd28a' : '#f2c14e'}">${held ? used : hasSpot ? used : bal.planLeft}</span><span style="font-size:15px;color:#dfe8eb">${held ? `held for you until ${p5}` : hasSpot ? 'booked with your spot' : 'to book'}</span></div>
+<div style="height:10px;background:#16202a;border-radius:5px;overflow:hidden;margin:8px 0"><div style="width:${allowed ? Math.min(100, used / allowed * 100) : 0}%;height:100%;background:#60C9E7"></div></div>
+<div style="font-size:14px;color:#a8b6bd">${held ? `Not renewed by ${p5}: they go back to open times.` : hasSpot ? `${used} booked · ${bal.planLeft} to book` : 'Or book them one by one below.'}</div></div>`;
+    const upRow = (x, i) => `<div class="hrow"${i > 2 ? ' data-more hidden' : ''}><span>${formatDate(x.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(x.hour)}${x.held ? ' <span style="font-size:12px;color:#f2c14e;border:1px solid #f2c14e;border-radius:999px;padding:1px 8px;margin-left:4px">Held</span>' : ''}</span><a href="/portal/bookings/${x.id}">Change</a></div>`;
+    const upcomingCard = up.length ? `<div class="card hc">${`<div class="bk-lab" style="margin:0">Upcoming</div>`}${up.map(upRow).join('')}${up.length > 3 ? `<button type="button" class="hlink" onclick="document.querySelectorAll('[data-more]').forEach(function(x){x.hidden=false});this.remove()">See all ${up.length} ›</button>` : ''}
+<div style="font-size:13px;color:#a8b6bd">Move to another open time that same day, up to ${MOVE_CUTOFF_HOURS} hours before. Another day? Cancel ${CANCEL_HOURS}+ hours before and rebook.</div></div>` : '';
+    // The 3 closest open times: books a plan session while there are some left, otherwise it's an extra session
+    const sug = [];
+    if (perms(a).book_online) {
+      const hz = addDays(today, 14), c2 = await slotCounts(db, today, hz), cl2 = await closedSet(db, today, hz);
+      const mineAll = new Set(up.map((x) => `${x.date}|${x.hour}`));
+      for (let d = today; d <= hz && sug.length < 3; d = addDays(d, 1)) for (const hh of hoursFor(d)) {
+        if (sug.length >= 3) break;
+        const k = `${d}|${hh}`, left = CAPACITY - (c2[k] || 0);
+        if (hoursUntil(d, hh) < 2 || left <= 0 || isClosed(cl2, d, hh) || mineAll.has(k) || periodOf(d) !== period) continue;
+        sug.push({ d, hh, left });
+      }
+    }
+    const sbtn = (x) => `<form method="post" action="/portal/athletes/${a.id}/book" data-book data-name="${esc(a.name)}" data-when="${esc(formatDate(x.d, { weekday: 'long', month: 'short', day: 'numeric' }) + ' · ' + formatHour(x.hh))}" data-uses="${esc(`Uses 1 of ${bal.total} session${bal.total === 1 ? '' : 's'} to book.`)}" style="flex:1;margin:0"><input type="hidden" name="date" value="${x.d}"><input type="hidden" name="hour" value="${x.hh}"><input type="hidden" name="w" value="0"><button class="bk-s"><small>${formatDate(x.d, { weekday: 'short', month: 'short', day: 'numeric' }).toUpperCase().replace(',', '')}</small><b>${formatHour(x.hh).replace(':00', '')}</b><i>${x.left} spot${x.left === 1 ? '' : 's'}</i></button></form>`;
+    const extraPrice = a.plan_rate ? `$${a.plan_rate}` : '';
+    const bookCard = bal.total > 0
+      ? `<div class="card"><div class="bk-lab">Book a session · ${bal.total} to book</div><div style="font-size:14px;color:#dfe8eb;margin:0 0 8px">Closest open times:</div>${sug.length ? `<div style="display:flex;gap:8px">${sug.map(sbtn).join('')}</div>` : '<p class="muted" style="margin:0">No open times in the next two weeks.</p>'}<a href="#all" class="hlink" style="display:inline-block;margin-top:10px" onclick="var x=document.getElementById('all');x.hidden=false">See all open times ›</a></div>`
+      : perms(a).extra && a.plan_rate && (paid || bal.grace) ? `<div class="card"><div class="bk-lab">Extra session${extraPrice ? ' · ' + extraPrice : ''}</div><p class="bk-p" style="margin-bottom:10px">All of ${esc(a.name.split(' ')[0])}'s sessions this month are booked. Add an extra one, then pick the time.</p><form method="post" action="/portal/athletes/${a.id}/extra" style="margin:0"><button class="bk-btn pri" style="margin:0">Add an extra session${extraPrice ? ' · ' + extraPrice : ''}</button></form></div>` : '';
+    const heldBox = held ? `<div class="halert warn"><b>Renew ${formatDate(period + '-01', { month: 'long' })} by ${p5}</b><span>Your spot is booked. Send Zelle or bring cash by ${p5} to keep these sessions.</span></div>` : '';
+    top = `${heldBox}${spotCard}${monthCard}${upcomingCard}${bookCard}`;
+    showGrid = !hasSpot || w > 0 || flash || error;
+  }
+  const info = bal.isMember ? '' : bal.total
     ? `<p class="muted">Booking for <b style="color:#fff">${esc(a.name)}</b> · <b style="color:#fff">${bal.total}</b> session${bal.total === 1 ? '' : 's'} to book. Tap an open time.</p>`
-    : bal.isMember ? `<div class="alert">All of ${esc(a.name.split(' ')[0])}'s sessions this month are booked. Need one more? <a href="/portal/athletes/${a.id}">Add an extra session</a>.</div>`
     : `<div class="alert">${esc(a.name)} has no sessions to book right now. <a href="/portal/athletes/${a.id}">Choose a plan or a single session</a> to book a time.</div>`;
 
-  return page({ title: 'Schedule', user, tabs: TABS, active: '/portal/schedule', flash, error, body: `${athleteId ? UI_CSS + bottomNav(athleteId, 'sessions') : ''}
-<h1>Schedule</h1>
-${await upcomingCard(db, user, 50, false)}
-<h2 style="margin-top:28px">Open times</h2>
-${picker}${await homeSpotCard(db, a)}${info}
-<p class="muted" style="font-size:14px">${hoursSummary()} · Change or cancel ${CANCEL_HOURS}+ hours before.</p>
-<div class="row" style="margin-bottom:16px">${weeks.map((m, i) => `<a class="btn small ${i === w ? '' : 'ghost'}" href="?a=${a.id}&w=${i}">${m === mondayOf(nowLocal().date) ? 'This week' : m === addDays(mondayOf(nowLocal().date), 7) ? 'Next week' : 'Week of ' + formatDate(m, { month: 'short', day: 'numeric' })}</a>`).join('')}</div>
-${dayHtml || '<p class="muted">No open days this week.</p>'}${CONFIRM_SHEET}` });
+  return page({ title: 'Book', user, tabs: TABS, active: '/portal/schedule', flash, error, body: `${athleteId ? UI_CSS : ''}${BK_CSS}<style>.hrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #1b262c;font-size:15px}.hrow[hidden]{display:none}.hlink{background:none;border:0;color:#60C9E7;font:inherit;font-size:14px;font-weight:600;padding:8px 0 0;cursor:pointer;text-decoration:underline;text-align:left}.hc{display:flex;flex-direction:column;gap:2px}.halert{display:flex;flex-direction:column;gap:4px;background:#101a1f;border:1px solid #22313a;border-left:5px solid #f2c14e;border-radius:12px;padding:12px 14px;margin:0 0 14px;font-size:14px;color:#dfe8eb}.halert b{font-size:15px;color:#fff}</style>
+<h1 class="bk-h1">Book</h1>
+${picker}${top}${info}
+<div id="all"${showGrid ? '' : ' hidden'}>${bal.isMember ? `<h2 style="margin:22px 0 6px;font:600 20px Oswald,sans-serif;text-transform:uppercase">All open times</h2>` : ''}<p class="muted" style="font-size:14px">${hoursSummary()}</p>${grid}</div>${CONFIRM_SHEET}${athleteId ? bottomNav(athleteId, 'sessions') : ''}` });
 }
 
 // ---------- Actions

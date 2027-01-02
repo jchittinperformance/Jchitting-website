@@ -12,6 +12,7 @@
 // - Waitlist: a full hour shows "Join waitlist". When a spot opens, everyone on it gets an alert; first to book wins.
 import { one, all, run } from './db.js';
 import { esc, redirect, popup } from './html.js';
+import { inGrace } from './schedule.js';
 import { CAPACITY, CANCEL_HOURS, PLANS, nowLocal, currentPeriod, periodOf, addDays, weekday, hoursFor, mondayOf, daysInMonth,
   hoursUntil, formatDate, formatHour, slotCounts, closedSet, isClosed, getHours } from './schedule.js';
 import { emailOwner, who, parentAlert } from './mail.js';
@@ -20,8 +21,8 @@ import { pushOwner, cancelAlert } from './notify.js';
 export const MOVE_MIN_HOURS = 1;
 export const MOVE_CUTOFF_HOURS = 4; // no moves in the last 4 hours before a session (coaches prepare each session)
 export const RESCHEDULES_PER_MONTH = 2;
-const SYS = "('Home spot changed','Plan ended')";
-export const reschedulesUsed = async (db, athleteId, period) => (await one(db, `SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND status = 'cancelled' AND cancel_reason IS NOT NULL AND cancel_reason NOT IN ${SYS}`, athleteId, period)).n;
+const SYS = "('Home spot changed','Plan ended','Not renewed')";
+export const reschedulesUsed = async (db, athleteId, period) => (await one(db, `SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND status = 'cancelled' AND cancel_reason IS NOT NULL AND cancel_reason NOT IN ${SYS} AND cancel_reason NOT LIKE 'Given back%'`, athleteId, period)).n;
 const DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const spotsFor = (plan) => Math.max(0, Math.round((+plan || 0) / 4));
@@ -116,7 +117,11 @@ export async function saveSpots(db, a, picks, { owner = false } = {}) {
 export async function bookHomeSpots(db, a) {
   if (!a || !isMember(a)) return 0;
   const period = currentPeriod();
-  if (a.period !== period) return 0;
+  // Approved Jan 2027: the weekly spot is booked from the 1st. Cash/Zelle families not renewed yet see those sessions
+  // "held" until the 5th; once the month is paid the hold clears; not renewed by the 5th, the times go back to open.
+  const grace = a.period !== period && inGrace(a);
+  if (a.period === period) { if (a.held_period) { await run(db, 'UPDATE bookings SET held = NULL WHERE athlete_id = ? AND held = 1', a.id); await run(db, 'UPDATE athletes SET held_period = NULL WHERE id = ?', a.id); } }
+  else if (!grace) { if (a.held_period) await releaseHeld(db, a.id); return 0; }
   const spots = await spotsOf(db, a.id, period);
   if (!spots.length) return 0;
   const today = nowLocal().date;
@@ -125,8 +130,8 @@ export async function bookHomeSpots(db, a) {
   const tried = new Set((await all(db, 'SELECT home_key FROM bookings WHERE athlete_id = ? AND period = ? AND home_key IS NOT NULL', a.id, period)).map((r) => r.home_key));
   const used = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND source IN ('plan','extra') AND status IN ('booked','attended','late_cancel','no_show')", a.id, period)).n;
   // Sessions a parent cancelled with a reason stay theirs to reschedule: home spots never use them up
-  const held = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND source IN ('plan','extra') AND status = 'cancelled' AND cancel_reason IS NOT NULL AND cancel_reason NOT IN ('Home spot changed','Plan ended')", a.id, period)).n;
-  let left = (a.sessions_allowed || 0) + (a.extra_credits || 0) - used - held;
+  const held = (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND source IN ('plan','extra') AND status = 'cancelled' AND cancel_reason IS NOT NULL AND cancel_reason NOT IN ('Home spot changed','Plan ended','Not renewed')", a.id, period)).n;
+  let left = (grace ? (a.plan || 0) : (a.sessions_allowed || 0) + (a.extra_credits || 0)) - used - held;
   const counts = await slotCounts(db, today, end);
   const closed = await closedSet(db, today, end);
   let made = 0;
@@ -137,11 +142,29 @@ export async function bookHomeSpots(db, a) {
       const key = `${d}|${s.hour}`;
       if (tried.has(key) || isClosed(closed, d, s.hour) || (counts[key] || 0) >= CAPACITY) continue;
       if (await one(db, "SELECT id FROM bookings WHERE athlete_id = ? AND date = ? AND hour = ? AND status = 'booked'", a.id, d, s.hour)) continue;
-      await run(db, "INSERT INTO bookings (athlete_id, date, hour, source, period, home, home_key) VALUES (?, ?, ?, 'plan', ?, 1, ?)", a.id, d, s.hour, period, key);
+      await run(db, "INSERT INTO bookings (athlete_id, date, hour, source, period, home, home_key, held) VALUES (?, ?, ?, 'plan', ?, 1, ?, ?)", a.id, d, s.hour, period, key, grace ? 1 : null);
       counts[key] = (counts[key] || 0) + 1; left--; made++;
     }
   }
+  if (grace && made) await run(db, 'UPDATE athletes SET held_period = ? WHERE id = ?', period, a.id);
   return made;
+}
+
+// Not renewed by the 5th: held sessions still ahead go back to open times (past ones stay as they happened)
+export async function releaseHeld(db, athleteId) {
+  const rows = await all(db, "SELECT date, hour FROM bookings WHERE athlete_id = ? AND held = 1 AND status = 'booked' AND date >= ?", athleteId, nowLocal().date);
+  await run(db, 'UPDATE athletes SET held_period = NULL WHERE id = ?', athleteId);
+  if (!rows.length) return 0;
+  await run(db, "UPDATE bookings SET status = 'cancelled', cancelled_at = datetime('now'), cancel_reason = 'Not renewed' WHERE athlete_id = ? AND held = 1 AND status = 'booked' AND date >= ?", athleteId, nowLocal().date);
+  for (const r of rows) await slotOpened(db, r.date, r.hour);
+  return rows.length;
+}
+// Daily job: release every family whose hold ran out
+export async function releaseAllHeld(db) {
+  const list = await all(db, "SELECT DISTINCT a.* FROM athletes a JOIN bookings b ON b.athlete_id = a.id WHERE b.held = 1 AND b.status = 'booked'");
+  let n = 0;
+  for (const a of list) if (a.period !== currentPeriod() && !inGrace(a)) n += await releaseHeld(db, a.id);
+  return n;
 }
 
 // Plan ended: free the home spot and the home sessions still ahead
@@ -158,12 +181,8 @@ export async function moveOptions(db, b) {
   const h = hoursUntil(b.date, b.hour);
   if (h <= 0 || b.status !== 'booked') return { rule: 'past', slots: [] };
   if (h < MOVE_CUTOFF_HOURS) return { rule: 'cutoff', slots: [] };
-  const sameDayOnly = h < CANCEL_HOURS;
-  if (sameDayOnly && (b.moves || 0) > 0) return { rule: 'used', slots: [] };
-  const today = nowLocal().date;
-  let days;
-  if (sameDayOnly) days = [b.date];
-  else { const mon = mondayOf(b.date); days = [...Array(7)].map((_, i) => addDays(mon, i)).filter((d) => d >= today && periodOf(d) === b.period); }
+  // Approved Jan 2027: moves stay on the same day (keeps every day full), up to 4 hours before, no limit.
+  const days = [b.date];
   const from = days[0], to = days[days.length - 1];
   const counts = await slotCounts(db, from, to);
   const closed = await closedSet(db, from, to);
@@ -176,13 +195,13 @@ export async function moveOptions(db, b) {
     const left = CAPACITY - (counts[key] || 0);
     if (left > 0) slots.push({ date: d, hour: hr, left });
   }
-  return { rule: sameDayOnly ? 'same-day' : 'same-week', slots };
+  return { rule: 'same-day', slots };
 }
 
 export async function moveBooking(db, b, date, hour, by = 'parent') {
   const opts = await moveOptions(db, b);
   const ok = opts.slots.find((s) => s.date === date && s.hour === hour);
-  if (!ok) throw new Error(opts.rule === 'cutoff' ? `Sessions can’t be moved in the last ${MOVE_CUTOFF_HOURS} hours.` : opts.rule === 'used' ? 'This session was already moved once today.' : 'That time is not available to move to.');
+  if (!ok) throw new Error(opts.rule === 'cutoff' ? `Sessions can’t be moved in the last ${MOVE_CUTOFF_HOURS} hours.` : 'That time is not available to move to.');
   const from = `${b.date}|${b.hour}`;
   await run(db, 'UPDATE bookings SET date = ?, hour = ?, moves = COALESCE(moves, 0) + 1, moved_from = ? WHERE id = ?', date, hour, from, b.id);
   const after = await slotCounts(db, date, date);
@@ -223,7 +242,7 @@ export async function rescheduleTab(db, a) {
   const { sessionBalance, rescheduleBy } = await import('./schedule.js');
   const bal = await sessionBalance(db, a);
   const period = currentPeriod(), prev = prevPeriod(period), today = nowLocal().date;
-  const rows = await all(db, "SELECT * FROM bookings WHERE athlete_id = ? AND period IN (?, ?) AND status = 'cancelled' AND cancel_reason IS NOT NULL AND cancel_reason NOT IN ('Home spot changed','Plan ended') ORDER BY date DESC", a.id, period, prev);
+  const rows = await all(db, "SELECT * FROM bookings WHERE athlete_id = ? AND period IN (?, ?) AND status = 'cancelled' AND cancel_reason IS NOT NULL AND cancel_reason NOT IN ('Home spot changed','Plan ended','Not renewed') ORDER BY date DESC", a.id, period, prev);
   const live = rows.filter((r) => today <= rescheduleBy(r.period));
   const curLeft = Math.min(rows.filter((r) => r.period === period).length, bal.planLeft);
   const waiting = bal.makeupLeft + curLeft;
@@ -296,6 +315,24 @@ f.querySelectorAll('input[name=spot]').forEach(function(i){if(i.disabled)i.datas
 }
 
 // The small "Home spot" card on the parent's schedule / athlete page
+// Book page (approved sketch, Jan 2027): "Your weekly spot" card, or "Pick my weekly spot" when there's none yet
+export async function weeklySpotCard(db, a) {
+  const st = await spotState(db, a);
+  if (st.mode === 'not-member') return '';
+  const link = `/portal/athletes/${a.id}/spot`;
+  if (st.mode === 'first') return `<div class="card" style="border:2px solid #60C9E7"><div class="bk-lab" style="color:#60C9E7">Your weekly spot</div><div style="font:500 22px/1.2 Oswald,sans-serif;text-transform:uppercase;margin:0 0 8px">Pick your days and times</div>
+<p class="bk-p">Your ${a.plan}-session plan gets ${st.need} time${st.need === 1 ? '' : 's'} a week. We book them every week for you.</p><a class="bk-btn pri" style="margin:0" href="${link}">Pick my weekly spot</a></div>`;
+  const D = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+  const boxes = st.current.map((x) => `<div style="flex:1;text-align:center;background:#101a1f;border:1px solid #22313a;border-radius:10px;padding:8px 4px"><div style="font-size:12px;color:#a8b6bd;font-weight:700">${D[x.dow]}</div><div style="font:500 20px Oswald,sans-serif">${formatHour(x.hour).replace(':00', '')}</div></div>`).join('');
+  const nm = monthName(st.next);
+  const line = st.mode === 'change' ? `Want different times? <a href="${link}">Change it for ${nm}</a> until the 25th.`
+    : st.mode === 'wait' ? `Regulars choose first. You can change it for ${nm} from ${st.opens}.`
+      : st.saved ? `${nm}: ${esc(spotsText(st.saved))}.` : `Want different times? Change it ${monthName(st.period).slice(0, 3)} 20–25 for ${nm}.`;
+  return `<div class="card"><div class="bk-lab">Your weekly spot</div><div style="display:flex;gap:8px;margin:0 0 10px">${boxes}</div>
+<div style="font-size:14px;color:#dfe8eb;line-height:1.5">Booked automatically every week of ${monthName(st.period)}.</div><div style="font-size:13px;color:#a8b6bd;margin-top:4px">${line}</div></div>`;
+}
+export { BK_CSS };
+
 export async function homeSpotCard(db, a) {
   const st = await spotState(db, a);
   if (st.mode === 'not-member') return '';
@@ -317,26 +354,47 @@ export async function spotPage(db, a) {
 }
 
 // "Change" page for one session: move it, or cancel (with a reason if 12+ hours ahead)
-export async function manageBookingBody(db, b, a) {
+const BK_CSS = `<style>.bk-h1{margin:0 0 10px;font:700 26px/1.15 Oswald,sans-serif;text-transform:uppercase}.bk-p{font-size:15px;color:#dfe8eb;line-height:1.5;margin:0 0 14px}
+.bk-g{display:grid;grid-template-columns:1fr 1fr;gap:8px}.bk-g form{margin:0}.bk-s{width:100%;background:#101a1f;border:1px solid #2a3a44;border-radius:10px;padding:10px 6px;text-align:center;color:#fff;cursor:pointer;font:inherit}
+.bk-s small{display:block;font-size:12px;color:#a8b6bd;font-weight:700}.bk-s b{display:block;font:500 20px Oswald,sans-serif}.bk-s i{display:block;font-style:normal;font-size:11px;color:#4cd28a}
+.bk-lab{font-size:12px;color:#a8b6bd;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin:0 0 10px}.bk-note{font-size:13px;color:#a8b6bd;text-align:center;line-height:1.5;margin:12px 0}
+.bk-red{display:block;text-align:center;color:#ff7a7a;font-weight:600;font-size:15px;margin:14px 0 4px}.bk-warn{background:#1d1214;border:1px solid #5a2a2e;border-left:5px solid #ff7a7a;border-radius:12px;padding:14px;margin:0 0 14px}
+.bk-warn b{display:block;font-size:16px;margin-bottom:4px}.bk-warn span{font-size:14px;color:#dfe8eb;line-height:1.5}.bk-btn{display:block;width:100%;box-sizing:border-box;text-align:center;border-radius:12px;padding:14px;font-weight:700;font-size:16px;text-decoration:none;margin:0 0 10px;cursor:pointer;font-family:inherit}
+.bk-btn.pri{background:#60C9E7;color:#000;border:1px solid #60C9E7}.bk-btn.gh{background:none;color:#fff;border:1px solid #2a3a44}.bk-btn.rd{background:none;color:#ff7a7a;border:1px solid #ff7a7a}</style>`;
+
+// Change a session (approved sketch, Jan 2027): move to another open time the same day, up to 4 hours before.
+// ?cancel=1 shows the cancel screen: 12+ hours keeps the session (2 a month); less than 12 hours counts as used.
+export async function manageBookingBody(db, b, a, { cancel = false } = {}) {
   const h = hoursUntil(b.date, b.hour);
+  const dayLong = formatDate(b.date, { weekday: 'long' });
+  const short = `${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour).replace(':00', '')}`;
+  const shortH = esc(short).replace(/ (AM|PM)$/, '&nbsp;$1');
   const when = `${formatDate(b.date, { weekday: 'long', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}`;
   const opts = await moveOptions(db, b);
   const late = h < CANCEL_HOURS;
-  const left = RESCHEDULES_PER_MONTH - (await reschedulesUsed(db, b.athlete_id, b.period));
-  const byDay = {};
-  for (const s of opts.slots) (byDay[s.date] ||= []).push(s);
-  const moveHtml = opts.slots.length ? Object.entries(byDay).map(([d, list]) => `<h3 style="margin:14px 0 8px">${formatDate(d, { weekday: 'long', month: 'short', day: 'numeric' })}</h3><div class="mv">${list.map((s) => `<form method="post" action="/portal/bookings/${b.id}/move" data-book data-title="Move session" data-btn="Move it" data-name="${esc(a.name)}" data-when="${esc((d === b.date ? '' : formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ') + formatHour(b.hour) + ' → ' + formatHour(s.hour))}" data-uses="${esc(late ? 'Same-day moves are allowed once per session.' : 'Your home spot stays the same.')}" data-note="${late ? 'This session can’t be moved again.' : 'You can still change it up to 12 hours before.'}"><input type="hidden" name="date" value="${d}"><input type="hidden" name="hour" value="${s.hour}"><button>${formatHour(s.hour).replace(':00', '')}<small>${s.left} left</small></button></form>`).join('')}</div>`).join('')
-    : `<p class="muted">${opts.rule === 'cutoff' ? `It’s less than ${MOVE_CUTOFF_HOURS} hours away, so it can’t be moved anymore.` : opts.rule === 'used' ? 'This session was already moved once today, so it can’t move again.' : late ? 'No open times left today.' : 'No open times left this week.'}</p>`;
-  const cancelHtml = late
-    ? `<p class="muted">Less than 12 hours away: cancelling now uses the session.</p><form method="post" action="/portal/bookings/${b.id}/cancel" data-book data-title="Cancel session" data-btn="Cancel anyway" data-name="${esc(a.name)}" data-when="${esc(when)}" data-uses="This session counts as used." data-note="Late cancellations and no-shows count as a used session."><input type="hidden" name="late" value="1"><button class="btn ghost">Cancel anyway (counts)</button></form>`
-    : left <= 0 && b.source !== 'single' ? `<p class="muted">You've used your ${RESCHEDULES_PER_MONTH} reschedules this month: cancelling now uses the session. You can still move it.</p><form method="post" action="/portal/bookings/${b.id}/cancel" data-book data-title="Cancel session" data-btn="Cancel anyway" data-name="${esc(a.name)}" data-when="${esc(when)}" data-uses="This session counts as used." data-note="Up to ${RESCHEDULES_PER_MONTH} reschedules a month."><label for="why">Why are you cancelling?</label><textarea id="why" name="reason" rows="2" maxlength="200" minlength="3" required></textarea><div style="margin-top:12px"><button class="btn ghost">Cancel anyway (counts)</button></div></form>`
-    : `<p class="muted">It goes back to your balance. Rebook any open time until 7 days after the month ends. <b style="color:#fff">${left} of ${RESCHEDULES_PER_MONTH} reschedules left this month.</b></p><form method="post" action="/portal/bookings/${b.id}/cancel" data-book data-title="Cancel session" data-btn="Yes, cancel" data-name="${esc(a.name)}" data-when="${esc(when)}" data-uses="The session goes to your Reschedule tab." data-note="Reschedule it by 7 days after the month ends."><label for="why">Why are you cancelling?</label><textarea id="why" name="reason" rows="2" maxlength="200" minlength="3" required placeholder="For example: travel game Saturday"></textarea><div style="margin-top:12px"><button class="btn ghost">Cancel session</button></div></form>`;
-  // Warn right away when the time rules apply
-  const warn = opts.rule === 'cutoff'
-    ? popup(null, `This session is less than ${MOVE_CUTOFF_HOURS} hours away, so it can’t be moved anymore. Coaches are preparing it. If you cancel now, the session counts as used.`, `Less than ${MOVE_CUTOFF_HOURS} hours`)
-    : late ? popup(null, `This session is less than 12 hours away. You can move it once to another open time today, up to ${MOVE_CUTOFF_HOURS} hours before. If you cancel, the session counts as used.`, 'Less than 12 hours') : '';
-  return `${warn}${CSS}<p><a href="/portal/schedule">← Schedule</a></p><h1>Change session</h1>
-<div class="card"><div class="muted" style="font-size:13px;text-transform:uppercase;letter-spacing:1px">${esc(a.name)}</div><div style="font:700 24px Oswald,sans-serif;color:#60C9E7;margin:4px 0">${esc(when)}</div>${b.home ? '<span class="pill active">Home spot</span>' : ''}${b.moved_from ? ' <span class="pill single">Moved</span>' : ''}</div>
-<div class="card"><h2>Move it</h2><p class="muted" style="margin-top:-6px">${late ? `Less than 12 hours away: move it once, to another time today, up to ${MOVE_CUTOFF_HOURS} hours before.` : 'Pick any open time this week.'}</p>${moveHtml}</div>
-<div class="card"><h2>Cancel</h2>${cancelHtml}</div>`;
+  const back = `<p style="margin:0 0 10px"><a href="/portal/schedule?a=${b.athlete_id}" style="text-decoration:none">‹ Back</a></p>`;
+  const slot = (s) => `<form method="post" action="/portal/bookings/${b.id}/move" data-book data-title="Move session" data-btn="Move it" data-name="${esc(a.name)}" data-when="${esc(formatHour(s.hour) + ' · ' + formatDate(s.date, { weekday: 'long', month: 'short', day: 'numeric' }))}" data-uses="Moves your ${esc(formatHour(b.hour))} session."><input type="hidden" name="date" value="${s.date}"><input type="hidden" name="hour" value="${s.hour}"><button class="bk-s"><small>${formatDate(s.date, { weekday: 'short' }).toUpperCase()}</small><b>${formatHour(s.hour).replace(':00', '')}</b><i>${s.left} spot${s.left === 1 ? '' : 's'}</i></button></form>`;
+  if (cancel) {
+    if (late) {
+      const canMove = opts.slots.length > 0;
+      return `${BK_CSS}${back}<h1 class="bk-h1" style="font-size:24px">Cancel ${shortH}?</h1>
+<div class="bk-warn"><b>This session will count as used</b><span>It's less than 12 hours away, so the spot can't be given to someone else in time.</span></div>
+${canMove ? `<a class="bk-btn pri" href="/portal/bookings/${b.id}">Move to another time today</a><p class="bk-note" style="margin-top:-4px">Up to ${MOVE_CUTOFF_HOURS} hours before the session.</p>` : ''}
+<a class="bk-btn gh" href="/portal/schedule?a=${b.athlete_id}">Keep my session</a>
+<form method="post" action="/portal/bookings/${b.id}/cancel" data-book data-title="Cancel session" data-btn="Cancel anyway" data-name="${esc(a.name)}" data-when="${esc(when)}" data-uses="This session counts as used." data-note="Late cancellations and no-shows count as a used session."><input type="hidden" name="late" value="1"><button class="bk-btn rd">Cancel anyway</button></form>`;
+    }
+    const left = RESCHEDULES_PER_MONTH - (await reschedulesUsed(db, b.athlete_id, b.period));
+    const over = left <= 0 && b.source !== 'single';
+    return `${BK_CSS}${back}<h1 class="bk-h1" style="font-size:24px">Cancel ${shortH}?</h1>
+<p class="bk-p">${over ? `You've used your ${RESCHEDULES_PER_MONTH} cancellations this month, so this session will count as used.` : `You keep the session and book another day this month. <b style="color:#fff">${left} of ${RESCHEDULES_PER_MONTH} cancellations left this month.</b>`}</p>
+<form class="card" method="post" action="/portal/bookings/${b.id}/cancel" data-book data-title="Cancel session" data-btn="${over ? 'Cancel anyway' : 'Yes, cancel'}" data-name="${esc(a.name)}" data-when="${esc(when)}" data-uses="${over ? 'This session counts as used.' : 'The session goes back to your balance.'}"><label for="reason">Why? (for example: travel game Saturday)</label><input id="reason" name="reason" required minlength="3" maxlength="200">
+<div style="margin-top:14px"><button class="bk-btn ${over ? 'rd' : 'pri'}" style="margin:0">${over ? 'Cancel anyway' : 'Cancel and keep the session'}</button></div></form>
+<a class="bk-btn gh" href="/portal/schedule?a=${b.athlete_id}">Keep my session</a>`;
+  }
+  const cancelLinks = `<a class="bk-red" href="/portal/bookings/${b.id}?cancel=1">Can't come at all? Cancel this session</a><p class="bk-note" style="margin-top:4px">Need a different day? Cancel ${CANCEL_HOURS}+ hours before, keep the session (${RESCHEDULES_PER_MONTH} times a month) and book the new day.</p>`;
+  if (opts.rule === 'cutoff') return `${BK_CSS}${back}<h1 class="bk-h1">Move ${shortH}</h1><div class="bk-warn"><b>It can't be moved anymore</b><span>It's less than ${MOVE_CUTOFF_HOURS} hours away and the coaches are preparing it.</span></div>${cancelLinks}`;
+  return `${BK_CSS}${back}<h1 class="bk-h1">Move ${shortH}</h1>
+<p class="bk-p">Pick another open time on ${dayLong}. You can move up to ${MOVE_CUTOFF_HOURS} hours before the session.</p>
+<div class="card"><div class="bk-lab">Open times · ${esc(formatDate(b.date, { weekday: 'long', month: 'short', day: 'numeric' }))}</div>${opts.slots.length ? `<div class="bk-g">${opts.slots.map(slot).join('')}</div>` : `<p class="muted" style="margin:0">No other open times on ${dayLong}.</p>`}</div>
+${opts.slots.length ? `<p class="bk-note">Tap a time, then confirm.${b.home ? ' Your weekly spot stays the same.' : ''}</p>` : ''}${cancelLinks}`;
 }

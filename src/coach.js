@@ -2,7 +2,7 @@
 import { hcWidget, handleHC } from './hitcoach.js';
 import { remindersCard, saveReminders } from './reminders.js';
 import { ownerPayTab, ownerPlanBox, OWNERPAY_CSS } from './ownerpay.js';
-import { sessionsTab, companyOnlyTab, PT_CSS, overviewCards } from './profiletabs.js';
+import { sessionsTab, companyOnlyTab, PT_CSS, overviewCards, GIVE_REASONS } from './profiletabs.js';
 import { permissionsTab, savePermissions } from './permissions.js';
 import { rankingPage, compareSettingsCard, saveCompareDefault, comparePlayerCard, savePlayerCompare } from './ranking.js';
 import { R_CSS, drillsPage, drillForm, saveDrill, importDrillNames, uploadDrillVideo, routinesPage, saveRoutine, assignPage, saveAssign, playerRoutineCard, saveMonthRoutine, saveSessionRoutines, routineNames } from './routines.js';
@@ -81,6 +81,18 @@ async function handleCoachInner(request, env, url, user) {
     return new Response(JSON.stringify({ n: fresh, latest: items[0] ? items[0].t : '', items, seen }), { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
   }
 
+  const gbm = path.match(/^\/coach\/bookings\/(\d+)\/giveback$/);
+  if (gbm && method === 'POST' && isOwner) {
+    const f = await request.formData();
+    const b = await one(db, "SELECT * FROM bookings WHERE id = ? AND status IN ('late_cancel','no_show')", +gbm[1]);
+    if (!b) return redirect('/coach');
+    const reason = GIVE_REASONS.includes(String(f.get('reason'))) ? String(f.get('reason')) : '';
+    if (!reason) return redirect(`/coach/athletes/${b.athlete_id}?give=${b.id}&err=${encodeURIComponent('Choose a reason.')}#sessions`);
+    const note = String(f.get('note') || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    await run(db, "UPDATE bookings SET status = 'cancelled', cancelled_at = COALESCE(cancelled_at, datetime('now')), cancel_reason = ? WHERE id = ?", `Given back · ${reason}`, b.id);
+    await run(db, 'INSERT INTO session_givebacks (athlete_id, booking_id, reason, note, by_name) VALUES (?, ?, ?, ?, ?)', b.athlete_id, b.id, reason, note || null, user.name || user.email);
+    return redirect(`/coach/athletes/${b.athlete_id}?msg=${encodeURIComponent('Session given back. It\'s back in his balance to rebook.')}#sessions`);
+  }
   const rsm = path.match(/^\/coach\/resets\/(\d+)\/(link|dismiss)$/);
   if (rsm && method === 'POST' && isOwner) return resetOwnerAction(db, env, P, +rsm[1], rsm[2]);
   if (path === '/coach') return overview(db, P, isOwner, user);
@@ -305,7 +317,7 @@ async function handleCoachInner(request, env, url, user) {
     return P({ title: 'Home spot', active: '/coach/athletes', body: `<p><a href="/coach/athletes/${a.id}">← ${esc(a.name)}</a></p><h1>Home spot · ${esc(a.name)}</h1><p class="muted">As the owner you can set this any day. ${st.mode === 'change' ? 'It applies from next month (change window is open).' : 'It applies now and books the rest of this month.'}</p>${spotPicker({ a, st: { ...st, saved: st.current }, fill: await spotFill(db, target, a.id), action: `/coach/athletes/${a.id}/spot`, owner: true })}` });
   }
   const m = path.match(/^\/coach\/athletes\/(\d+)$/);
-  if (m) return athleteDetail(db, P, +m[1], isOwner, q.get('pay') === '1', env);
+  if (m) return athleteDetail(db, P, +m[1], isOwner, q.get('pay') === '1', env, isOwner ? +(q.get('give') || 0) : 0);
   return redirect('/coach');
 }
 
@@ -433,7 +445,7 @@ ${rows.map((a) => {
 </tbody></table></div><p class="muted">${rows.length} athlete${rows.length === 1 ? '' : 's'}</p>` });
 }
 
-async function athleteDetail(db, P, id, isOwner, openPay = false, env = {}) {
+async function athleteDetail(db, P, id, isOwner, openPay = false, env = {}, give = 0) {
   const a = await one(db, 'SELECT a.*, u.name AS parent, u.phone AS parent_phone, u.email, u.heard_from, u.report_lang FROM athletes a LEFT JOIN users u ON u.id = a.parent_id WHERE a.id = ?', id);
   if (a) a.contact_phone = a.parent_phone || a.phone || '';
   if (!a) return redirect('/coach/athletes');
@@ -502,14 +514,14 @@ ${a.reviewed ? '' : `<form method="post" action="/coach/athletes/${a.id}/reviewe
   return P({ title: a.name, active: '/coach/athletes', body: UI_CSS + COACH_UI_CSS + header + tabsShell(`c${a.id}`, [
     { id: 'overview', label: 'Overview', html: (isOwner ? OWNERPAY_CSS : '') + R_CSS + overview, dot: S.flagCount > 0 },
     { id: 'plan', label: 'Plan', html: planTab, dot: S.needsBlueprint && a.status === 'Active Member' },
-    { id: 'sessions', label: 'Sessions', html: await sessionsTab(db, a, bal) },
+    { id: 'sessions', label: 'Sessions', html: await sessionsTab(db, a, bal, { isOwner, give }) },
     { id: 'progress', label: 'Progress', html: (await progressTab(db, a, { report: true, perf: true })) + `${PT_CSS}<div id="sec-report"><h2 class="pt-h">Goals &amp; grades</h2>${S.reportHtml}${await reportVideoCard(env, db, a, currentPeriod(), formatDate(currentPeriod() + '-01', { month: 'long', year: 'numeric' }))}</div><div id="sec-data"><h2 class="pt-h">Test numbers</h2>${S.dataHtml}</div>`, dot: S.needsGrades },
     { id: 'payments', label: 'Payments', html: payTab },
     { id: 'notes', label: 'Notes & videos', html: notesTab },
     { id: 'online', label: 'Online', html: a.online ? onlineTab : '' },
     { id: 'permissions', label: 'Permissions', html: await permissionsTab(db, a, isOwner) },
     { id: 'account', label: 'Company only', html: (await companyOnlyTab(db, a, isOwner, S.flagsHtml)) + account + (a.online ? '' : onlineTab), dot: isOwner && !a.reviewed },
-  ], openPay ? 'payments' : 'overview', openPay) + UI_JS });
+  ], openPay ? 'payments' : give ? 'sessions' : 'overview', openPay || !!give) + UI_JS });
 }
 
 async function schedule(db, P, date, isOwner, user, view) {

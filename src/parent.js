@@ -9,7 +9,7 @@ import { createUser, checkLogin, startSession, endSession } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
 import { stripe } from './stripe.js';
 import { parentCashBox, parentCashRequest } from './cash.js';
-import { parentBlueprint, AREAS, GRADE, METRICS, gradeGroups, gradeCompact, evalHtml, hasEval, attendance, attendanceHtml, REPORT_CSS } from './coaching.js';
+import { parentBlueprint, AREAS, AREA_GROUPS, GRADE, METRICS, gradeGroups, gradeCompact, evalHtml, hasEval, attendance, attendanceHtml, REPORT_CSS } from './coaching.js';
 import { bookedAlert, cancelAlert, bookingForParent, confirmationBody, bookingIcs, CONFIRM_SHEET } from './notify.js';
 import { UI_CSS, UI_JS, shareBtn, ring, bigNumber, monthBars, spark, track, trendChart, videoTiles, tabsShell, bottomNav } from './parentui.js';
 import { PERF_START, hasReport, hasPerf, reportUpsell, perfUpsell, addonStatus, addonAction, checkoutParams } from './addons.js';
@@ -17,7 +17,7 @@ import { logsSection } from './online.js';
 import { groupFor, rate } from './benchmarks.js';
 import { emailOwner, who, kindLabel } from './mail.js';
 import { parentWorkout, saveDrillCheck, sessionRoutine } from './routines.js';
-import { parentCompare } from './ranking.js';
+import { parentCompare, parentCompareFull } from './ranking.js';
 import { perms } from './permissions.js';
 import { homeSpotCard, spotPage, saveSpots, bookHomeSpots, dropHomeSpots, manageBookingBody, moveBooking, cancelWithReason, rescheduleTab, joinWaitlist, leaveWaitlist, openedForParent, slotOpened, spotsOf, spotsText, prevPeriod, nextPeriod } from './spots.js';
 import { parentOnline, parentOnlineAction, onlineOptions, onlineMonthCounts, onlinePill } from './online.js';
@@ -349,7 +349,6 @@ async function athleteView(db, a, user = {}) {
     return `<div class="row" style="justify-content:space-between;border-bottom:1px solid #1e242b;padding:10px 0"><b>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</b>
 ${b.home ? '<span class="pill active" style="margin-left:6px">Home</span>' : ''}<span>${b.confirmed_at ? '<span class="pill active" style="margin-right:6px">Confirmed ✓</span>' : hoursUntil(b.date, b.hour) <= CONFIRM_HOURS ? `<form class="inline" method="post" action="/portal/bookings/${b.id}/confirm" style="margin-right:6px"><button class="btn small">Confirm</button></form>` : ''}<a class="btn small ghost" href="/portal/bookings/${b.id}">Change</a></span></div>`;
   }).join('') + `<p class="muted" style="font-size:13px;margin:10px 0 0">Change or cancel ${CANCEL_HOURS}+ hours ahead. Later: move once, same day.</p>` : '<p class="muted" style="margin:0">No sessions booked.</p>';
-  const lastNote = notes[0];
   const goalsDone = goals.filter((g) => g.done).length;
   const spots = onlineOnly ? [] : await spotsOf(db, a.id);
   const nx = upcoming[0];
@@ -360,24 +359,7 @@ ${nx.coach ? `<div class="hcoach"><span class="hav">${esc(nx.coach.split(' ').ma
 <a class="hbook" href="/portal/schedule?a=${a.id}">${bal.total ? 'Book a session' : 'See schedule'}</a>`;
   const allowedN = member ? Math.max(allowed, 1) : Math.max(doneMonth + upcoming.length, 1);
   const bookedMonth = upcoming.filter((b) => b.period === period).length;
-  const sessCard = onlineOnly ? '' : `<div class="card hc">${lbl(`Sessions · ${formatDate(period + '-01', { month: 'long' })}`)}<div style="display:flex;align-items:baseline;gap:8px"><span class="hbig">${doneMonth}</span><span class="muted" style="font-size:14px">done${member ? ` of ${allowed}` : ''} · ${bookedMonth} booked${member ? ` · ${bal.planLeft} left to book` : ''}</span></div>
-<div class="hbar"><i style="width:${Math.min(100, doneMonth / allowedN * 100)}%;background:#60C9E7"></i><i style="width:${Math.min(100, bookedMonth / allowedN * 100)}%;background:#2b6a7c"></i></div>
-${upcoming.slice(0, 3).map((b) => `<div class="hrow"><span>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</span><span class="${b.coach ? '' : 'muted'}">${b.coach ? `Coach ${esc(b.coach)}` : 'Coach to be set'}</span></div>`).join('')}
-${member ? `<div class="hrow"><span>Home spot</span><span>${spots.length ? esc(spotsText(spots)) : '<span class="muted">Not picked</span>'} · <a href="/portal/athletes/${a.id}/spot">${spots.length ? 'Change' : 'Pick'}</a></span></div>` : ''}</div>`;
-  const paid = a.period === period;
-  const planCard = member && a.plan ? `<div class="card hc">${lbl('Your plan')}<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span class="hmid">${a.plan} SESSIONS A MONTH</span>${a.cancel_at ? `<span class="hchip">Ends ${esc(a.cancel_at)}</span>` : paid ? `<span class="hchip ok">${formatDate(period + '-01', { month: 'long' })} paid ✓</span>` : bal.grace ? '<span class="hchip warn">Pay by the 5th</span>' : '<span class="hchip bad">Not paid</span>'}</div>
-<div style="font-size:14px;color:#dfe8eb">${bal.planLeft} session${bal.planLeft === 1 ? '' : 's'} left${a.cancel_at ? '' : ` · next payment ${formatDate(nextPeriod(period) + '-01', { month: 'short', day: 'numeric' })}–5 · $${(a.next_plan && PLANS[a.next_plan] ? a.next_plan * PLANS[a.next_plan] : a.plan * (a.plan_rate || 0))}`}</div>
-<button type="button" class="hlink" data-go="pay">Pay, change or cancel ›</button></div>` : '';
-  const wr = member && !a.online && PM.see_routine ? await sessionRoutine(db, a.id, nx ? nx.date : today, nx || null) : null;
-  const wn = wr ? wr.items.filter((d) => d.block !== 'Homework').length : 0;
-  const workCard = wr && wn ? `<button type="button" class="hwork" data-go="workout"><span class="k">${nx && nx.date === today ? "Today's workout" : 'Next workout'}${nx ? ` · session ${upcoming.length ? doneMonth + 1 : doneMonth} of ${allowed || '?'}` : ''}</span><span class="n">${esc(wr.name.toUpperCase())}</span><span class="s">${wn} drill${wn === 1 ? '' : 's'} with videos${wr.minutes ? ` · about ${wr.minutes} min` : ''}</span><span class="go">Start workout ›</span></button>` : '';
-  const tile = (l, v, d) => `<div class="htile"><div class="l">${l}</div><div class="v">${v}${d ? ` <small class="${d.startsWith('▼') ? 'dn' : ''}">${d.replace('▲ ', '+').replace('▼ ', '−').replace(/ since.*/, '')}</small>` : ''}</div></div>`;
-  const ev = metrics.find((x) => x.m[0] === 'exit_velo'), bs = metrics.find((x) => x.m[0] === 'bat_speed');
-  const gvals = grades ? AREAS.map(([k]) => grades[k]).filter((v) => v != null) : [];
   const attRow = await one(db, "SELECT SUM(status = 'attended') AS a, SUM(status IN ('attended','no_show','late_cancel')) AS t FROM bookings WHERE athlete_id = ? AND date >= ?", a.id, addDays(today, -90));
-  const progCard = member ? `<div class="card hc">${lbl('Progress')}<div class="htiles">${tile('Exit velo', ev && perf && PM.see_tests ? ev.v : '—', ev && perf && PM.see_tests ? ev.dtxt : '')}${tile('Bat speed', bs && perf && PM.see_tests ? bs.v : '—', bs && perf && PM.see_tests ? bs.dtxt : '')}${tile('Report card', gvals.length && report ? `${(gvals.reduce((x, y) => x + y, 0) / gvals.length).toFixed(1)} / 5` : '—', '')}${tile('Attendance', attRow && attRow.t ? `${Math.round(attRow.a / attRow.t * 100)}%` : '—', '')}</div>
-<button type="button" class="hlink" data-go="progress">${report ? 'Report and video of the month ›' : 'See progress ›'}</button></div>` : '';
-  const noteCard = lastNote && PM.see_notes ? `<div class="card hc">${lbl(`Last session · ${formatDate(lastNote.date, { month: 'short', day: 'numeric' })}${lastNote.coach ? ` · Coach ${esc(lastNote.coach)}` : ''}`)}<div style="font-size:15px;line-height:1.5">${lastNote.worked_on ? `Worked on: ${esc(lastNote.worked_on)}.` : ''}${lastNote.homework ? ` Homework: ${esc(lastNote.homework)}.` : ''}</div></div>` : '';
   const HOME_CSS = `<style>.ph-head{display:flex;align-items:center;gap:14px;margin:0 0 14px}.ph-head h1{margin:0;font:700 26px/1.1 Oswald,sans-serif;text-transform:uppercase}.ph-sub{font-size:14px;color:#a8b6bd;margin-top:3px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .hc{display:flex;flex-direction:column;gap:8px}.hl{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#a8b6bd}.hbig{font:700 30px/1.15 Oswald,sans-serif}.hmid{font:600 22px/1.2 Oswald,sans-serif}
 .hcoach{display:flex;align-items:center;gap:8px;font-size:15px}.hav{width:28px;height:28px;border-radius:50%;background:#2a2340;color:#cdbdf5;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
@@ -388,9 +370,6 @@ ${member ? `<div class="hrow"><span>Home spot</span><span>${spots.length ? esc(s
 .hlink{background:none;border:0;padding:0;color:#60C9E7;font:600 14px Inter,sans-serif;text-decoration:underline;text-align:left;cursor:pointer;align-self:flex-start}
 .hwork{display:flex;flex-direction:column;gap:4px;width:100%;text-align:left;background:#60C9E7;color:#000;border:0;border-radius:14px;padding:14px 16px;margin:0 0 14px;cursor:pointer;font-family:Inter,sans-serif}.hwork .k{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}.hwork .n{font:700 22px/1.15 Oswald,sans-serif}.hwork .s{font-size:14px;font-weight:600}.hwork .go{align-self:flex-start;background:#000;color:#fff;border-radius:10px;padding:10px 14px;font-weight:700;font-size:14px;margin-top:6px}
 .htiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.htile{border:1px solid #22313a;border-radius:12px;padding:10px 12px}.htile .l{font-size:12px;color:#a8b6bd}.htile .v{font:600 24px Oswald,sans-serif}.htile small{font-size:13px;color:#4cd28a}.htile small.dn{color:#ef7d7d}</style>`;
-  const home = `${HOME_CSS}${planFirst ? `<div class="alert err" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>${member ? "This month isn't paid yet, so booking is paused." : 'Choose a plan or a single session to start booking.'}</span><button class="btn small" data-go="pay">${member ? 'Pay now' : 'See options'}</button></div>` : ''}
-${nextCard}${sessCard}${planCard}${workCard}${progCard}${noteCard}`;
-
   // ---- Training
   const routineCard = !a.online && member && a.routine ? `<div class="card"><h2>Training plan</h2><div>${esc(a.routine).replace(/\n/g, '<br>')}</div>${a.routine_updated ? `<p class="muted" style="font-size:14px;margin-bottom:0">Updated ${formatDate(a.routine_updated, { month: 'long', day: 'numeric' })}</p>` : ''}</div>` : '';
   const weekCard = !a.online && member ? await parentPlanCard(db, a) : '';
@@ -453,58 +432,139 @@ ${showVideos && n.video_url ? `<p><a class="btn small ghost" href="${esc(n.video
   // ---- Plan & payments (prepaid monthly plan)
   let planHtml;
   if (member) {
+    // Prepaid: no balances or amounts owed. Families see the plan, what it costs, when it renews.
     const cashMember = !a.stripe_subscription_id;
-    const n = nowLocal(), per = currentPeriod(), nextP = nextPeriod(per);
+    const per = currentPeriod(), nextP = nextPeriod(per);
     const paid = a.period === per, grace = bal.grace;
     const price = a.plan && a.plan_rate ? a.plan * a.plan_rate : 0;
-    const daysTo = Math.round((Date.parse(nextP + '-01T12:00:00Z') - Date.parse(n.date + 'T12:00:00Z')) / 864e5);
-    const hist = await all(db, "SELECT amount, method, kind, created_at FROM payments WHERE athlete_id = ? ORDER BY created_at DESC LIMIT 4", a.id);
+    const nextPrice = a.next_plan && PLANS[a.next_plan] ? a.next_plan * PLANS[a.next_plan] : price;
+    const hist = await all(db, "SELECT amount, method, kind, created_at FROM payments WHERE athlete_id = ? ORDER BY created_at DESC LIMIT 12", a.id);
     const ends = a.cancel_at;
-    const box = (label, inner, extra = '') => `<div class="paybox"${extra}><div class="pl">${label}</div>${inner}</div>`;
-    const status = ends ? `<span class="chip">Ends ${esc(ends)}</span>` : '<span class="chip ok">Active</span>';
-    const monthBox = paid
-      ? box(`${formatDate(per + '-01', { month: 'long' })}`, `<div class="pv ok">Paid ✓</div><p class="pm">${bal.planLeft} of ${allowed} sessions left · use them by ${formatDate(monthEnd(per), { month: 'short', day: 'numeric' })}</p><div class="goalbar">${track(allowed ? (allowed - bal.planLeft) / allowed : 0)}</div>`)
-      : grace
-        ? box(`${formatDate(per + '-01', { month: 'long' })}`, `<div class="pv warn">Pay by ${formatDate(per + '-05', { month: 'short', day: 'numeric' })}</div><p class="pm">You can keep booking until the 5th. ${bal.planLeft} of ${a.plan} sessions left.</p>`, ' style="border-color:#8a6a1c"')
-        : box(`${formatDate(per + '-01', { month: 'long' })}`, `<div class="pv bad">Booking paused</div><p class="pm">This month isn't paid yet. Pay by cash or Zelle below; you can book again once JC confirms it.</p>`, ' style="border-color:#6b2a2a"');
-    const nextBox = ends ? '' : box('Next payment', `<div class="pv">$${price} <small>${formatDate(nextP + '-01', { month: 'short', day: 'numeric' })}–${formatDate(nextP + '-05', { month: 'short', day: 'numeric' })}</small></div><p class="pm">${cashMember ? `Due in ${daysTo} day${daysTo === 1 ? '' : 's'}. Pay by cash or Zelle between the 1st and the 5th.` : `Your card is charged automatically on ${formatDate(nextP + '-01', { month: 'short', day: 'numeric' })}.`} We send a reminder 7 days before${cashMember ? ', on the 1st and on the 4th' : ''}.</p>`);
-    const choices = Object.entries(PLANS).map(([k, rate]) => `<button class="btn ${+k === (a.next_plan || a.plan) ? '' : 'ghost'}" style="width:100%;margin:0" name="plan" value="${k}"${+k === (a.next_plan || a.plan) ? ' aria-pressed="true"' : ''}>${k} sessions · $${k * rate}${+k === a.plan ? ' · now' : ''}</button>`).join('');
-    planHtml = `<style>.paybox{border:1px solid #22313a;border-radius:14px;padding:14px 16px;margin:0 0 12px;background:#0d1417}.paybox .pl{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#a8b6bd;margin-bottom:6px}.paybox .pv{font-family:Oswald,sans-serif;font-size:26px;line-height:1.2}.paybox .pv small{font-family:Inter,sans-serif;font-size:14px;color:#a8b6bd}.paybox .pm{margin:6px 0 0;font-size:14px;color:#dfe8eb}.pv.ok{color:#4cd28a}.pv.warn{color:#f2c14e}.pv.bad{color:#ef7d7d}.chip{display:inline-block;font-size:12px;font-weight:700;border:1px solid #2a3a44;border-radius:999px;padding:3px 10px;white-space:nowrap}.chip.ok{color:#4cd28a;border-color:#1f5a3c}.chip.warn{color:#f2c14e;border-color:#8a6a1c}.chip.bad{color:#ef7d7d;border-color:#6b2a2a}.payhist{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid #1b262c;font-size:14px}.payhist:first-of-type{border-top:0}</style>
-${box('Your plan', `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div class="pv">${a.plan ? `${a.plan} sessions a month` : 'Monthly membership'}</div>${status}</div><p class="pm">${price ? `$${price} a month · ` : ''}prepaid · ${cashMember ? 'cash or Zelle' : 'card'}</p>${a.next_plan && a.next_plan !== a.plan && !ends ? `<p class="pm" style="color:#60C9E7">Changing to ${a.next_plan} a month from ${formatDate(nextP + '-01', { month: 'long', day: 'numeric' })}.</p>` : ''}`)}
-${monthBox}${nextBox}
-${a.plan_rate && (paid || grace) && PM.extra ? `<form method="post" action="/portal/athletes/${a.id}/extra" style="margin:0 0 12px"><button class="btn ghost" style="width:100%">Add an extra session · $${a.plan_rate}</button></form>` : ''}
-${ends || !PM.change_plan ? '' : `<details class="paybox"><summary style="cursor:pointer;font-weight:700">Change or cancel my plan</summary>
-<form method="post" action="/portal/athletes/${a.id}/change-plan" style="margin:12px 0 0"><p class="pm" style="margin:0 0 8px">Pick a plan. The change starts on ${formatDate(nextP + '-01', { month: 'long', day: 'numeric' })}.</p><div style="display:grid;gap:8px">${choices}</div></form>
-<form method="post" action="/portal/athletes/${a.id}/cancel-plan" style="margin:14px 0 0" onsubmit="return confirm('Cancel the monthly plan? You keep this month and nothing is charged after it.')"><p class="pm" style="margin:0 0 8px">Cancel any time before the 1st. You keep this month's sessions and nothing is charged after it.</p><button class="btn danger" style="width:100%;margin:0">Cancel my plan</button></form></details>`}
-${hist.length ? box('Payment history', hist.map((h) => `<div class="payhist"><span>${esc(h.kind === 'plan' ? 'Monthly plan' : kindLabel(h.kind))}<br><small class="muted">${formatDate(h.created_at.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}${h.method ? ` · ${esc({ cash: 'Cash', zelle: 'Zelle', card: 'Card', other: 'Other' }[h.method] || h.method)}` : ''}</small></span><b style="color:#4cd28a">$${(h.amount / 100).toFixed(2).replace(/\.00$/, '')}</b></div>`).join('')) : ''}`;
+    const mon = (p) => formatDate(p + '-01', { month: 'long' });
+    const d1 = formatDate(nextP + '-01', { month: 'short', day: 'numeric' }), d5 = formatDate(nextP + '-05', { month: 'short', day: 'numeric' });
+    const chip = ends ? `<span class="hchip">Ends ${esc(ends)}</span>` : paid ? '<span class="hchip ok">Active ✓</span>' : grace ? '<span class="hchip warn">Renew by the 5th</span>' : '<span class="hchip bad">Paused</span>';
+    const state = paid ? `${mon(per)} is covered ✓` : grace ? `Renew ${mon(per)} by ${formatDate(per + '-05', { month: 'short', day: 'numeric' })}` : `Booking is paused until ${mon(per)} is renewed`;
+    const renew = ends ? `Ends ${esc(ends)}. Nothing renews after it.`
+      : cashMember ? `<b>Renews ${d1} · $${nextPrice}</b>, with cash or Zelle between ${d1} and ${d5}.`
+        : `<b>Renews ${d1} · $${nextPrice}</b>, automatic with your card.`;
+    const small = ends ? '' : cashMember ? `Pay by ${d5} to keep your spot. Change or cancel before ${d1}.` : `Cash or Zelle? Renew between ${d1} and ${d5} to keep your spot. Change or cancel before ${d1}.`;
+    const choices = Object.entries(PLANS).map(([k, rate]) => `<button class="btn ${+k === (a.next_plan || a.plan) ? '' : 'ghost'}" style="width:100%;margin:0" name="plan" value="${k}"${+k === (a.next_plan || a.plan) ? ' aria-pressed="true"' : ''}>${k} sessions · $${k * rate} a month${+k === a.plan ? ' · now' : ''}</button>`).join('');
+    const change = ends || !PM.change_plan ? '' : `<div id="mp-change" hidden style="border-top:1px solid #22313a;padding-top:10px">
+<form method="post" action="/portal/athletes/${a.id}/change-plan" style="margin:0"><p class="pm">Pick a plan. The change starts on ${formatDate(nextP + '-01', { month: 'long', day: 'numeric' })}.</p><div style="display:grid;gap:8px">${choices}</div></form>
+<form method="post" action="/portal/athletes/${a.id}/cancel-plan" style="margin:14px 0 0" onsubmit="return confirm('Cancel the monthly plan? You keep this month and nothing renews after it.')"><p class="pm">Cancel any time before the 1st. You keep this month's sessions and nothing renews after it.</p><button class="btn danger" style="width:100%;margin:0">Cancel my plan</button></form></div>`;
+    const open = `onclick="var x=document.getElementById('mp-change');if(x){x.hidden=false;x.scrollIntoView({behavior:'smooth',block:'nearest'})}"`;
+    const methodL = (m) => ({ cash: 'cash', zelle: 'Zelle', card: 'card', other: 'other' }[m] || m || '');
+    const hrow = (h, i) => `<div class="hrow mp-h"${i > 1 ? ' hidden' : ''}><span>${h.kind === 'plan' ? mon(h.created_at.slice(0, 7)) : esc(kindLabel(h.kind))}${h.method ? ` · ${esc(methodL(h.method))}` : ''} · $${(h.amount / 100).toFixed(2).replace(/\.00$/, '')}<br><small class="muted">${formatDate(h.created_at.slice(0, 10), { month: 'short', day: 'numeric' })}</small></span><b style="color:#4cd28a;font-weight:600">${h.kind === 'plan' ? 'Renewed ✓' : 'Paid ✓'}</b></div>`;
+    planHtml = `<div class="card hc" id="membership">${lbl('My membership')}<div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span class="hmid" style="font-size:20px">${a.plan ? `${a.plan} SESSIONS A MONTH` : 'MONTHLY MEMBERSHIP'}</span>${chip}</div>
+<div style="font-size:14px;color:#dfe8eb">${price ? `$${price} a month · ` : ''}prepaid · ${state}</div>
+${a.next_plan && a.next_plan !== a.plan && !ends ? `<div style="font-size:14px;color:#60C9E7">Changing to ${a.next_plan} a month from ${formatDate(nextP + '-01', { month: 'long', day: 'numeric' })}.</div>` : ''}
+<div style="font-size:14px;color:#dfe8eb;border-top:1px solid #22313a;padding-top:8px">${renew}</div>${small ? `<div class="muted" style="font-size:13px">${small}</div>` : ''}
+${change ? `<div class="h2b"><button type="button" class="hbtn" ${open}>See plans</button><button type="button" class="hbtn" ${open}>Change or cancel</button></div>${change}` : ''}</div>
+${hist.length ? `<div class="card hc">${lbl('Renewals')}${hist.map(hrow).join('')}${hist.length > 2 ? `<button type="button" class="hlink" onclick="document.querySelectorAll('.mp-h').forEach(function(x){x.hidden=false});this.remove()">See all</button>` : ''}</div>` : ''}`;
   } else {
     planHtml = `<p class="muted">Monthly plans include a personal training plan. Single sessions include notes only.</p>
 <div class="grid">${Object.entries(PLANS).map(([n, rate]) => `<form method="post" action="/portal/athletes/${a.id}/plan" class="card" style="margin:0"><input type="hidden" name="plan" value="${n}"><h3>${n / 4}x week</h3><p class="stat">$${n * rate}</p><p class="muted">${n} sessions / month · $${rate} per session</p><button class="btn" style="width:100%">Choose plan</button></form>`).join('')}
 <form method="post" action="/portal/athletes/${a.id}/single" class="card" style="margin:0"><h3>Single session</h3><p class="stat">$${SINGLE_PRICE}</p><p class="muted">Pay as you go. Notes included, no training plan.</p><button class="btn ghost" style="width:100%">Buy one session</button></form></div>
 <p class="muted" style="font-size:14px">Joining mid-month? You pay only the sessions left.</p>`;
   }
-  planHtml += onlineOptions(a) + await parentCashBox(db, a);
+  const cashBox = await parentCashBox(db, a);
+  planHtml += member ? `${onlineOptions(a)}${cashBox ? `<div class="card">${cashBox}</div>` : ''}` : onlineOptions(a) + cashBox;
   const payGo = !member && !a.online ? `<div class="card" style="border-left:4px solid #60C9E7"><h2 style="margin-top:0">Pay as you go</h2>
 <p>${esc(first)} pays per session and gets coach notes.</p>
 <p><b>Pay-as-you-go athletes don't get an individual training plan.</b> A training plan needs a set weekly schedule, so it comes with a membership.</p>
 <p class="muted" style="margin-bottom:0">Members get a swing blueprint, monthly plan, videos, a weekly spot and a lower price.</p></div>` : '';
-  const planTab = `<div class="card"><h2>${member ? 'Pay' : a.online ? 'Train in person' : 'Choose a plan'}</h2>${planHtml}</div>${addonStatus(a)}${payGo}`;
+  const planTab = member ? `${planHtml}${addonStatus(a)}` : `<div class="card"><h2>${a.online ? 'Train in person' : 'Choose a plan'}</h2>${planHtml}</div>${addonStatus(a)}${payGo}`;
 
+  // ---------------- Two tabs (approved sketch, Jan 2027): Training and Sessions
   const rs = await rescheduleTab(db, a);
-  // 5 tabs. Old tab links (#data, #notes, #videos, #reschedule) still land in the right place (see UI_JS).
   const sec = (id, html) => (html ? `<div id="sec-${id}">${html}</div>` : '');
-  const resched = !onlineOnly && rs.waiting > 0 ? sec('reschedule', rs.html) : '';
-  const homeHtml = resched + (home.trim() || (resched ? '' : '<div class="card"><p class="muted" style="margin:0">Nothing here yet.</p></div>'));
-  const progressHtml = shareTop + (await progressTab(db, a, { report, perf })) + sec('report', PM.see_report ? reportTab : '') + sec('compare', await parentCompare(db, a)) + sec('data', PM.see_tests ? dataTab : '');
+  // Detail sections open from a "›" link on a Training card and stay hidden until then
+  const more = (id, html) => (html ? `<div id="sec-${id}" class="pmore" hidden><button type="button" class="hlink" data-back>‹ Back to Training</button>${html}</div>` : '');
+  const mAbbr = (p) => formatDate(p + '-01', { month: 'short' });
+  const monthEndTxt = formatDate(monthEnd(period), { month: 'short', day: 'numeric' });
+  const nextMonthName = formatDate(nextPeriod(period) + '-01', { month: 'long' });
+
+  // My plan (the month's routine)
+  const mr = member && !a.online && PM.see_routine ? await sessionRoutine(db, a.id, today, null) : null;
+  const wp = mr ? await one(db, "SELECT goal, cue FROM week_plans WHERE athlete_id = ? AND substr(week, 1, 7) = ? ORDER BY week DESC LIMIT 1", a.id, period) : null;
+  const mrCue = (wp && wp.cue) || (mr && (mr.items.find((d) => d.cue) || {}).cue) || '';
+  const myPlan = mr ? `<div class="card hc">${lbl(`My plan · ${formatDate(period + '-01', { month: 'long' })}`)}<div class="hmid">${esc(mr.name.toUpperCase())}</div>
+<div style="font-size:14px;color:#dfe8eb;line-height:1.5">${(wp && wp.goal) || mr.fixes ? `<b>Goal:</b> ${esc((wp && wp.goal) || mr.fixes)}${mrCue ? '<br>' : ''}` : ''}${mrCue ? `<b>Key cue:</b> <span style="color:#60C9E7;font-weight:700">"${esc(mrCue.replace(/^"|"$/g, ''))}"</span>` : ''}</div></div>` : '';
+
+  // My numbers vs last month
+  const vsLast = (k) => {
+    const l = lastWith(k); if (!l) return null;
+    const prev = [...rap].reverse().find((r) => r[k] != null && r.date.slice(0, 7) < l.date.slice(0, 7));
+    return { v: +l[k], d: prev ? +l[k] - +prev[k] : null };
+  };
+  const seeNums = perf && PM.see_tests;
+  const ntile = (label, key, unitTxt, dec) => {
+    const x = seeNums ? vsLast(key) : null;
+    const d = x && x.d != null && Math.abs(x.d) > 1e-9 ? `<small class="${x.d < 0 ? 'dn' : ''}">${x.d < 0 ? '▼' : '▲'} ${x.d > 0 ? '+' : '−'}${Math.abs(x.d).toFixed(dec)}</small>` : '';
+    return `<div class="htile"><div class="l">${label}</div><div class="v">${x ? `${x.v.toFixed(dec)}${unitTxt}` : '—'}</div>${d}</div>`;
+  };
+  const cmp = member ? await parentCompareFull(db, a) : { html: '', line: '' };
+  const attTile = `<div class="htile"><div class="l">Attendance</div><div class="v">${attRow && attRow.t ? `${Math.round(attRow.a / attRow.t * 100)}%` : '—'}</div>${attRow && attRow.t ? `<small>${attRow.a} of ${attRow.t}</small>` : ''}</div>`;
+  const numbers = member ? `<div class="card hc">${lbl('My numbers · vs last month')}<div class="htiles">${ntile('Exit velo', 'exit_velo', ' mph', 1)}${ntile('Bat speed', 'bat_speed', ' mph', 1)}${ntile('Hard-hit', 'hard_hit', '%', 0)}${attTile}</div>
+${cmp.line ? `<div class="muted" style="font-size:13px">${esc(cmp.line)}</div>` : ''}<button type="button" class="hlink" data-go="data">All my numbers ›</button></div>` : '';
+
+  // Report card (latest month with grades)
+  const lastG = [grades, ...pastGrades].filter(gradeRow);
+  const rg = lastG[0], rgPrev = lastG[1];
+  const grpAvg = (g, name) => { const v = AREAS.filter((x) => x[2] === name).map(([k]) => g[k]).filter(Boolean); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; };
+  const gbar = (name) => { const v = grpAvg(rg, name); return v == null ? '' : `<div class="hgr"><span>${name}</span><div><i style="width:${(v / 5 * 100).toFixed(0)}%"></i></div><b>${v.toFixed(1)}</b></div>`; };
+  const quote = rg && (rg.strengths || rg.comment || rg.next_focus);
+  const reportCard = !member || !PM.see_report ? '' : report && rg ? `<div class="card hc">${lbl(`Report card · ${formatDate(rg.period + '-01', { month: 'long' })}`)}<div style="display:flex;align-items:baseline;gap:8px"><span class="hbig">${avg(rg).toFixed(1)}</span><span class="muted" style="font-size:14px">out of 5${rgPrev ? ` · ${avg(rg) >= avg(rgPrev) ? 'up' : 'down'} from ${avg(rgPrev).toFixed(1)}` : ''}</span></div>
+${AREA_GROUPS.map(gbar).join('')}${quote ? `<div style="font-size:14px;color:#dfe8eb;line-height:1.5;border-top:1px solid #22313a;padding-top:8px"><i>"${esc(quote.slice(0, 200))}"</i> · ${esc(rg.coach || 'Coach')}</div>` : ''}<button type="button" class="hlink" data-go="report">Open full report · past reports ›</button></div>`
+    : `<div class="card hc">${lbl('Report card')}<div class="muted" style="font-size:14px">${report ? `The ${formatDate(period + '-01', { month: 'long' })} report card shows here at the end of the month.` : 'Monthly grades on 12 areas of the swing, plus the coach\'s evaluation.'}</div><button type="button" class="hlink" data-go="report">${report ? 'Open report ›' : 'See the report card ›'}</button></div>`;
+
+  // Coach notes (last two)
+  const noteLine = (n) => `<div style="font-size:14px;color:#dfe8eb;line-height:1.5"><b>${formatDate(n.date, { month: 'short', day: 'numeric' })}${n.coach ? ` · Coach ${esc(n.coach)}` : ''}:</b> ${esc(n.worked_on || n.cues || '')}${n.homework ? ` Homework: ${esc(n.homework)}` : ''}</div>`;
+  const coachNotes = PM.see_notes && notes.length ? `<div class="card hc hnotes">${lbl('Coach notes')}${notes.slice(0, 2).map(noteLine).join('')}<button type="button" class="hlink" data-go="notes">All notes ›</button></div>` : '';
+
   const workout = member && !a.online && PM.see_routine ? await parentWorkout(db, a) : '';
-  const trainingHtml = [sec('workout', workout), sec('notes', PM.see_notes ? notesTab : ''), sec('videos', videosTab), sec('training', training)].join('');
-  return UI_CSS + `<style>.ph-head h1{margin:0;font:700 26px/1.1 Oswald,sans-serif;text-transform:uppercase}.ph-head{display:flex;align-items:center;gap:14px;margin:0 0 14px}.ph-sub{font-size:14px;color:#a8b6bd;margin-top:3px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}</style>` + hero + tabsShell(`a${a.id}`, [
-    { id: 'home', label: 'Home', html: homeHtml, dot: rs.waiting > 0 && !onlineOnly },
-    ...(onlineOnly ? [] : [{ id: 'book', label: 'Book', href: `/portal/schedule?a=${a.id}` }]),
-    { id: 'train', label: a.online ? 'Online' : 'Plan', html: trainingHtml },
-    { id: 'pay', label: member ? 'Pay' : 'Plans', html: planTab, dot: planFirst },
-    { id: 'progress', label: 'Progress', html: progressHtml },
-  ], planFirst ? 'pay' : 'home', planFirst, true) + UI_JS;
+  const trainMain = a.online || !member
+    ? [sec('workout', workout), sec('training', training), sec('notes', PM.see_notes ? notesTab : ''), sec('videos', videosTab), sec('report', PM.see_report ? shareTop + reportTab : ''), sec('data', (await progressTab(db, a, { report, perf })) + (PM.see_tests ? dataTab : ''))].join('')
+    : myPlan + workout + numbers + reportCard + coachNotes
+      + more('data', (await progressTab(db, a, { report, perf })) + (PM.see_tests ? dataTab : '') + (cmp.html ? `<div id="sec-compare">${cmp.html}</div>` : ''))
+      + more('report', shareTop + reportTab) + more('notes', notesTab + videosTab)
+      + (mr ? '' : sec('training', training));
+  const trainingTab = hero + (trainMain.trim() || '<div class="card"><p class="muted" style="margin:0">Nothing here yet.</p></div>');
+
+  // Sessions tab: one alert at a time, then next session, book, sessions, membership, renewals
+  let alertBox = '';
+  if (member && !a.cancel_at) {
+    const per = currentPeriod(), paidNow = a.period === per;
+    const daysToNext = Math.round((Date.parse(nextPeriod(per) + '-01T12:00:00Z') - Date.parse(today + 'T12:00:00Z')) / 864e5);
+    const al = (cls, t, x, btn = '') => `<div class="halert ${cls}"><b>${t}</b><span>${x}</span>${btn}</div>`;
+    if (!paidNow && !bal.grace) alertBox = al('bad', `${formatDate(per + '-01', { month: 'long' })} isn't renewed yet`, 'Booking is paused until it\'s renewed.', `<button type="button" class="hbtn pri" data-go="membership">Renew</button>`);
+    else if (!paidNow && bal.grace) alertBox = al('warn', `Renew by ${formatDate(per + '-05', { month: 'short', day: 'numeric' })} (cash or Zelle)`, `Bring cash or send Zelle by ${formatDate(per + '-05', { month: 'short', day: 'numeric' })} to keep your spot.`);
+    else if (paidNow && nowLocal().day <= 3) alertBox = al('ok', `Plan renewed for ${formatDate(per + '-01', { month: 'long' })}`, `${formatDate(per + '-01', { month: 'long' })} is covered.`);
+    else if (bal.planLeft > 0 && bal.planLeft <= 2) alertBox = al('warn', `${bal.planLeft} session${bal.planLeft === 1 ? '' : 's'} left this month`, `Book ${bal.planLeft === 1 ? 'it' : 'them'} before ${monthEndTxt}, or add an extra session.`);
+    else if (allowed && bal.planLeft === 0 && doneMonth >= allowed) alertBox = al('warn', 'Last session of the month', `Session ${allowed} of ${allowed} is done. See you in ${nextMonthName}.`);
+    else if (daysToNext <= 7) alertBox = al('info', `Your plan renews on ${formatDate(nextPeriod(per) + '-01', { month: 'short', day: 'numeric' })}`, a.stripe_subscription_id ? `Nothing to do if you pay by card. Want to change or cancel? Do it before ${formatDate(nextPeriod(per) + '-01', { month: 'short', day: 'numeric' })}.` : `Renew with cash or Zelle between the 1st and the 5th.`);
+  }
+  const pastMonth = member ? await all(db, "SELECT date, hour FROM bookings WHERE athlete_id = ? AND period = ? AND status = 'attended' ORDER BY date DESC, hour DESC LIMIT 3", a.id, period) : [];
+  const monthUp = upcoming.filter((b) => b.period === period);
+  const rowsS = [...monthUp.map((b) => `<div class="hrow"><span>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</span><span class="${b.coach ? '' : 'muted'}">${b.coach ? `Coach ${esc(b.coach)}` : 'Coach to be set'}</span></div>`),
+    ...pastMonth.map((b) => `<div class="hrow muted"><span>${formatDate(b.date, { weekday: 'short', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}</span><span>Done ✓</span></div>`)].slice(0, 3);
+  const sessions2 = onlineOnly ? '' : `<div class="card hc">${lbl(`Sessions · ${formatDate(period + '-01', { month: 'long' })}`)}${member ? `<div style="display:flex;align-items:baseline;gap:8px"><span class="hbig" style="color:#f2c14e">${bal.planLeft}</span><span style="font-size:15px;color:#dfe8eb">left · use them by ${monthEndTxt}</span></div>` : ''}
+<div class="hbar"><i style="width:${Math.min(100, doneMonth / allowedN * 100)}%;background:#60C9E7"></i><i style="width:${Math.min(100, bookedMonth / allowedN * 100)}%;background:#2b6a7c"></i></div>
+<div class="muted" style="font-size:14px">${doneMonth} done · ${bookedMonth} booked${member ? ` · ${bal.planLeft} to book` : ''}</div>
+${rowsS.join('')}${member ? `<div class="hrow"><span>Home spot</span><span>${spots.length ? esc(spotsText(spots)) : '<span class="muted">Not picked</span>'} · <a href="/portal/athletes/${a.id}/spot">${spots.length ? 'Change' : 'Pick'}</a></span></div>` : ''}
+${member && a.plan_rate && (a.period === period || bal.grace) && PM.extra ? `<form method="post" action="/portal/athletes/${a.id}/extra" style="margin:0"><button class="hlink">Add an extra session ›</button></form>` : ''}</div>`;
+  const resched = !onlineOnly && rs.waiting > 0 ? sec('reschedule', rs.html) : '';
+  const planFirstBox = planFirst && !member ? `<div class="alert err">Choose a plan or a single session to start booking.</div>` : '';
+  const sessionsTab = `<h1 class="ptitle">Sessions</h1>${alertBox}${planFirstBox}${resched}${nextCard}${sessions2}${planTab}`;
+
+  const SESS_CSS = `<style>.ptitle{margin:0 0 14px;font:700 26px/1.1 Oswald,sans-serif;text-transform:uppercase}
+.halert{display:flex;flex-direction:column;gap:4px;background:#101a1f;border:1px solid #22313a;border-left:5px solid #60C9E7;border-radius:12px;padding:12px 14px;margin:0 0 14px;font-size:14px;color:#dfe8eb}.halert b{font-size:15px;color:#fff}.halert.warn{border-color:#f2c14e}.halert.bad{border-color:#ef7d7d}.halert.ok{border-color:#4cd28a}.halert .hbtn{margin-top:6px}
+.hgr{display:flex;align-items:center;gap:10px;font-size:14px}.hgr span{width:84px;color:#dfe8eb}.hgr div{flex:1;height:8px;background:#16202a;border-radius:4px;overflow:hidden}.hgr i{display:block;height:100%;background:#60C9E7}.hgr b{width:30px;text-align:right}
+.hnotes>div+div{border-top:1px solid #1b262c;padding-top:8px}.htile small{display:block}.pm{margin:6px 0 8px;font-size:14px;color:#dfe8eb}</style>`;
+  return UI_CSS + HOME_CSS + SESS_CSS + tabsShell(`a${a.id}`, [
+    { id: 'train', label: 'Training', sub: 'Plan · numbers · reports', html: trainingTab },
+    { id: 'sessions', label: 'Sessions', sub: 'Book · plan · renewals', html: sessionsTab, dot: planFirst || (rs.waiting > 0 && !onlineOnly) },
+  ], planFirst ? 'sessions' : 'train', planFirst, true) + UI_JS;
 }
 
 const CONFIRM_HOURS = 72; // the Confirm button shows 3 days before the session
@@ -570,7 +630,7 @@ async function schedulePage(db, user, athleteId, w, flash, error) {
     : bal.isMember ? `<div class="alert">All of ${esc(a.name.split(' ')[0])}'s sessions this month are booked. Need one more? <a href="/portal/athletes/${a.id}">Add an extra session</a>.</div>`
     : `<div class="alert">${esc(a.name)} has no sessions to book right now. <a href="/portal/athletes/${a.id}">Choose a plan or a single session</a> to book a time.</div>`;
 
-  return page({ title: 'Schedule', user, tabs: TABS, active: '/portal/schedule', flash, error, body: `${athleteId ? UI_CSS + bottomNav(athleteId, 'book') : ''}
+  return page({ title: 'Schedule', user, tabs: TABS, active: '/portal/schedule', flash, error, body: `${athleteId ? UI_CSS + bottomNav(athleteId, 'sessions') : ''}
 <h1>Schedule</h1>
 ${await upcomingCard(db, user, 50, false)}
 <h2 style="margin-top:28px">Open times</h2>

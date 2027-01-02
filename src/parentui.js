@@ -23,12 +23,13 @@ export const UI_CSS = `<style>
 .ptabs::-webkit-scrollbar{display:none}
 .ptabs button{flex:none;background:#0d1014;border:1px solid #1e242b;color:#c9d2da;border-radius:999px;padding:9px 14px;font:600 14px Inter,sans-serif;cursor:pointer;display:inline-flex;gap:6px;align-items:center}
 .ptabs button.on{background:#60C9E7;color:#000;border-color:#60C9E7}
-.ptabs .dot{width:7px;height:7px;border-radius:50%;background:#ff6b6b}
+.ptabs .dot{width:7px;height:7px;border-radius:50%;background:#ff6b6b;display:inline-block;margin-left:6px;vertical-align:middle}.ptabs .ts{display:none}
 .ptabs .plink{flex:none;background:#0d1014;border:1px solid #1e242b;color:#c9d2da;border-radius:999px;padding:9px 14px;font:600 14px Inter,sans-serif;text-decoration:none;display:inline-flex;align-items:center}
 .pbonly,.pbpad{display:none}
 @media(max-width:760px){.ptabs[data-bottom="1"]{position:fixed;left:0;right:0;bottom:0;top:auto;margin:0;z-index:30;background:#0d1417;border-top:1px solid #22313a;border-bottom:0;padding:6px 4px calc(6px + env(safe-area-inset-bottom));justify-content:space-around;gap:0;overflow:visible;display:flex}
 .ptabs[data-bottom="1"] button,.ptabs[data-bottom="1"] .plink{flex:1;justify-content:center;background:none;border:0;border-radius:10px;color:#a8b6bd;padding:10px 2px;font:600 13px Inter,sans-serif}
-.ptabs[data-bottom="1"] button.on,.ptabs[data-bottom="1"] .plink.on{background:none;color:#60C9E7;font-weight:700}.pbpad{display:block;height:76px}}
+.ptabs[data-bottom="1"] button.on,.ptabs[data-bottom="1"] .plink.on{background:#12242b;color:#60C9E7;font-weight:700}.pbpad{display:block;height:84px}
+.ptabs[data-bottom="1"]{gap:8px;padding:8px 12px calc(10px + env(safe-area-inset-bottom))}.ptabs[data-bottom="1"] button,.ptabs[data-bottom="1"] .plink{flex-direction:column;gap:2px;padding:8px 4px}.ptabs[data-bottom="1"] .tl{font-size:15px;font-weight:700;color:#fff}.ptabs[data-bottom="1"] .on .tl{color:#60C9E7}.ptabs[data-bottom="1"] .ts{display:block;font-size:11px;font-weight:500;color:#a8b6bd}}
 .pp{display:none}.pp.on{display:block;animation:fadein .25s ease-out}
 @keyframes fadein{from{opacity:0;transform:translateY(6px)}}
 .mini{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -144,30 +145,30 @@ export function videoTiles(list, fmt) {
 // Tabs: [{id, label, html, dot}]
 export function tabsShell(key, tabs, def, force = def === 'plan' || def === 'pay', bottom = false) {
   const list = tabs.filter((t) => t.html || t.href);
-  return `<div class="ptabs" role="tablist" data-key="${esc(key)}" data-default="${esc(def)}" data-force="${force ? 1 : 0}"${bottom ? ' data-bottom="1"' : ''}>${list.map((t) => t.href ? `<a class="plink" href="${esc(t.href)}">${esc(t.label)}</a>` : `<button type="button" role="tab" data-tab="${t.id}">${esc(t.label)}${t.dot ? '<span class="dot"></span>' : ''}</button>`).join('')}</div>
+  return `<div class="ptabs" role="tablist" data-key="${esc(key)}" data-default="${esc(def)}" data-force="${force ? 1 : 0}"${bottom ? ' data-bottom="1"' : ''}>${list.map((t) => t.href ? `<a class="plink" href="${esc(t.href)}">${esc(t.label)}</a>` : `<button type="button" role="tab" data-tab="${t.id}"><span class="tl">${esc(t.label)}${t.dot ? '<span class="dot"></span>' : ''}</span>${t.sub ? `<span class="ts">${esc(t.sub)}</span>` : ''}</button>`).join('')}</div>
 ${list.filter((t) => t.html).map((t) => `<section class="pp" role="tabpanel" data-panel="${t.id}">${t.html}</section>`).join('')}${bottom ? '<div class="pbpad"></div>' : ''}`;
 }
 // The same bottom menu on pages outside the athlete view (Schedule = Book)
 export function bottomNav(aid, active) {
-  const items = [['home', 'Home'], ['book', 'Book'], ['train', 'Plan'], ['pay', 'Pay'], ['progress', 'Progress']];
-  return `<nav class="ptabs pbonly" data-bottom="1" aria-label="Main">${items.map(([id, l]) => `<a class="plink${id === active ? ' on' : ''}" href="${id === 'book' ? `/portal/schedule?a=${aid}` : `/portal?a=${aid}#${id}`}"${id === active ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav><div class="pbpad"></div>`;
+  const items = [['train', 'Training', 'Plan · numbers · reports'], ['sessions', 'Sessions', 'Book · plan · renewals']];
+  return `<nav class="ptabs pbonly" data-bottom="1" aria-label="Main">${items.map(([id, l, sub]) => `<a class="plink${id === active ? ' on' : ''}" href="/portal?a=${aid}#${id}"${id === active ? ' aria-current="page"' : ''}><span class="tl">${l}</span><span class="ts">${sub}</span></a>`).join('')}</nav><div class="pbpad"></div>`;
 }
 
 export const UI_JS = `<script>
 (function(){
 var bar=document.querySelector('.ptabs');
-var ALIAS={plan:'pay',workout:'train',compare:'progress',report:'progress',data:'progress',notes:'train',videos:'train',training:'train',online:'train',reschedule:'home'};
+var ALIAS={home:'train',progress:'train',workout:'train',compare:'train',report:'train',data:'train',notes:'train',videos:'train',training:'train',online:'train',pay:'sessions',plan:'sessions',book:'sessions',membership:'sessions',reschedule:'sessions',cash:'sessions'};
 function show(id,scroll){if(!bar)return;var sub=null;if(!bar.querySelector('[data-tab="'+id+'"]')&&ALIAS[id]){sub=id;id=ALIAS[id]}var b=bar.querySelector('[data-tab="'+id+'"]');if(!b)return;
 bar.querySelectorAll('button').forEach(function(x){var on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
 document.querySelectorAll('.pp').forEach(function(p){var on=p.getAttribute('data-panel')===id;p.classList.toggle('on',on);if(on){p.classList.remove('on-show');void p.offsetWidth;p.classList.add('on-show');count(p)}});
 try{sessionStorage.setItem('tab:'+bar.dataset.key,id)}catch(e){}
 history.replaceState(null,'','#'+id);
 b.scrollIntoView({block:'nearest',inline:'center'});
-if(sub){var el=document.getElementById('sec-'+sub);if(el){setTimeout(function(){el.scrollIntoView({behavior:'smooth',block:'start'})},60);return}}
+if(sub){var el=document.getElementById('sec-'+sub)||document.getElementById(sub);if(el){if(el.hidden){document.querySelectorAll('.pmore').forEach(function(m){m.hidden=true});el.hidden=false}setTimeout(function(){el.scrollIntoView({behavior:'smooth',block:'start'})},60);return}}
 if(scroll){var y=bar.getBoundingClientRect().top+scrollY-(parseInt(getComputedStyle(bar).top)||0);if(scrollY>y)scrollTo({top:y,behavior:'smooth'})}}
 function count(root){root.querySelectorAll('[data-count]').forEach(function(el){var t=+el.dataset.count,d=+(el.dataset.dec||0),s=performance.now();function f(n){var k=Math.min(1,(n-s)/700);el.textContent=(t*(1-Math.pow(1-k,3))).toFixed(d);if(k<1)requestAnimationFrame(f)}requestAnimationFrame(f)})}
 if(bar){bar.addEventListener('click',function(e){var b=e.target.closest('[data-tab]');if(b)show(b.dataset.tab,true)});
-document.addEventListener('click',function(e){var j=e.target.closest('[data-go]');if(j){e.preventDefault();show(j.dataset.go,true)}});
+document.addEventListener('click',function(e){var j=e.target.closest('[data-go]');if(j){e.preventDefault();show(j.dataset.go,true)}var k=e.target.closest('[data-back]');if(k){var m=k.closest('.pmore');if(m)m.hidden=true;scrollTo({top:0,behavior:'smooth'})}});
 var st=null;try{st=sessionStorage.getItem('tab:'+bar.dataset.key)}catch(e){}
 var h=location.hash.slice(1);var force=bar.dataset.force==='1';
 show((h&&(bar.querySelector('[data-tab="'+h+'"]')||ALIAS[h]))?h:(!force&&st&&bar.querySelector('[data-tab="'+st+'"]'))?st:bar.dataset.default);}

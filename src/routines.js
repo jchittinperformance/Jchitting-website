@@ -289,30 +289,29 @@ export async function parentWorkout(db, a) {
   const n = b ? (await one(db, "SELECT COUNT(*) AS n FROM bookings WHERE athlete_id = ? AND period = ? AND status IN ('booked','attended','no_show','late_cancel') AND (date < ? OR (date = ? AND hour <= ?))", a.id, day.slice(0, 7), day, day, b.hour)).n : 0;
   const checked = new Set((await all(db, 'SELECT drill_id FROM drill_checks WHERE athlete_id = ? AND date = ?', a.id, day)).map((x) => x.drill_id));
   const work = r.items.filter((d) => d.block !== 'Homework'), hw = r.items.filter((d) => d.block === 'Homework');
-  const done = work.filter((d) => checked.has(d.id)).length;
-  const when = b ? (b.date === today ? `Today · ${formatHour(b.hour)}` : `${formatDate(b.date, { weekday: 'long', month: 'short', day: 'numeric' })} · ${formatHour(b.hour)}`) : 'This month';
   // In-person players have a coach in the cage: no videos. Online players train alone, so they see the how-to video.
   const vid = !!a.online;
   const card = (d, i) => {
     const ok = checked.has(d.id);
     const steps = lines(d.steps);
     const th = vid ? thumb(d, 'wk-img') : `<div class="wk-img wk-num">${i + 1}</div>`;
-    return `<details class="wk-d${ok ? ' ok' : ''}"><summary><div class="wk-th">${th}</div><div class="wk-tx"><span class="k">${i + 1} · ${esc(d.station)}</span><b>${esc(d.name)}</b><span class="r">${esc(d.item_reps || d.reps || '')}</span>${d.cue ? `<span class="c">${esc(d.cue)}</span>` : ''}</div><span class="wk-ck" aria-label="${ok ? 'Done' : 'Not done'}">${ok ? '✓' : ''}</span></summary>
+    const cue = d.cue ? ` · ${esc(d.cue.toLowerCase().replace(/^"|"$/g, ''))}` : '';
+    return `<details class="wk-d${ok ? ' ok' : ''}"><summary>${vid ? `<div class="wk-th">${th}</div>` : `<span class="wk-n">${i + 1}</span>`}<div class="wk-tx"><b>${esc(d.name)}</b><span class="r">${esc(d.item_reps || d.reps || '')}${cue}</span></div><span class="wk-ck" aria-label="${ok ? 'Done' : 'Not done'}">${ok ? '✓' : ''}</span></summary>
 <div class="wk-body">${!vid ? '' : d.video_key ? `<video controls playsinline preload="none" src="/portal/drills/${d.id}/video#t=0.1"></video>` : d.video_url ? `<a class="btn ghost" href="${esc(d.video_url)}" target="_blank" rel="noopener" style="display:block;text-align:center">Watch the video</a>` : ''}
-${steps.length ? `<div class="wk-h">How to do it</div><ol>${steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}${d.cue ? `<div class="wk-h">Key cue</div><div class="wk-cue">"${esc(d.cue)}"</div>` : ''}${d.mistake ? `<div class="wk-h">Common mistake</div><p>${esc(d.mistake)}</p>` : ''}
+${steps.length ? `<div class="wk-h">How to do it</div><ol>${steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}${d.cue ? `<div class="wk-h">Key cue</div><div class="wk-cue">"${esc(d.cue)}"</div>` : ''}${d.mistake ? `<div class="wk-h">Common mistake</div><p>${esc(d.mistake)}</p>` : ''}
 <form method="post" action="/portal/athletes/${a.id}/drill"><input type="hidden" name="drill_id" value="${d.id}"><input type="hidden" name="date" value="${day}"><input type="hidden" name="done" value="${ok ? '0' : '1'}"><button class="btn ${ok ? 'ghost' : ''}" style="width:100%;margin:0${ok ? '' : ';background:#4cd28a;border-color:#4cd28a;color:#000'}">${ok ? 'Mark not done' : 'Mark done ✓'}</button></form></div></details>`;
   };
-  return `<style>.wk-top{background:#60C9E7;color:#000;border-radius:14px;padding:14px 16px;margin:0 0 12px}.wk-top .k{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}.wk-top .n{font:700 24px/1.15 Oswald,sans-serif;margin:4px 0}.wk-top .s{font-size:14px;font-weight:600}
-.wk-bar{display:flex;align-items:center;gap:10px;margin:0 0 12px}.wk-bar div{flex:1;height:8px;border-radius:4px;background:#22313a;overflow:hidden}.wk-bar i{display:block;height:100%;background:#4cd28a}.wk-bar span{font-size:13px;color:#a8b6bd;white-space:nowrap}
-.wk-d{background:#0d1417;border:1px solid #22313a;border-radius:14px;margin:0 0 10px}.wk-d.ok{border-color:#1f5a3c}.wk-d summary{display:flex;align-items:center;gap:12px;padding:10px;cursor:pointer;list-style:none}.wk-d summary::-webkit-details-marker{display:none}
-.wk-th{width:92px;flex-shrink:0}.wk-num{font:700 30px Oswald,sans-serif;color:#60C9E7}.wk-img{width:100%;aspect-ratio:4/3;border-radius:10px;background:linear-gradient(135deg,#1b2a33,#10202a);display:flex;align-items:center;justify-content:center;color:#a8b6bd;font-size:11px;object-fit:cover;text-align:center}
-.wk-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.wk-tx .k{font-size:11px;color:#a8b6bd;font-weight:700;letter-spacing:.05em;text-transform:uppercase}.wk-tx b{font-size:16px}.wk-tx .r{font-size:13px;color:#60C9E7;font-weight:600}.wk-tx .c{font-size:12px;color:#a8b6bd}
-.wk-ck{width:28px;height:28px;border-radius:50%;border:2px solid #2a3a44;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:15px}.wk-d.ok .wk-ck{background:#4cd28a;border-color:#4cd28a;color:#000}
-.wk-body{padding:0 14px 14px}.wk-body video{width:100%;max-height:480px;background:#000;border-radius:12px;display:block;margin-bottom:10px}.wk-h{font-size:12px;color:#a8b6bd;font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin:12px 0 4px}.wk-body ol{margin:0;padding-left:20px;line-height:1.55}.wk-body p{margin:0}.wk-cue{font:700 22px Oswald,sans-serif;color:#60C9E7}.wk-body form{margin-top:14px}</style>
-<div class="card" id="workout"><h2 style="margin-top:0">${b && b.date === today ? 'Today\'s workout' : 'Next workout'}</h2>
-<div class="wk-top"><div class="k">${esc(when)}${n ? ` · session ${n} of ${a.sessions_allowed || a.plan || n}` : ''}</div><div class="n">${esc(r.name)}</div><div class="s">${work.length} drill${work.length === 1 ? '' : 's'}${r.minutes ? ` · about ${r.minutes} min` : ''}${r.fixes ? ` · ${esc(r.fixes)}` : ''}</div></div>
-<div class="wk-bar"><div><i style="width:${work.length ? Math.round(done / work.length * 100) : 0}%"></i></div><span>${done} of ${work.length} done</span></div>
-${work.map(card).join('')}${hw.length ? `<div class="wk-h" style="margin:14px 0 8px">Homework</div>${hw.map((d, i) => card(d, work.length + i)).join('')}` : ''}</div>`;
+  const label = `${b && b.date === today ? "Today's workout" : 'Next workout'}${n ? ` · session ${n} of ${a.sessions_allowed || a.plan || n}` : ''}`;
+  return `<style>.wk-d{border-top:1px solid #1b262c}.wk-d summary{display:flex;align-items:center;gap:12px;padding:9px 0;cursor:pointer;list-style:none}.wk-d summary::-webkit-details-marker{display:none}
+.wk-n{width:34px;height:34px;border-radius:8px;background:#16202a;color:#60C9E7;display:flex;align-items:center;justify-content:center;font:600 18px Oswald,sans-serif;flex-shrink:0}
+.wk-th{width:72px;flex-shrink:0}.wk-img{width:100%;aspect-ratio:4/3;border-radius:8px;background:linear-gradient(135deg,#1b2a33,#10202a);display:flex;align-items:center;justify-content:center;color:#a8b6bd;font-size:11px;object-fit:cover;text-align:center}
+.wk-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.wk-tx b{font-size:15px}.wk-tx .r{font-size:12px;color:#a8b6bd}
+.wk-ck{width:26px;height:26px;border-radius:50%;border:2px solid #2a3a44;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:14px;box-sizing:border-box}.wk-d.ok .wk-ck{background:#4cd28a;border-color:#4cd28a;color:#000}
+.wk-body{padding:0 0 12px 46px}.wk-body video{width:100%;max-height:480px;background:#000;border-radius:12px;display:block;margin-bottom:10px}.wk-h{font-size:12px;color:#a8b6bd;font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin:12px 0 4px}.wk-body ol{margin:0;padding-left:20px;line-height:1.55}.wk-body p{margin:0}.wk-cue{font:700 20px Oswald,sans-serif;color:#60C9E7}.wk-body form{margin-top:14px}
+.wk-hw{font-size:13px;color:#a8b6bd;border-top:1px solid #1b262c;padding-top:8px}.wk-hw b{color:#dfe8eb}.wk-tip{font-size:12px;color:#a8b6bd}</style>
+<div class="card hc" id="workout"><div class="hl">${label}</div>
+<div>${work.map(card).join('')}</div>
+${hw.length ? `<div class="wk-hw"><b>Homework:</b> ${hw.map((d) => esc(`${d.name}${d.item_reps || d.reps ? ` ${d.item_reps || d.reps}` : ''}`)).join('; ')}</div>` : ''}<div class="wk-tip">Tap a drill for the steps and the common mistake.</div></div>`;
 }
 
 export async function saveDrillCheck(db, a, f) {

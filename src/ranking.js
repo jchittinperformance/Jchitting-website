@@ -118,19 +118,21 @@ ${st.n ? `${kpi}<div class="rk-two"><div style="display:flex;flex-direction:colu
 export const COMPARE = { off: 'Off', avg: 'Average only', top: 'Average + Top 10 line' };
 export async function compareMode(db, a) { return a.compare_view && COMPARE[a.compare_view] ? a.compare_view : ((await getSetting(db, 'compare_default')) || 'off'); }
 
-export async function parentCompare(db, a) {
+export async function parentCompare(db, a) { return (await parentCompareFull(db, a)).html; }
+// html: the You vs the academy card; line: one sentence for the Training tab
+export async function parentCompareFull(db, a) {
   const mode = await compareMode(db, a);
-  if (mode === 'off') return '';
+  if (mode === 'off') return { html: '', line: '' };
   const players = await computeRanking(db);
   const me = players.find((p) => p.id === a.id);
-  if (!me || me.g == null) return '';
+  if (!me || me.g == null) return { html: '', line: '' };
   const rows = [];
   for (const ind of INDICATORS) {
     const v = me.v[ind.k]; if (v == null) continue;
     const st = groupStats(players, ind.k, me.g); if (st.n < MIN_GROUP || st.list[0].v[ind.k] === st.list[st.n - 1].v[ind.k]) continue;
     rows.push({ ind, v, st });
   }
-  if (!rows.length) return '';
+  if (!rows.length) return { html: '', line: '' };
   const above = rows.filter((r) => r.v >= r.st.avg).length;
   const bar = ({ ind, v, st }) => {
     const vals = st.list.map((p) => p.v[ind.k]); let lo = Math.min(...vals, v), hi = Math.max(...vals, v); if (hi - lo < 1) hi = lo + 1;
@@ -141,10 +143,13 @@ export async function parentCompare(db, a) {
 <div class="cp-f"><span>Average ${fmt(ind, st.avg)}</span>${mode === 'top' && !st.small ? `<span class="rk-top">Top 10 ${fmt(ind, st.topFrom)}</span>` : ''}</div></div>`;
   };
   const g = GROUPS[me.g] + (me.g < 5 ? ' years' : '');
-  return `${CSS}<style>.cp-r{padding:10px 0;border-top:1px solid #1b262c}.cp-r:first-of-type{border-top:0}.cp-h{display:flex;justify-content:space-between;gap:10px;font-size:14px;flex-wrap:wrap}.cp-b{position:relative;height:10px;border-radius:5px;background:#22313a;margin:8px 0 4px}.cp-b i{position:absolute;left:0;top:0;bottom:0;border-radius:5px}.cp-b s{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fff;text-decoration:none}.cp-b s.t{background:#60C9E7}.cp-f{display:flex;justify-content:space-between;font-size:12px;color:#a8b6bd}</style>
+  const lr = rows.find((r) => r.ind.k === 'ev') || rows[0];
+  const line = `${lr.v >= lr.st.avg ? 'Above' : 'Below'} the academy average for ${GROUPS[me.g]} in ${lr.ind.label.toLowerCase()}.`;
+  const html = `${CSS}<style>.cp-r{padding:10px 0;border-top:1px solid #1b262c}.cp-r:first-of-type{border-top:0}.cp-h{display:flex;justify-content:space-between;gap:10px;font-size:14px;flex-wrap:wrap}.cp-b{position:relative;height:10px;border-radius:5px;background:#22313a;margin:8px 0 4px}.cp-b i{position:absolute;left:0;top:0;bottom:0;border-radius:5px}.cp-b s{position:absolute;top:-4px;bottom:-4px;width:2px;background:#fff;text-decoration:none}.cp-b s.t{background:#60C9E7}.cp-f{display:flex;justify-content:space-between;font-size:12px;color:#a8b6bd}</style>
 <div class="card" id="compare"><h2 style="margin-top:0">You vs the academy</h2><p class="muted" style="margin:0 0 10px;font-size:14px">Players ${esc(g)} · white line = academy average${mode === 'top' ? ', blue line = where the Top 10 starts' : ''}.</p>
 <div style="font:700 30px Oswald,sans-serif" class="${above * 2 >= rows.length ? 'rk-up' : 'rk-dn'}">${above * 2 >= rows.length ? 'ABOVE' : 'BELOW'} <span style="font:500 15px Inter,sans-serif;color:#dfe8eb">average in ${above} of ${rows.length}</span></div>
 ${rows.map(bar).join('')}<p class="muted" style="font-size:12px;margin:10px 0 0">Only the average${mode === 'top' ? ' and the Top 10 line are' : ' is'} shown. You never see other players' names.</p></div>`;
+  return { html, line };
 }
 
 // Owner controls: default for everyone (Settings) and per player (Account tab)

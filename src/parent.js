@@ -497,7 +497,7 @@ ${hist.length ? `<div class="card hc">${lbl('Renewals')}${hist.map(hrow).join(''
   const freeBk = !member && !a.online && !freeOk ? await freeBooking(db, a) : null;
   const newCards = !member && !a.online ? planCards(a, { welcome: !freeBk && a.first_time === 0 || a.free_status === 'blocked', recommended: a.rec_plan || 0, payAttr }) : '';
   const singleCard = !member && !a.online ? `<form method="post" action="/portal/athletes/${a.id}/single" class="card" style="margin:0 0 14px"${payAttr('single')}><h3 style="margin-top:0">Single session · $${SINGLE_PRICE}</h3><p class="muted">Pay as you go. Notes included, no training plan.</p><button class="btn ghost" style="width:100%">Buy one session</button></form>` : '';
-  const planTab = member ? `${planHtml}${addonStatus(a)}` : freeOk ? '' : a.online ? `<div class="card"><h2>Train in person</h2>${planHtml}</div>${addonStatus(a)}${payGo}` : `${newCards}${singleCard}${onlineOptions(a)}${cashBox}${addonStatus(a)}${payGo}`;
+  const planTab = member ? `${planHtml}${addonStatus(a)}` : freeOk ? '' : a.online ? `<div class="card"><h2>Train in person</h2>${planHtml}</div>${addonStatus(a)}${payGo}` : `${newCards}${onlineOptions(a)}${cashBox}${addonStatus(a)}${payGo}`;
 
   // ---------------- Two tabs (approved sketch, Jan 2027): Training and Sessions
   const rs = await rescheduleTab(db, a);

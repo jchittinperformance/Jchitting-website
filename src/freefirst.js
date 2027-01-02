@@ -7,7 +7,7 @@
 // - One per athlete. No-show or late cancel = used. After the session JC sends the plan; the family taps "Start this plan".
 import { one, all, run, many } from './db.js';
 import { esc, redirect } from './html.js';
-import { nowLocal, addDays, mondayOf, formatDate, formatHour, hoursFor, closedSet, isClosed, slotCounts, CAPACITY, hoursUntil, periodOf, PLANS } from './schedule.js';
+import { nowLocal, addDays, mondayOf, formatDate, formatHour, hoursFor, closedSet, isClosed, slotCounts, CAPACITY, hoursUntil, periodOf, PLANS, SINGLE_PRICE as SINGLE } from './schedule.js';
 import { alertParentOf, bookedNotice } from './alerts.js';
 
 export const FREE_DAYS = 7;
@@ -109,10 +109,14 @@ export async function bookFree(db, a, f) {
 export function planCards(a, { welcome = false, recommended = 0, payAttr = () => '' } = {}) {
   const rec = recommended || 8;
   const step = (i, l, on) => `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:6px"><span style="width:30px;height:30px;border-radius:50%;border:2px solid ${on ? '#60C9E7' : '#2a3a44'};${on ? 'background:#60C9E7;color:#000;' : 'color:#8b9aa3;'}display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px">${i}</span><span style="font-size:12px;color:${on ? '#fff' : '#8b9aa3'}">${l}</span></div>`;
-  const card = ([n, r]) => { const hot = +n === rec; return `<form method="post" action="/portal/athletes/${a.id}/plan" style="margin:0"${payAttr('plan' + n)}><input type="hidden" name="plan" value="${n}"><button style="position:relative;display:flex;align-items:center;justify-content:space-between;width:100%;border:${hot ? '2px solid #60C9E7' : '1px solid #2a3a44'};border-radius:12px;padding:14px;background:none;color:#fff;font:inherit;text-align:left;cursor:pointer">${hot ? `<span style="position:absolute;top:-10px;right:14px;background:#60C9E7;color:#000;font-size:11px;font-weight:700;border-radius:8px;padding:3px 8px">${recommended ? 'Recommended' : 'Most popular'}</span>` : ''}<span style="display:flex;flex-direction:column;gap:3px"><b style="font-size:16px">${n / 4}× a week</b><span style="font-size:13px;color:#8b9aa3">${n} sessions a month · $${r} each</span></span><b style="font-family:Oswald,sans-serif;font-size:22px">$${n * r}</b></button></form>`; };
+  // Same square cards as before (JC, Jan 2 2027)
+  const card = ([n, r]) => `<form method="post" action="/portal/athletes/${a.id}/plan" class="card" style="margin:0"${payAttr('plan' + n)}><input type="hidden" name="plan" value="${n}">${recommended && +n === recommended ? '<span style="display:inline-block;font-size:11px;font-weight:700;color:#000;background:#60C9E7;border-radius:8px;padding:3px 8px">Recommended</span>' : ''}<h3>${n / 4}x week</h3><p class="stat">$${n * r}</p><p class="muted">${n} sessions / month · $${r} per session</p><button class="btn" style="width:100%">Choose plan</button></form>`;
+  const single = `<form method="post" action="/portal/athletes/${a.id}/single" class="card" style="margin:0"${payAttr('single')}><h3>Single session</h3><p class="stat">$${SINGLE}</p><p class="muted">Pay as you go. Notes included, no training plan.</p><button class="btn ghost" style="width:100%">Buy one session</button></form>`;
   return `<div id="plans" style="display:flex;flex-direction:column;gap:14px;margin:0 0 14px">${welcome ? `<div><h1 style="margin:0;font-family:Oswald,sans-serif;font-size:26px">WELCOME BACK, ${esc(String(a.name || '').split(' ')[0].toUpperCase())}</h1><div style="font-size:14px;color:#8b9aa3;margin-top:4px">Pick a plan, then your weekly spot.</div></div>` : ''}
 <div style="display:flex;gap:4px">${step(1, 'Pick a plan', true)}${step(2, 'Pick your spot')}${step(3, 'Pay')}</div>
-${Object.entries(PLANS).map(card).join('')}
+<p class="muted" style="margin:0">Monthly plans include a personal training plan. Single sessions include notes only.</p>
+<div class="grid">${Object.entries(PLANS).map(card).join('')}${single}</div>
+<p class="muted" style="font-size:14px;margin:0">Joining mid-month? You pay only the sessions left.</p>
 ${welcome && a.free_status !== 'new' ? '<div style="font-size:13px;color:#8b9aa3">No free assessment for returning athletes.</div>' : ''}</div>`;
 }
 

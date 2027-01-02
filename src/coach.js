@@ -1,6 +1,7 @@
 // Coach page: Today, schedule, athletes, notes, training plans, online. Owner also gets Business, payments, statuses, closures, accounts
 import { hcWidget, handleHC } from './hitcoach.js';
 import { remindersCard, saveReminders } from './reminders.js';
+import { ownerPayTab, ownerPlanBox, OWNERPAY_CSS } from './ownerpay.js';
 import { testEmail } from './mail.js';
 import { forgetLogins } from './auth.js';
 import { auditStart, changeLogCard } from './audit.js';
@@ -468,19 +469,21 @@ ${crmCard(a, `/coach/athletes/${a.id}`)}
 <form method="post" action="/coach/athletes/${a.id}/status" class="row"><select name="status" style="flex:1">${STATUSES.map((s) => `<option ${s === a.status ? 'selected' : ''}>${s}</option>`).join('')}</select><button class="btn small">Save</button></form>
 <p class="muted" style="font-size:13px">Status updates automatically with payments. Change it only for special cases.</p>
 ${a.reviewed ? '' : `<form method="post" action="/coach/athletes/${a.id}/reviewed"><button class="btn small">Mark as reviewed</button></form>`}</div>
-${await athletePayments(db, { ...a, _openPay: openPay })}` : '';
+` : '';
+  const payTab = isOwner ? await ownerPayTab(db, a, bal, openPay) : '';
   const onlineTab = isOwner || a.online ? `<div id="online">${await coachOnlineCard(db, a, isOwner)}</div>` : '';
 
   return P({ title: a.name, active: '/coach/athletes', body: UI_CSS + COACH_UI_CSS + header + tabsShell(`c${a.id}`, [
-    { id: 'overview', label: 'Overview', html: overview, dot: S.flagCount > 0 },
+    { id: 'overview', label: 'Overview', html: (isOwner ? OWNERPAY_CSS + ownerPlanBox(a, bal) : '') + overview, dot: S.flagCount > 0 },
     { id: 'progress', label: 'Progress', html: await progressTab(db, a, { report: true, perf: true }) },
     { id: 'notes', label: 'Notes', html: notesTab },
     { id: 'report', label: 'Goals & grades', html: S.reportHtml + await reportVideoCard(env, db, a, currentPeriod(), formatDate(currentPeriod() + '-01', { month: 'long', year: 'numeric' })), dot: S.needsGrades },
     { id: 'data', label: 'Data', html: S.dataHtml },
     { id: 'plan', label: 'Plan', html: planTab, dot: S.needsBlueprint && a.status === 'Active Member' },
     { id: 'online', label: 'Online', html: a.online ? onlineTab : '' },
+    { id: 'payments', label: 'Payments', html: payTab },
     { id: 'account', label: 'Account', html: account + (a.online ? '' : onlineTab), dot: !a.reviewed },
-  ], openPay ? 'account' : 'overview', openPay) + UI_JS });
+  ], openPay ? 'payments' : 'overview', openPay) + UI_JS });
 }
 
 async function schedule(db, P, date, isOwner, user, view) {

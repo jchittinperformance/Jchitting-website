@@ -137,7 +137,7 @@ export function videoTiles(list, fmt) {
 }
 
 // Tabs: [{id, label, html, dot}]
-export function tabsShell(key, tabs, def, force = def === 'plan') {
+export function tabsShell(key, tabs, def, force = def === 'plan' || def === 'pay') {
   const list = tabs.filter((t) => t.html);
   return `<div class="ptabs" role="tablist" data-key="${esc(key)}" data-default="${esc(def)}" data-force="${force ? 1 : 0}">${list.map((t) => `<button type="button" role="tab" data-tab="${t.id}">${esc(t.label)}${t.dot ? '<span class="dot"></span>' : ''}</button>`).join('')}</div>
 ${list.map((t) => `<section class="pp" role="tabpanel" data-panel="${t.id}">${t.html}</section>`).join('')}`;

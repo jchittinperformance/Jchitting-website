@@ -143,7 +143,30 @@ export async function slotCounts(db, fromDate, toDate) {
   for (const r of rows) map[`${r.date}|${r.hour}`] = r.n;
   // Places JC blocked count as taken
   for (const b of await blockedRows(db, fromDate, toDate)) map[`${b.date}|${b.hour}`] = (map[`${b.date}|${b.hour}`] || 0) + b.n;
+  // Weekly spots in a month that isn't booked yet (the spot is booked on the 1st) count as taken, so nobody books
+  // a member's weekly time before the 1st (Jan 2 2027). Members ending their plan don't hold next month.
+  const cur = currentPeriod();
+  if (periodOf(toDate) > cur) {
+    const start = periodOf(fromDate) > cur ? fromDate : addDays(monthEnd(cur), 1);
+    const rows = await reservedSpots(db, periodOf(start), start, toDate);
+    for (let d = start; d <= toDate; d = addDays(d, 1)) {
+      const dow = weekday(d);
+      for (const r of rows) {
+        if (r.dow !== dow || r.period_for !== periodOf(d)) continue;
+        if (r.booked && r.booked.split(',').includes(`${d}|${r.hour}`)) continue; // already booked for that day: counted above
+        map[`${d}|${r.hour}`] = (map[`${d}|${r.hour}`] || 0) + 1;
+      }
+    }
+  }
   return map;
+}
+// Weekly spots members hold for the next month (one trip to the database)
+async function reservedSpots(db, period, fromDate, toDate) {
+  return all(db, `SELECT h.athlete_id, h.dow, h.hour, ? AS period_for,
+      (SELECT GROUP_CONCAT(b.date || '|' || b.hour) FROM bookings b WHERE b.athlete_id = h.athlete_id AND b.date BETWEEN ? AND ? AND b.status IN ('booked','attended','no_show','late_cancel')) AS booked
+    FROM home_spots h JOIN athletes a ON a.id = h.athlete_id
+    WHERE h.dow >= 0 AND a.status = 'Active Member' AND a.cancel_at IS NULL
+      AND h.period = (SELECT MAX(h2.period) FROM home_spots h2 WHERE h2.athlete_id = h.athlete_id AND h2.period <= ?)`, period, fromDate, toDate, period);
 }
 
 export const blockedRows = (db, fromDate, toDate) => all(db, 'SELECT date, hour, SUM(spots) AS n FROM closures WHERE date BETWEEN ? AND ? AND spots IS NOT NULL AND hour IS NOT NULL GROUP BY date, hour', fromDate, toDate);

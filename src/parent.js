@@ -9,6 +9,7 @@ import { createUser, checkLogin, startSession, endSession } from './auth.js';
 import { page, esc, statusPill, redirect } from './html.js';
 import { stripe } from './stripe.js';
 import { parentCashBox, parentCashRequest } from './cash.js';
+import { classifyNew, freeEligible, freeBooking, freeBlock, bookFree, planCards } from './freefirst.js';
 import { alertsBody, alertRoute, unreadCount, alertParentOf, coachChangeToday } from './alerts.js';
 import { parentBlueprint, AREAS, AREA_GROUPS, GRADE, METRICS, gradeGroups, gradeCompact, evalHtml, hasEval, attendance, attendanceHtml, REPORT_CSS } from './coaching.js';
 import { bookedAlert, cancelAlert, bookingForParent, confirmationBody, bookingIcs, CONFIRM_SHEET } from './notify.js';
@@ -88,7 +89,7 @@ export async function handleParent(request, env, url, user) {
   if (path === '/portal/signup' && method === 'POST') {
     const f = await request.formData();
     const data = { name: String(f.get('name') || '').trim(), email: String(f.get('email') || '').trim().toLowerCase(), phone: String(f.get('phone') || '').trim(), password: String(f.get('password') || ''),
-      heard: HEARD.includes(String(f.get('heard'))) ? String(f.get('heard')) : null, agreed: f.get('agree') === 'yes', ath: readAthlete(f) };
+      heard: HEARD.includes(String(f.get('heard'))) ? String(f.get('heard')) : null, agreed: f.get('agree') === 'yes', ath: readAthlete(f), first: f.get('first') === 'yes' ? 'yes' : f.get('first') === 'no' ? 'no' : '' };
     data.athlete = data.ath.name;
     if (!f.get('coach_form')) { // bot protection (public parent sign-up)
       const bad = await checkSignup(db, request, f, [data.name, data.athlete, data.email.split('@')[0]], data.phone);
@@ -100,14 +101,15 @@ export async function handleParent(request, env, url, user) {
     if (f.get('coach_form') && await one(db, 'SELECT id FROM users WHERE email = ?', data.email)) return coachSignupPage('There is already an account with that email. Log in instead, or delete it in Cloudflare and try again.', data);
     if ((!data.athlete && !coachSignup) || !data.name || !emailOk(data.email) || data.password.length < 8) return signupPage('Please fill in the athlete\'s name, your name, a valid email and a password of at least 8 characters.', data);
     if (!data.agreed && !coachSignup) return signupPage('Please read and agree to the membership policies and waiver.', data);
+    if (!data.first && !coachSignup && !f.get('coach_form')) return signupPage('Please tell us if your athlete has trained at JC Hitting Performance before.', data);
     if (await one(db, 'SELECT id FROM users WHERE email = ?', data.email)) return signupPage('There is already an account with that email. Log in instead.', data);
     const coachEmails = String(env.COACH_EMAILS || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
     const id = await createUser(db, data, coachEmails);
     await run(db, "UPDATE users SET heard_from = ?, agreed_at = CASE WHEN ? THEN datetime('now') ELSE NULL END WHERE id = ?", data.heard, data.agreed ? 1 : 0, id);
-    if (data.athlete) await insertAthlete(db, id, data.ath);
+    if (data.athlete) { await insertAthlete(db, id, data.ath); const na = await one(db, 'SELECT MAX(id) AS id FROM athletes WHERE parent_id = ?', id); if (na && na.id) await classifyNew(db, na.id, data.first === 'yes', data.phone); }
     await noteSignup(db, request);
     if (!coachEmails.includes(data.email)) { const nid = data.athlete ? (await one(db, 'SELECT MAX(id) AS id FROM athletes WHERE parent_id = ?', id)).id : null; emailOwner(`New account: ${data.name}${data.athlete ? ' · ' + data.athlete : ''}`, 'New parent account', [['Parent', data.name], ['Email', data.email], ['Phone', data.phone], ['Athlete', data.athlete], ['Level', data.ath?.level], ['Age', data.ath?.age], ['Heard about us', data.heard]], nid ? `/coach/athletes/${nid}` : '/coach/athletes', 'Open athlete'); }
-    return redirect(coachEmails.includes(data.email) ? '/coach' : '/portal?msg=' + encodeURIComponent(`Welcome! ${data.athlete} is signed up. Choose a plan to get started.`), await startSession(db, id));
+    return redirect(coachEmails.includes(data.email) ? '/coach' : '/portal?msg=' + encodeURIComponent(data.first === 'yes' ? `Welcome! ${data.athlete} is signed up.` : `Welcome back! ${data.athlete} is signed up. Pick a plan to get started.`) + '#sessions', await startSession(db, id));
   }
   if (path === '/portal/forgot') return method === 'POST' ? forgotSubmit(db, env, page, await request.formData()) : forgotPage(page);
   if (path === '/portal/reset') return method === 'POST' ? resetSubmit(db, page, await request.formData()) : resetPage(db, page, q.get('t'));
@@ -144,7 +146,7 @@ export async function handleParent(request, env, url, user) {
     return addAthletePage(user, null, msg);
   }
 
-  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|confirm-week|single|cancel-plan|change-plan|drill|online-blueprint|online-pro|online-track|online-cancel|video|message|log|cash|addon-report|addon-perf|addon-report-cancel|spot|waitlist|waitlist-leave))?$/);
+  let m = path.match(/^\/portal\/athletes\/(\d+)(?:\/(book|plan|extra|confirm-week|free|single|cancel-plan|change-plan|drill|online-blueprint|online-pro|online-track|online-cancel|video|message|log|cash|addon-report|addon-perf|addon-report-cancel|spot|waitlist|waitlist-leave))?$/);
   if (m) {
     const athlete = await one(db, 'SELECT * FROM athletes WHERE id = ? AND parent_id = ?', +m[1], user.id);
     if (!athlete) return redirect('/portal?err=' + encodeURIComponent('Athlete not found.'));
@@ -176,6 +178,7 @@ export async function handleParent(request, env, url, user) {
       if (action === 'change-plan') return await changePlan(env, athlete, await request.formData());
       if (action === 'drill') return await saveDrillCheck(env.DB, athlete, await request.formData());
       if (action === 'confirm-week') return await confirmWeek(db, athlete, await request.formData());
+      if (action === 'free') { try { const m2 = await bookFree(db, athlete, await request.formData()); return redirect(`/portal?a=${athlete.id}&msg=` + encodeURIComponent(m2) + '#sessions'); } catch (e) { return redirect(`/portal?a=${athlete.id}&err=` + encodeURIComponent(e.message) + '#sessions'); } }
     } catch (e) {
       return redirect(`/portal/athletes/${athlete.id}?err=` + encodeURIComponent(e.message));
     }
@@ -254,6 +257,10 @@ ${athleteFields(d.ath || {})}
 <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" value="${esc(d.email)}" required>
 <label for="password">Create a password (at least 8 characters)</label><input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
 <label for="password2">Re-enter password</label><input id="password2" name="password2" type="password" autocomplete="new-password" minlength="8" required><span class="pwh" id="su-h"></span>
+<fieldset style="border:0;padding:0;margin:20px 0 0"><legend style="font-weight:700;font-size:17px;margin-bottom:10px">Has your athlete trained at JC Hitting Performance before?</legend>
+<label class="ffc"><input type="radio" name="first" value="no" ${d.first === 'no' ? 'checked' : ''} required><span>Yes, current or past client</span></label>
+<label class="ffc"><input type="radio" name="first" value="yes" ${d.first === 'yes' ? 'checked' : ''} required><span>No, this is our first time</span></label></fieldset>
+<style>.ffc{display:flex;align-items:center;gap:12px;border:1px solid #2a3a44;border-radius:12px;padding:16px;margin:0 0 10px;font-weight:700;font-size:16px;cursor:pointer}.ffc input{width:22px;height:22px;margin:0;accent-color:#60C9E7;flex-shrink:0}.ffc:has(input:checked){border:2px solid #60C9E7}</style>
 <label for="heard">How did you hear about us?</label><select id="heard" name="heard"><option value="">Choose one</option>${HEARD.map((h) => `<option ${d.heard === h ? 'selected' : ''}>${h}</option>`).join('')}</select>
 <label style="display:flex;gap:10px;align-items:flex-start;font-weight:500;margin-top:20px"><input type="checkbox" name="agree" value="yes" required style="width:22px;height:22px;flex-shrink:0;margin-top:2px"><span>I am the parent or legal guardian, and I have read and agree to the <a href="/policies" target="_blank" rel="noopener">membership policies and waiver</a>.</span></label>
 <div style="margin-top:20px"><button class="btn" style="width:100%">Create account</button></div></form>
@@ -484,7 +491,13 @@ ${hist.length ? `<div class="card hc">${lbl('Renewals')}${hist.map(hrow).join(''
 <p>${esc(first)} pays per session and gets coach notes.</p>
 <p><b>Pay-as-you-go athletes don't get an individual training plan.</b> A training plan needs a set weekly schedule, so it comes with a membership.</p>
 <p class="muted" style="margin-bottom:0">Members get a swing blueprint, monthly plan, videos, a weekly spot and a lower price.</p></div>` : '';
-  const planTab = member ? `${planHtml}${addonStatus(a)}` : `<div class="card"><h2>${a.online ? 'Train in person' : 'Choose a plan'}</h2>${planHtml}</div>${addonStatus(a)}${payGo}`;
+  // New families (Jan 2 2027): first time → free first session + Swing Assessment; returning → plan cards
+  const payAttr = () => ''; // pay window (card/Zelle/cash in one place) comes with Stripe
+  const freeOk = !member && !a.online && await freeEligible(db, a);
+  const freeBk = !member && !a.online && !freeOk ? await freeBooking(db, a) : null;
+  const newCards = !member && !a.online ? planCards(a, { welcome: !freeBk && a.first_time === 0 || a.free_status === 'blocked', recommended: a.rec_plan || 0, payAttr }) : '';
+  const singleCard = !member && !a.online ? `<form method="post" action="/portal/athletes/${a.id}/single" class="card" style="margin:0 0 14px"${payAttr('single')}><h3 style="margin-top:0">Single session · $${SINGLE_PRICE}</h3><p class="muted">Pay as you go. Notes included, no training plan.</p><button class="btn ghost" style="width:100%">Buy one session</button></form>` : '';
+  const planTab = member ? `${planHtml}${addonStatus(a)}` : freeOk ? '' : a.online ? `<div class="card"><h2>Train in person</h2>${planHtml}</div>${addonStatus(a)}${payGo}` : `${newCards}${singleCard}${onlineOptions(a)}${cashBox}${addonStatus(a)}${payGo}`;
 
   // ---------------- Two tabs (approved sketch, Jan 2027): Training and Sessions
   const rs = await rescheduleTab(db, a);
@@ -567,9 +580,12 @@ ${AREA_GROUPS.map(gbar).join('')}${quote ? `<div style="font-size:14px;color:#df
 ${rowsS.join('')}${member ? `<div class="hrow"><span>Home spot</span><span>${spots.length ? esc(spotsText(spots)) : '<span class="muted">Not picked</span>'} · <a href="/portal/athletes/${a.id}/spot">${spots.length ? 'Change' : 'Pick'}</a></span></div>` : ''}
 ${member && a.plan_rate && (a.period === period || bal.grace) && PM.extra ? `<form method="post" action="/portal/athletes/${a.id}/extra" style="margin:0"><button class="hlink">Add an extra session ›</button></form>` : ''}</div>`;
   const resched = !onlineOnly && rs.waiting > 0 ? sec('reschedule', rs.html) : '';
-  const planFirstBox = planFirst && !member ? `<div class="alert err">Choose a plan or a single session to start booking.</div>` : '';
+  const planFirstBox = freeOk ? await freeBlock(db, a) : '';
   const wkCard = await weeklyConfirmCard(db, a, bal);
-  const sessionsTab = `${WEEK_CSS}<h1 class="ptitle">Sessions</h1>${alertBox}${planFirstBox}${resched}${nextCard}${wkCard}${sessions2}${planTab}`;
+  const emptyNew = !member && !nx && (freeOk || !(await one(db, "SELECT id FROM bookings WHERE athlete_id = ? AND status IN ('booked','attended','no_show','late_cancel') LIMIT 1", a.id)));
+  const sessionsTab = emptyNew
+    ? `${WEEK_CSS}<h1 class="ptitle">Sessions</h1>${alertBox}${planFirstBox}${planTab}`
+    : `${WEEK_CSS}<h1 class="ptitle">Sessions</h1>${alertBox}${planFirstBox}${resched}${nextCard}${wkCard}${sessions2}${planTab}`;
 
   const SESS_CSS = `<style>.ptitle{margin:0 0 14px;font:700 26px/1.1 Oswald,sans-serif;text-transform:uppercase}
 .halert{display:flex;flex-direction:column;gap:4px;background:#101a1f;border:1px solid #22313a;border-left:5px solid #60C9E7;border-radius:12px;padding:12px 14px;margin:0 0 14px;font-size:14px;color:#dfe8eb}.halert b{font-size:15px;color:#fff}.halert.warn{border-color:#f2c14e}.halert.bad{border-color:#ef7d7d}.halert.ok{border-color:#4cd28a}.halert .hbtn{margin-top:6px}

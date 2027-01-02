@@ -53,7 +53,7 @@ export async function runAlerts(db, now = nowLocal()) {
     ['SELECT id, name FROM users WHERE is_coach = 1'],
     now.hour >= 8 ? ["SELECT b.id, b.hour, a.id AS aid, a.name, a.parent_id FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status = 'booked' AND b.hour > ?", today, now.hour] : ['SELECT 1 WHERE 0'],
     now.day === 28 || now.day === PAY_BY_DAY - 2 ? ["SELECT id AS aid, name, parent_id, plan, period FROM athletes WHERE status = 'Active Member' AND plan IS NOT NULL AND cancel_at IS NULL AND stripe_subscription_id IS NULL"] : ['SELECT 1 WHERE 0'],
-    ["SELECT b.id, b.hour, b.coach, a.id AS aid, a.name, a.level, a.age, (SELECT COUNT(*) FROM bookings x WHERE x.athlete_id = b.athlete_id AND x.status = 'attended') AS before FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended')", today],
+    ["SELECT b.id, b.hour, b.coach, b.source, a.id AS aid, a.name, a.level, a.age, (SELECT COUNT(*) FROM bookings x WHERE x.athlete_id = b.athlete_id AND x.status = 'attended') AS before FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended')", today],
     ["SELECT b.hour, b.coach, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id WHERE b.date = ? AND b.status IN ('booked','attended') AND b.hour <= ? AND NOT EXISTS (SELECT 1 FROM notes n WHERE n.athlete_id = b.athlete_id AND n.date = b.date)", today, now.hour - 1],
   ]);
   const out = [], emails = [];
@@ -81,7 +81,7 @@ export async function runAlerts(db, now = nowLocal()) {
     }
   }
   if (now.hour >= 8) {
-    for (const b of todayRows.filter((x) => !x.before)) for (const c of coachTargets(coaches, b.coach)) out.push(row(c.id, { kind: 'newkid', title: `New kid at ${formatHour(b.hour)}`, body: `${b.name} · first session${b.level ? ' · ' + b.level : ''}${b.age ? ' · age ' + b.age : ''}`, label: 'Open profile', url: `/coach/athletes/${b.aid}`, key: `new-${b.id}-${today}-u${c.id}` }));
+    for (const b of todayRows.filter((x) => !x.before)) for (const c of coachTargets(coaches, b.coach)) out.push(row(c.id, { kind: 'newkid', title: `New kid at ${formatHour(b.hour)}`, body: `${b.name} · ${b.source === 'free' ? 'free first session + Swing Assessment' : 'first session'}${b.level ? ' · ' + b.level : ''}${b.age ? ' · age ' + b.age : ''}`, label: 'Open profile', url: `/coach/athletes/${b.aid}`, key: `new-${b.id}-${today}-u${c.id}` }));
   }
   const byHour = {};
   for (const b of noNotes) (byHour[b.hour] ||= []).push(b);

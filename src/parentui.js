@@ -157,7 +157,7 @@ export function bottomNav(aid, active) {
 export const UI_JS = `<script>
 (function(){
 var bar=document.querySelector('.ptabs');
-var ALIAS={home:'train',progress:'train',workout:'train',compare:'train',report:'train',data:'train',notes:'train',videos:'train',training:'train',online:'train',pay:'sessions',plan:'sessions',book:'sessions',membership:'sessions',reschedule:'sessions',cash:'sessions'};
+var ALIAS={home:'train',progress:'train',workout:'train',compare:'train',report:'train',data:'train',notes:'train',videos:'train',training:'train',online:'train',pay:'sessions',plan:'sessions',book:'sessions',membership:'sessions',plans:'sessions',reschedule:'sessions',cash:'sessions'};
 function show(id,scroll){if(!bar)return;var sub=null;if(!bar.querySelector('[data-tab="'+id+'"]')&&ALIAS[id]){sub=id;id=ALIAS[id]}var b=bar.querySelector('[data-tab="'+id+'"]');if(!b)return;
 bar.querySelectorAll('button').forEach(function(x){var on=x===b;x.classList.toggle('on',on);x.setAttribute('aria-selected',on)});
 document.querySelectorAll('.pp').forEach(function(p){var on=p.getAttribute('data-panel')===id;p.classList.toggle('on',on);if(on){p.classList.remove('on-show');void p.offsetWidth;p.classList.add('on-show');count(p)}});

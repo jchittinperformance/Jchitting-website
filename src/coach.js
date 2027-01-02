@@ -1,4 +1,5 @@
 // Coach page: Today, schedule, athletes, notes, training plans, online. Owner also gets Business, payments, statuses, closures, accounts
+import { hcWidget, handleHC } from './hitcoach.js';
 import { testEmail } from './mail.js';
 import { forgetLogins } from './auth.js';
 import { auditStart, changeLogCard } from './audit.js';
@@ -63,7 +64,8 @@ async function handleCoachInner(request, env, url, user) {
   const isOwner = owners.includes(String(user.email || '').toLowerCase());
   const flash = q.get('msg'), error = q.get('err');
   const freshP = newBookingCount(db, user); // runs while the page loads its own data
-  const P = async (opts) => { const fresh = await freshP; return page({ user, tabs: (isOwner ? OWNER_TABS : COACH_TABS).map(([h, l]) => [h, h === '/coach' && fresh ? `${l} · ${fresh}` : l]), flash, error, head: COACH_HEAD, foot: COACH_LIVE, coach: true, ...opts }); };
+  const P = async (opts) => { const fresh = await freshP; return page({ user, tabs: (isOwner ? OWNER_TABS : COACH_TABS).map(([h, l]) => [h, h === '/coach' && fresh ? `${l} · ${fresh}` : l]), flash, error, head: COACH_HEAD, foot: COACH_LIVE + hcWidget(isOwner), coach: true, ...opts }); };
+  if (path === '/coach/hc') return handleHC(env, db, request, user, isOwner);
   if (path === '/coach/api/alerts') {
     const [seen, fresh] = await Promise.all([seenAt(db, user), freshP]);
     const rows = await all(db, `SELECT b.date, b.hour, b.status, b.created_at, b.cancelled_at, a.name FROM bookings b JOIN athletes a ON a.id = b.athlete_id ORDER BY COALESCE(b.cancelled_at, b.created_at) DESC LIMIT 5`);
